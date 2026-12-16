@@ -50,3 +50,21 @@ SDK (float) ──[Gate A1: tolerance band]──► Quantized Golden (Python/C)
    - **Gate B2 (Analog Audio Quality):** Codec loopback FFT / THD+N / noise-floor validation (Milestone `M3B` / `M4`).
 5. **Pareto Folding Search & Pinned Assets:**
    - Sweep folding factor against DSP48E1, BRAM, latency, and `fmax ≥ 98.304 MHz` + margin; pin toolchain versions and per-module manifests in `fpga/`.
+
+---
+
+## 4. Insert Ping & Automatic Delay Compensation (PDC)
+
+Because every FPGA DSP module has a deterministic, contract-defined pipeline latency in samples, the Artix-7 FPGA can align channels across internal DSP chains and external inserts:
+
+1. **Internal DSP Latency ($L_{\text{DSP},i}$ — Exact by Construction):**
+   - Each DSP module (`biquad_cascade`, `compressor`, `SRC`, etc.) reports its fixed sample latency. Keeping bypassed EQ/compressor stages **delay-matched** (`Direct Thru` with equal pipeline latency) prevents phase jumps or clicks when toggling processing live.
+2. **External Insert Latency ($L_{\text{insert},i}$ — User-Triggered Fabric Ping):**
+   - For external analog, `AES67`, or `USB` insert loops, a user-triggered **"Ping Insert"** (run during soundcheck/setup, never unprompted mid-show) mutes the channel downstream, injects a single sample impulse (or short MLS/chirp) into `Insert Send`, and latches the arrival sample index on `Insert Return` (`20.8 µs` resolution @ `48 kHz`) into that insert slot's latency register.
+3. **Per-Channel Alignment & Compensation:**
+   - For an aligned group or bus with $L_{\max} = \max_i (L_{\text{DSP},i} + L_{\text{insert},i})$, each channel's BRAM alignment delay line adds:
+     $$D_i = \big(L_{\max} - (L_{\text{DSP},i} + L_{\text{insert},i})\big) + D_{\text{manual},i}$$
+   - `32` channels × `1024` samples × `32-bit` = `128 KB` (`~8%` of `XC7A200T` BRAM), providing up to `21.3 ms` of alignment + PDC per channel at `48 kHz`.
+4. **Live-Sound Guardrails:**
+   - **Per-Bus / Opt-In PDC with Cap:** `USB` plugin inserts can add `5–20 ms` of round-trip latency; IEM/monitor buses must be able to **bypass global PDC** (or cap auto-PDC at e.g. `≤ 2–5 ms`) so one slow insert never delays all live channels.
+   - **Wet/Dry Parallel Inserts:** If an insert includes a wet/dry blend, match the dry path delay to $L_{\text{insert},i}$ to avoid comb filtering.

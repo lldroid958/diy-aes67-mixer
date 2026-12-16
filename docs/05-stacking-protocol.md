@@ -8,9 +8,9 @@ Two `1U` units (**Unit A** master + **Unit B** worker) share a `1 Gbps` Ethernet
 
 | Responsibility | Unit A (Master) | Unit B (Worker / Stagebox-DSP Node) |
 |---|---|---|
-| **Clock Authority** | `PTPv2` Grandmaster (or primary PTP lock leader); locks local `CS2100-CP` + `CDCLVC1108` clock tree (`24.576 MHz`) | `PTPv2` Slave; disciplines its `CS2100-CP` to Unit A's PTP clock so `AUDIO_BCLK` / `AUDIO_FSYNC` remain phase-locked |
+| **Clock Authority** | `PTPv2` Grandmaster (or primary PTP lock leader); locks local `24.576 MHz` VCXO + `CDCLVC1108` clock tree | `PTPv2` Slave; disciplines its `24.576 MHz` VCXO + DAC servo (or `CS2100-CP` `CLK_IN` fallback) to Unit A's PTP clock so `AUDIO_BCLK` / `AUDIO_FSYNC` remain phase-locked |
 | **External Control & UI** | Primary Mixing Station endpoint, main `ST7789` LCD/encoder show-status view, and system coordinator | Follows `UDP 0xDFAC` commands from Unit A; local `ST7789` displays `WORKER` role, link status, and local I/O meters |
-| **Analog Front-End (`16 In / 16 Out`)** | Owns local `16` analog inputs (`THAT6263`, `4×2` vocal transformer matrix, line bypass, `+48 V`) and `16` analog outputs (`Out 1–8` XLR, `Out 9–16` DB25 IEM) + cue out | Owns local `16` analog inputs and `16` analog outputs; exposes them as assignable sources/destinations over `AES67` + `UDP 0xDFAC` |
+| **Analog Front-End (`16 In / 16 Out`)** | Owns local `16` analog inputs (`THAT6263`, `4×2` vocal transformer matrix, `-20 dB` pad `K_LINE`, `+48 V`) and `16` analog outputs (`Out 1–8` XLR, `Out 9–16` DB25 IEM) + cue out | Owns local `16` analog inputs and `16` analog outputs; exposes them as assignable sources/destinations over `AES67` + `UDP 0xDFAC` |
 | **Channel DSP (`RP2354 #1`)** | Processes channels assigned to Unit A (local, Unit B, or network inputs) | Processes local Unit B inputs (pre-trim/gain/EQ/comp/delay) and/or offloaded channel strips per `UDP 0xDFAC` assignments |
 | **Bus / Main / Matrix (`RP2354 #2`)** | Primary mix engine (`32` buses, `Main`, `Matrix`) for the combined system | Runs local monitor/IEM sub-mixes or offloaded bus/matrix summing when configured by Unit A |
 | **AES67 Streams (`RTP L24`)** | Publishes master bus/main/matrix/direct streams and subscribes to Unit B / external `AES67` sources | Publishes its `16` local mic/line inputs (and optional local mixes) as multicast `AES67` streams; receives return/IEM/bus feeds |
@@ -19,8 +19,8 @@ Two `1U` units (**Unit A** master + **Unit B** worker) share a `1 Gbps` Ethernet
 
 ## 2. PTPv2 Clock Sync & `CS2100-CP` Locking
 
-1. **Master (`Unit A`):** `CH32H417` runs `PTPv2` (`IEEE 1588-2008`, `UDP 319/320`) as Grandmaster (or locks to an external PTP Grandmaster and acts as boundary/leader for Unit B). Its `CS2100-CP` generates a stable `24.576 MHz` `MCLK_MASTER` distributed via `CDCLVC1108`.
-2. **Worker (`Unit B`):** `CH32H417` tracks `PTPv2` Sync/Follow_Up/Delay_Req messages from Unit A over `1 Gbps` RGMII, computes clock offset/drift, and disciplines its local `CS2100-CP` over `I2C1` (`0x4E`) so Unit B's `24.576 MHz` `MCLK_MASTER` and `48 kHz` / `96 kHz` `AUDIO_FSYNC` stay phase-locked to Unit A.
+1. **Master (`Unit A`):** `CH32H417` runs `PTPv2` (`IEEE 1588-2008`, `UDP 319/320`) as Grandmaster (or locks to an external PTP Grandmaster and acts as boundary/leader for Unit B). Its `24.576 MHz` VCXO (or `CS2100-CP` fallback) generates `MCLK_MASTER` distributed via `CDCLVC1108`.
+2. **Worker (`Unit B`):** `CH32H417` tracks `PTPv2` Sync/Follow_Up/Delay_Req messages from Unit A over `1 Gbps` RGMII, computes clock offset/drift, and disciplines its local `24.576 MHz` VCXO via a 16-bit DAC (or `CS2100-CP` `CLK_IN` pulse-train fallback) so Unit B's `MCLK_MASTER` and `48 kHz` / `96 kHz` `AUDIO_FSYNC` stay phase-locked to Unit A.
 3. **Synchronous TDM8:** Because both units share a common PTP-disciplined sample clock, `AES67` `L24` packets (`1 ms` / `48` samples @ `48 kHz`) exchanged between Unit A and Unit B require no asynchronous sample-rate conversion (ASRC).
 
 ---
@@ -45,15 +45,15 @@ To prevent ID collisions when both units expose `16` analog inputs, `16` analog 
 
 ## 4. Relay & Transformer State Ownership
 
-Preamp gain (`THAT6263`), `+48 V` phantom power, true line-bypass relays (`K_LINE`), and the `4×2` vocal transformer matrix (`K_XFMR_A/B`) remain strictly local to whichever unit owns the physical jack:
+Preamp gain (`THAT6263`), `+48 V` phantom power, `-20 dB` front-end pad relays (`K_LINE`: `PAD_IN` / `PAD_OUT`), and the `4×2` vocal transformer matrix (`K_XFMR_A/B`) remain strictly local to whichever unit owns the physical jack:
 
 - Unit A never writes Unit B's `SPI1` / `74HC595` latches directly.
 - When a song cue or user action on Unit A changes a `B:In` preamp/relay setting, Unit A sends a compact `UDP 0xDFAC` **scene/relay command** to Unit B.
 - Unit B executes its own local safe switching sequence:
   1. Fade affected channel(s) down (`~10–20 ms`)
-  2. Toggle `5× 74HC595` latches over `SPI1` with mutual exclusion and `+48 V` / `K_LINE` interlocks
-  3. Wait `~10–15 ms` for relay contact settling
-  4. Apply target `THAT6263` gain and fade back up
+  2. Toggle `5× 74HC595` latches over `SPI1` with mutual exclusion and `+48 V` / `K_LINE` (`PAD_IN` blocks `+48 V` in line mode) interlocks
+  3. Wait `~10–15 ms` for `G6K-2F-Y` relay contact settling
+  4. Apply target preamp gain (`+1 dB` default in line mode, or target mic gain) and fade back up
 
 ---
 
@@ -96,5 +96,5 @@ Preamp gain (`THAT6263`), `+48 V` phantom power, true line-bypass relays (`K_LIN
   - Unit A's `SAI` TDM8 DMA and `RP2354 #1 / #2` audio loops **never stall** waiting on network packets or `UDP 0xDFAC` ACKs.
   - Mixing Station and Unit A's `ST7789` UI surface a non-blocking `UNIT B OFFLINE` status banner.
 - **Unit B Behavior when Link Drops:**
-  - If `PTPv2` lock is lost, Unit B holds its `CS2100-CP` at the last valid frequency/free-run crystal reference without glitching local TDM8 clocks.
+  - If `PTPv2` lock is lost, Unit B holds its `24.576 MHz` VCXO DAC (or `CS2100-CP` fallback) at the last valid control voltage/frequency without glitching local TDM8 clocks.
   - Unit B transitions from `WORKER` to a **safe standalone/local fallback state** (preserving local `48 V`/relay hardware states, muting stale network return feeds, and continuing local I/O or pre-configured local monitor mixes) until `1 Gbps` link + `PTPv2` + `UDP 0xDFAC` sync recover.

@@ -10,13 +10,13 @@
                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ LAYER 1: Analog Front-End                                               │
-│  74HC595 + G6K-2F-Y (Line Bypass / +48 V) ──► THAT6263 / OPA1679        │
+│  74HC595 + G6K-2F-Y (-20 dB Pad / +48 V) ──► THAT6263 (preamp/ADC drv)  │
 └─────────────────────────────────────────────────────────────────────────┘
                      │
                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ LAYER 2: ADC & Clock Sync                                               │
-│  4× TLV320ADC5140 (2× TDM8) ◄── CS2100-CP + CDCLVC1108 (24.576 MHz)     │
+│  4× TLV320ADC5140 (2× TDM8) ◄── 24.576 MHz VCXO+DAC + CDCLVC1108        │
 └─────────────────────────────────────────────────────────────────────────┘
                      │  PIO0 TDM8 (12.288 MHz BCLK / 48 kHz FSYNC)
                      ▼
@@ -51,8 +51,8 @@ At `48 kHz`, `1 sample ≈ 0.0208 ms`. Estimates assume a `12`–`24` sample (`0
 
 | Layer | Chips | Role | Est. Latency @ `48 kHz` |
 |---|---|---|---|
-| **1. Analog Front-End** | `74HC595`, `G6K-2F-Y`, Mu-metal transformers, `THAT6263`, `OPA1679` | Phantom gating, line bypass, `4×2` vocal transformer matrix, preamp/line buffer | `~0.00 ms` |
-| **2. ADC & Clock Sync** | `4× TLV320ADC5140`, `CS2100-CP`, `CDCLVC1108` | 24-bit ΔΣ conversion & decimation, synchronous `24.576 MHz` / `48 kHz` clock | `~0.10 – 0.35 ms` |
+| **1. Analog Front-End** | `74HC595`, `G6K-2F-Y`, Mu-metal transformers, `THAT6263` | Phantom gating, `-20 dB` front-end pad (`K_LINE`), `4×2` vocal transformer matrix, preamp/ADC driver | `~0.00 ms` |
+| **2. ADC & Clock Sync** | `4× TLV320ADC5140`, `24.576 MHz` `VCXO + DAC` (or `CS2100-CP`), `CDCLVC1108` | 24-bit ΔΣ conversion & decimation, synchronous `24.576 MHz` / `48 kHz` clock | `~0.10 – 0.35 ms` |
 | **3. Channel DSP** | `RP2354 #1` (`PIO0–2`, `DMA`, SRAM) | Input patch, gain/trim, HPF, PEQ, comp, per-channel delay, Insert Send/Return + Bypass | `~0.25 – 0.50 ms` |
 | **4. Bus / Main / Matrix** | `RP2354 #2` (`PIO0–2`, `DMA`, SRAM) | 32 buses → Main → Matrix summing, processing, Insert Send/Return + Bypass | `~0.25 – 0.50 ms` |
 | **5A. Local Analog Out** | `2× PCM3168A`, `OPA1679`, mute relays (`PCM5102A` + `TPA6120A2` cue) | DAC interpolation + balanced line output (`Out 1–8` XLR, `Out 9–16` DB25 IEM) | `~0.60 – 1.15 ms` cumulative from ADC |

@@ -23,7 +23,32 @@ This document addresses three open hardware/firmware design risks identified dur
     3. *Noise floor:* Pad resistor thermal noise plus preamp noise at low gain (referred to the line input) will be higher than a direct line receiver—verify on the bench; only add a dedicated `OPA1679` bypass receiver (`~-15.8 dB` scaling `+24 dBu` → `2 Vrms`) if the lowest possible line noise floor is required.
     4. *Phantom feed & blocking caps:* With `K_48V` open, phantom bias resistors should float, but confirm DC-blocking caps and the feed network do not load or roll off the line input.
 
-#### B. Mic Preamp Gain Range (Two Options)
+#### B. `-20 dB` Pad Schematic Note, `K_LINE` State Table & Gain Staging
+
+- **Balanced H-Pad Topology & Values:**
+  - Place a balanced H-pad at the XLR/TRS input ahead of the DC-blocking capacitors and preamp:
+    - Series input legs: `R_s = 4.99 kΩ` (`0.1%`) on Pin 2 (`+`) and Pin 3 (`−`)
+    - Shunt resistor: `R_p = 1.10 kΩ` (`0.1%`) switched across the differential node after `R_s`
+  - **Resulting specs:** Differential attenuation `R_p / (2·R_s + R_p) = 1.10 / 11.08 ≈ -20.06 dB`; differential bridging impedance `Z_in = 11.08 kΩ` (`≥ 10 kΩ`); source impedance into preamp `≈ 1.0 kΩ`.
+  - **Relay Choice (`G6K-2F-Y`):** Omron `G6K-2F-Y` DPDT signal relay (`1 A` / `30 VDC` / `125 VAC`, bifurcated crossbar AgPd/Au-clad contacts, `~3 ms` operate/release). At `+24 dBu` (`12.28 Vrms`) across `11.08 kΩ`, pad current is `< 1.3 mA`, well within `G6K-2F-Y`'s low-level signal contact rating.
+  - **Phantom Feed Coexistence:** `+48 V` `6.81 kΩ` feed resistors (`K_48V`) connect at the XLR node *ahead* of the DC-blocking capacitors (`C_block`); when `K_48V` is open, the `6.81 kΩ` resistors float so they do not load the `-20 dB` pad.
+
+- **`K_LINE` / `K_48V` State Table & `SCENE_RELAY` Semantics:**
+
+| Mode | `K_LINE` (`PAD`) | `K_48V` | Hardware Interlock | Typical Gain / Target |
+|---|---|---|---|---|
+| **Mic (Unpadded)** | `0` (`PAD_OUT`) | `0` (`OFF`) | Allowed | `0` to `+34 dB` (`THAT6263`) or `0–60 dB` (`THAT1580`/`PGA2500`) |
+| **Mic + Phantom** | `0` (`PAD_OUT`) | `1` (`ON`) | Allowed (`K_LINE = 0`) | Condenser / active DI |
+| **Mic + `-20 dB` Pad** | `1` (`PAD_IN`) | `0` (`OFF`) | `K_LINE = 1` forces `K_48V = 0` | Hot condenser / active DI (no phantom when padded) |
+| **Line (`+24 dBu`)** | `1` (`PAD_IN`) | `0` (`OFF`) | `K_LINE = 1` forces `K_48V = 0` | **`+1 dB` default** (`+24 dBu` → `~-3 dBFS`) |
+
+  - `SCENE_RELAY` switches execute locally on the owning unit: `mute fade (10–20 ms) → 74HC595 latch (with K_LINE / K_48V mutual exclusion) → settle delay (10–15 ms) → apply preamp gain & DSP trim → unmute`.
+
+- **Gain-Staging Policy (`THAT6263` + ADC + DSP Trim):**
+  - **Line Mode Default:** Default `THAT6263` gain to **`+1 dB`** when `K_LINE = 1` (`+24 dBu` → `+4 dBu` post-pad → `~+5 dBu` / `~-3 dBFS` at `TLV320ADC5140`), or `-8 dB` (`~-12 dBFS`) if `12 dB` of extra peak margin is preferred.
+  - **Stage Interaction:** Coarse `3 dB` analog `THAT6263` steps (`-8` to `+34 dB`) are combined with fine `0.1 dB` DSP trim in `DSP #1` so UI gain adjustments are continuous; in Option 2, `TLV320ADC5140`'s `1 dB` internal PGA (`0–42 dB`) supplies upper gain above `+34 dB` while DSP trim interpolates sub-dB steps.
+
+#### C. Mic Preamp Gain Range (Two Options)
 - **Option 1 (Recommended for Pro Mic Gain):** Replace `THAT6263` with **`THAT1580` + `THAT5171`/`THAT5173`** (`0` to `+60 dB`, `-129 dBu` EIN, SPI-controlled) or **`TI PGA2500`** (`+10` to `+65 dB` in `1 dB` SPI steps). Either option handles quiet dynamic mics in the analog domain with full headroom when paired with the unified `-20 dB` front-end pad.
 - **Option 2 (Compact BOM / Keeping `THAT6263`):** Keep `THAT6263` (`-8` to `+34 dB`) for dual-channel density, pair it with the unified `-20 dB` front-end pad for `+24 dBu` line inputs, and use `TLV320ADC5140`'s internal low-noise programmable gain (`0` to `+42 dB` in `1 dB` steps) for the upper gain range—accepting a slightly higher noise-floor tradeoff at high gain that must be verified on a bench prototype.
 

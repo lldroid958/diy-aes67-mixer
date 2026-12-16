@@ -17,7 +17,7 @@ Two `1U` units (**Unit A** master + **Unit B** worker) share a `1 Gbps` Ethernet
 
 ---
 
-## 2. PTPv2 Clock Sync & `CS2100-CP` Locking
+## 2. PTPv2 Clock Sync & `24.576 MHz` Clock Locking
 
 1. **Master (`Unit A`):** `CH32H417` runs `PTPv2` (`IEEE 1588-2008`, `UDP 319/320`) as Grandmaster (or locks to an external PTP Grandmaster and acts as boundary/leader for Unit B). Its `24.576 MHz` VCXO (or `CS2100-CP` fallback) generates `MCLK_MASTER` distributed via `CDCLVC1108`.
 2. **Worker (`Unit B`):** `CH32H417` tracks `PTPv2` Sync/Follow_Up/Delay_Req messages from Unit A over `1 Gbps` RGMII, computes clock offset/drift, and disciplines its local `24.576 MHz` VCXO via a 16-bit DAC (or `CS2100-CP` `CLK_IN` pulse-train fallback) so Unit B's `MCLK_MASTER` and `48 kHz` / `96 kHz` `AUDIO_FSYNC` stay phase-locked to Unit A.
@@ -51,8 +51,8 @@ Preamp gain (`THAT6263`), `+48 V` phantom power, `-20 dB` front-end pad relays (
 - When a song cue or user action on Unit A changes a `B:In` preamp/relay setting, Unit A sends a compact `UDP 0xDFAC` **scene/relay command** to Unit B.
 - Unit B executes its own local safe switching sequence:
   1. Fade affected channel(s) down (`~10–20 ms`)
-  2. Toggle `5× 74HC595` latches over `SPI1` with mutual exclusion and `+48 V` / `K_LINE` (`PAD_IN` blocks `+48 V` in line mode) interlocks
-  3. Wait `~10–15 ms` for `G6K-2F-Y` relay contact settling
+  2. If turning `+48 V` OFF (e.g., entering `PAD_IN` / line mode), latch `K_48V = 0` first and **wait for phantom & blocking-cap discharge (`~200–500 ms`)** before switching `K_LINE`
+  3. Toggle `5× 74HC595` latches over `SPI1` with mutual exclusion (`K_LINE = 1` blocks `K_48V = 1`) and wait `~10–15 ms` for `G6K-2F-Y` relay contact settling
   4. Apply target preamp gain (`+1 dB` default in line mode, or target mic gain) and fade back up
 
 ---

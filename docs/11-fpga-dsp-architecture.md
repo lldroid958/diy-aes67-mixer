@@ -68,3 +68,14 @@ Because every FPGA DSP module has a deterministic, contract-defined pipeline lat
 4. **Live-Sound Guardrails:**
    - **Per-Bus / Opt-In PDC with Cap:** `USB` plugin inserts can add `5–20 ms` of round-trip latency; IEM/monitor buses must be able to **bypass global PDC** (or cap auto-PDC at e.g. `≤ 2–5 ms`) so one slow insert never delays all live channels.
    - **Wet/Dry Parallel Inserts:** If an insert includes a wet/dry blend, match the dry path delay to $L_{\text{insert},i}$ to avoid comb filtering.
+
+---
+
+## 5. Direct Synchronous WMAS & Co-Located Stacking Link (Future Expansion)
+
+For ultra-low-latency **WMAS FPGA ↔ Mixer FPGA** IEM loops (or **co-located `Unit A` + `Unit B`** units sitting in the same rack):
+
+- **Direct Synchronous Link vs. `AES67`:** Bypassing `AES67` (`1 ms` `ptime` + `2–3 ms` RX jitter buffer per hop) with a sample-synchronous **multi-lane LVDS TDM** or **Artix-7 GTP / SFP+ (`Aurora` / `8B/10B`)** link locked to the shared `24.576 MHz` VCXO / `AUDIO_FSYNC` reduces the FPGA → Mixer → FPGA round-trip from **`~6–8 ms`** down to **`~60–85 µs` (`3–4` samples @ `48 kHz`)**, with IEM buses bypassing global PDC and phase-locked to the WMAS air-frame boundary.
+- **Multi-Unit Stacking Rule:**
+  - **Remote Stagebox ↔ FOH (`10–100 m`, switches):** Keep **`1 Gbps` Ethernet (`AES67` + `PTPv2` + `UDP 0xDFAC`)**—LVDS/raw SerDes cannot traverse standard Ethernet switches.
+  - **Co-Located Rack Stacking / WMAS (`< 2 m`):** Optionally use a `1× SFP+` / LVDS expansion port (`XC7A50T`/`100T`/`200T` GTP transceivers) for sub-`100 µs` deterministic audio + control transport.

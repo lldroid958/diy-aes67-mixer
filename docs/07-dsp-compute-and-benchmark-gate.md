@@ -1,5 +1,8 @@
 # DSP Compute Budget, SAI Topology & STM32H723 Benchmark Gate
 
+> [!NOTE]
+> **Historical / Superseded by FPGA Pivot (`v0.1-mcu-baseline`):** The project has pivoted the DSP and crossbar routing engine to an **AMD/Xilinx Artix-7 FPGA** (see [Artix-7 FPGA DSP & Routing Architecture](11-fpga-dsp-architecture.md)). This document and `benchmarks/stm32h723-dsp/` are retained as the rationale behind that decision.
+
 This document records the cycle-budget analysis for the **32-strip / 32-bus / 8-matrix @ 48 kHz** target, explains why the original dual-`RP2354` baseline does not fit at the headline spec, evaluates **`STM32H723` (550 MHz)** and alternative architectures, and defines the **mandatory hardware benchmark gate** before PCB schematic/layout lock-in.
 
 ---

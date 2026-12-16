@@ -1,5 +1,8 @@
 # STM32H723 Pre-Benchmark Cycle, Kernel, and Memory Model (`48 kHz`)
 
+> [!NOTE]
+> **Historical / Superseded by FPGA Pivot (`v0.1-mcu-baseline`):** The project has pivoted the DSP and routing engine to an **AMD/Xilinx Artix-7 FPGA** (see [Artix-7 FPGA DSP & Routing Architecture](11-fpga-dsp-architecture.md)). This model is retained for reference alongside `benchmarks/stm32h723-dsp/`.
+
 This document provides the pre-Nucleo analytical baseline for `STM32H723` (`550 MHz` Cortex-M7 @ `48 kHz`): separating per-block fixed work from per-sample inner-loop work (`N = 12` vs. `N = 24`), defining assembly/kernel inspection TODOs, budgeting `ITCM` / `DTCM` / `AXI SRAM` and DMA traffic, and tracking outstanding measurements for both `100%` dense and `25%` sparse send cases.
 
 ---

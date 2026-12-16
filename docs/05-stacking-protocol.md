@@ -11,8 +11,7 @@ Two `1U` units (**Unit A** master + **Unit B** worker) share a `1 Gbps` Ethernet
 | **Clock Authority** | `PTPv2` Grandmaster (or primary PTP lock leader); locks local `24.576 MHz` VCXO + `CDCLVC1108` clock tree | `PTPv2` Slave; disciplines its `24.576 MHz` VCXO + DAC servo (or `CS2100-CP` `CLK_IN` fallback) to Unit A's PTP clock so `AUDIO_BCLK` / `AUDIO_FSYNC` remain phase-locked |
 | **External Control & UI** | Primary Mixing Station endpoint, main `ST7789` LCD/encoder show-status view, and system coordinator | Follows `UDP 0xDFAC` commands from Unit A; local `ST7789` displays `WORKER` role, link status, and local I/O meters |
 | **Analog Front-End (`16 In / 16 Out`)** | Owns local `16` analog inputs (`THAT6263`, `4×2` vocal transformer matrix, `-20 dB` pad `K_LINE`, `+48 V`) and `16` analog outputs (`Out 1–8` XLR, `Out 9–16` DB25 IEM) + cue out | Owns local `16` analog inputs and `16` analog outputs; exposes them as assignable sources/destinations over `AES67` + `UDP 0xDFAC` |
-| **Channel DSP (`RP2354 #1`)** | Processes channels assigned to Unit A (local, Unit B, or network inputs) | Processes local Unit B inputs (pre-trim/gain/EQ/comp/delay) and/or offloaded channel strips per `UDP 0xDFAC` assignments |
-| **Bus / Main / Matrix (`RP2354 #2`)** | Primary mix engine (`32` buses, `Main`, `Matrix`) for the combined system | Runs local monitor/IEM sub-mixes or offloaded bus/matrix summing when configured by Unit A |
+| **Channel & Bus DSP (`Artix-7 FPGA`)** | Processes channels, `32` buses, `Main`, and `8` `Matrix` outputs for the combined system | Processes local Unit B inputs, optional local monitor/IEM sub-mixes, or offloaded channel/bus strips per `UDP 0xDFAC` assignments |
 | **AES67 Streams (`RTP L24`)** | Publishes master bus/main/matrix/direct streams and subscribes to Unit B / external `AES67` sources | Publishes its `16` local mic/line inputs (and optional local mixes) as multicast `AES67` streams; receives return/IEM/bus feeds |
 
 ---
@@ -35,11 +34,11 @@ To prevent ID collisions when both units expose `16` analog inputs, `16` analog 
 - **Main & Matrix:** `A:Main`, `A:Matrix 1–N`, `B:Main`, `B:Matrix 1–N`
 
 ### Unit B → Unit A Audio Flow
-1. Unit B's `4× TLV320ADC5140` capture `B:In 1–16` into `RP2354 #1` over `PIO0` TDM8.
-2. `RP2354 #1` either passes raw/pre-trimmed channels or pre-processed strips to Unit B's `CH32H417` over `PIO1` TDM8 (`TDM_RP1_TO_CH32_D[0..3]`).
+1. Unit B's `4× TLV320ADC5140` capture `B:In 1–16` into its **Artix-7 FPGA** over `2×` TDM8.
+2. Unit B's FPGA either passes raw/pre-trimmed channels or pre-processed strips to Unit B's `CH32H417` over `4×` TDM8 (`TDM_FPGA_TO_CH32_D[0..3]`).
 3. Unit B's `CH32H417` packetizes the channels into multicast `AES67` `L24` RTP streams (`239.69.x.x`, `1 ms` `ptime`).
-4. Unit A's `CH32H417` subscribes to Unit B's `AES67` streams, streams them into `RP2354 #1` via `TDM_CH32_TO_RP1_D[0..3]`, and maps them to any mixer channel strip via `src_id`.
-5. Return feeds (`A:Bus`, IEM mixes, or `A:Main` outputs) travel back to Unit B via `AES67` multicast → Unit B `CH32H417` → `RP2354 #2` → `2× PCM3168A` (`B:Out 1–16`).
+4. Unit A's `CH32H417` subscribes to Unit B's `AES67` streams, streams them into Unit A's **Artix-7 FPGA** via `TDM_CH32_TO_FPGA_D[0..3]`, and maps them to any mixer channel strip via `src_id`.
+5. Return feeds (`A:Bus`, IEM mixes, or `A:Main` outputs) travel back to Unit B via `AES67` multicast → Unit B `CH32H417` → Unit B **Artix-7 FPGA** → `2× PCM3168A` (`B:Out 1–16`).
 
 ---
 
@@ -92,8 +91,8 @@ Preamp gain (`THAT6263`), `+48 V` phantom power, `-20 dB` front-end pad relays (
 
 - **Link-Loss Detection:** Both units monitor `1 Gbps` RGMII PHY link state (`RTL8211F` / `DP83867IR`) and `UDP 0xDFAC` heartbeat timeouts.
 - **Unit A Behavior when Unit B Drops:**
-  - Unit A marks all `B:*` `AES67` sources and `B:*` telemetry as `OFFLINE` and cleanly mutes/zeros the corresponding `TDM_CH32_TO_RP1` slots.
-  - Unit A's `SAI` TDM8 DMA and `RP2354 #1 / #2` audio loops **never stall** waiting on network packets or `UDP 0xDFAC` ACKs.
+  - Unit A marks all `B:*` `AES67` sources and `B:*` telemetry as `OFFLINE` and cleanly mutes/zeros the corresponding `TDM_CH32_TO_FPGA` slots.
+  - Unit A's `SAI` TDM8 DMA and **Artix-7 FPGA** audio loops **never stall** waiting on network packets or `UDP 0xDFAC` ACKs.
   - Mixing Station and Unit A's `ST7789` UI surface a non-blocking `UNIT B OFFLINE` status banner.
 - **Unit B Behavior when Link Drops:**
   - If `PTPv2` lock is lost, Unit B holds its `24.576 MHz` VCXO DAC (or `CS2100-CP` fallback) at the last valid control voltage/frequency without glitching local TDM8 clocks.

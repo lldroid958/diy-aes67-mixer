@@ -73,8 +73,11 @@ Applying the same M33-derived cycle constants as a pre-measurement baseline:
 
 ## 5. Mandatory Measurement / Benchmark Gate (Before Hardware Lock-In)
 
-1. **Step 1 — Nucleo-H723ZG Bench Measurement:** Run the `benchmarks/stm32h723-dsp/` harness on an `STM32H723` Nucleo board (`ITCM`/`DTCM` RAM-resident, `DWT->CYCCNT` cycle counter) for one `Q31` biquad chain (`HPF + 4 PEQ`) and one compressor to replace M33-derived estimates with measured M7 cycle counts.
-2. **Step 2 — Go / No-Go Criteria:** Proceed with dual `STM32H723` **only** if measured conservative load keeps **DSP #2 under `~70%` of usable cycles** (`≤ ~6,020` cycles/sample) **and** the `SAI`/TDM data-line topology is verified against the target package datasheet.
+1. **Step 1 — Nucleo-H723ZG Bench Measurement:** Run the `benchmarks/stm32h723-dsp/` harness on an `STM32H723` Nucleo board (`SYSCLK = 550 MHz`, `ITCM` code, `DTCM` hot state/buffers, `AXI SRAM` delay lines behind D-cache, `-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -O3`). Wrap in `DWT->CYCCNT` both:
+   - **Isolated DSP kernels:** `Q31` biquad cascade with 64-bit accumulate, low-frequency `float64` HPF, compressor envelope/gain stage, and `32×32` send accumulation.
+   - **Complete `12`- and `24`-sample (`48 kHz`) audio block callback:** Full DSP #1 / DSP #2 callback with active `SAI` + `SPI` DMA traffic, metering, and parameter updates running.
+   Run worst-case active channel/bus/matrix counts (no silent early-outs; test **`100%` dense** and **`25%` sparse** sends) and record **min / median / p99 / max** cycles per sample across **`≥ 10,000` audio blocks**.
+2. **Step 2 — Go / No-Go Criteria:** Proceed with dual `STM32H723` **only** if measured `p99` and `max` (worst-block) conservative load keeps **DSP #2 under `~70%` of usable cycles** (`≤ ~6,020` cycles/sample out of `8,600` usable) **and** the `SAI`/TDM data-line topology is verified against the target package datasheet.
 3. **Step 3 — Pivot Rule:** If DSP #2 exceeds the `~70%` gate or `SAI` data lines cannot be reconciled cleanly, **pivot to an FPGA-based DSP engine** rather than chaining additional MCUs.
 
 ### 5.1 Harness workload definition & caveats

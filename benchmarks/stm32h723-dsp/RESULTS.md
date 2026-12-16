@@ -5,12 +5,12 @@
 
 ## Build & Memory Footprint
 
-- **Commit / Toolchain:** `PENDING` (`arm-none-eabi-gcc --version`)
-- **`.itcm_text` size:** `PENDING` / `64 KB` (run `arm-none-eabi-size -A dsp_bench.o`)
-- **`.dtcm_data` size:** `PENDING` / `128 KB`
-- **`.axi_data` size:** `PENDING` / `320 KB` (analytical baseline: `128 KB` delay lines + `56 KB` histograms ≈ `184 KB`)
-- **Linked ELF section sizes:** `PENDING` / `size_linked.txt`
-- **DMA Traffic Enabled:** `[ ] SAI TDM8` `[ ] SPI Bridge` `[ ] I2C Control`
+- **Commit / Toolchain:** `arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1) 14.2.1 20241119`
+- **`.itcm_text` size:** **`2,264` B** (`2,272` B linked ELF) / `64 KB` (`65,536` B)
+- **`.dtcm_data` size:** **`48,612` B** (`~47.5 KB`) / `128 KB` (`131,072` B)
+- **`.axi_data` size:** **`188,444` B** (`~184.0 KB`) / `320 KB` (`327,680` B)
+- **Linked ELF `.text` (FLASH):** **`6,776` B** / `1024 KB` (`dsp_bench.elf` total `246,584` B)
+- **DMA Traffic Enabled:** `[ ] SAI TDM8` `[ ] SPI Bridge` `[ ] I2C Control` *(Nucleo runtime pending)*
 
 ## 1. Isolated Kernel & Disassembly Measurements (`DWT->CYCCNT`)
 
@@ -18,12 +18,12 @@
 
 | Kernel | Precision | `objdump -d` Inner-Loop Insns | Stack Spills | Measured Cycles / Sample (`min / median / p99 / max`) | Notes |
 |---|---|---|---|---|---|
-| `5`-stage Biquad (`HPF + 4 PEQ`) | `Q31` + 64-bit `SMLAL` | `PENDING` | `PENDING` | `PENDING` | `ITCM`; zero-spill target |
-| `80 Hz` HPF (`48 kHz`) | `float64` scalar | `PENDING` | `PENDING` | `PENDING` | Analytical `|a1| ≈ 1.985 < 2.0` |
-| Compressor (active GR) | `Q31` | `PENDING` | `PENDING` | `PENDING` | Attack + release paths |
-| `32×32` Send MACs (`100%`) | `Q31` + 64-bit | `PENDING` | `PENDING` | `PENDING` | Sample-major TDM input |
-| `32×32` Send MACs (`25%`) | `Q31` + 64-bit | `PENDING` | `PENDING` | `PENDING` | `8` sends/bus |
-| Per-block fixed ($B_{\text{blk}}$) | ISR + meter + coeff | — | — | `PENDING` | Compare $N=12$ vs $N=24$ |
+| `5`-stage Biquad (`HPF + 4 PEQ`) | `Q31` + 64-bit `SMLAL` | **`31`** (`0x542..0x59e`, `smull`/`smlal`) | **`0`** (inner loop) | `Pending Nucleo` | `ITCM`; `.constprop.0`/`.1` |
+| `80 Hz` HPF (`48 kHz`) | `float64` scalar | **`13`** (`0x378..0x3a6`) | **`0`** | `Pending Nucleo` | Analytical `|a1| ≈ 1.985 < 2.0` |
+| Compressor (active GR) | `Q31` | **`28`** (`0x036..0x088`) | **`0`** | `Pending Nucleo` | Attack + release paths |
+| `32×32` Send MACs (`100%`) | `Q31` + 64-bit | **`5`** (`0x142..0x150`) | **`0`** | `Pending Nucleo` | Sample-major TDM input |
+| `32×32` Send MACs (`25%`) | `Q31` + 64-bit | **`38`** (`0x248..0x2c0`) | **`11` SP refs** | `Pending Nucleo` | GCC unrolled 8-tap loop; optimize if used on target |
+| Per-block fixed ($B_{\text{blk}}$) | ISR + meter + coeff | — | — | `Pending Nucleo` | Compare $N=12$ vs $N=24$ |
 
 ## 2. Full-Callback Measurements (`>= 10,000` Audio Blocks @ `48 kHz`)
 

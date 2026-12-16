@@ -40,9 +40,9 @@ $$\text{Load}_{\text{DSP2}} = \frac{E_{\text{sends}} \cdot m_{\text{send}} + M_{
 
 Before running the full Nucleo gate, compile candidate kernels with `-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -O3` (avoiding unsafe `-ffast-math` on `Q31` / `float64` filter state) and inspect `arm-none-eabi-objdump -d`:
 
-- [ ] **`Q31` Biquad Cascade (`SMLAL` / `SMLALD`):** Run `python3 inspect_kernels.py dsp_bench.o`; record inner-loop instruction count and SP spills in `benchmarks/stm32h723-dsp/RESULTS.md`.
-- [ ] **Low-Frequency Filter Precision (`80 Hz` HPF @ `48 kHz`):** Analytical check `|a1| ≈ 1.985 < 2.0` (`Q30` has headroom); measured `float64` scalar vs. `Q31` / error-feedback `float32` cycle comparison `PENDING`.
-- [ ] **Compressor Ballistics & Gain Path:** Active-GR inner-loop count `PENDING`; harness refills the test signal every block outside the timed region so attack/release/gain-reduction branches stay covered.
+- [x] **`Q31` Biquad Cascade (`SMLAL` / `SMLALD`):** Compiled with `arm-none-eabi-gcc 14.2.1` (`-O3`); inner sample loop (`0x542..0x59e`) is `31` instructions with `0` stack spills. (`sends_dense`: `5` insns / `0` spills; `sends_sparse`: `38` insns / `11` SP refs.)
+- [ ] **Low-Frequency Filter Precision (`80 Hz` HPF @ `48 kHz`):** Analytical check `|a1| ≈ 1.985 < 2.0` (`Q30` has headroom); `f64_biquad_hpf` inner loop is `13` insns / `0` spills; measured `float64` scalar vs. `Q31` / error-feedback `float32` cycle comparison `Pending Nucleo`.
+- [x] **Compressor Ballistics & Gain Path:** `q31_compressor` active-GR inner loop is `28` insns with `0` stack spills; harness refills the test signal every block outside the timed region so attack/release/gain-reduction branches stay covered.
 - [ ] **Per-Block Overhead ($B_{\text{blk}}$):** Measure `SAI` + `SPI` DMA ISR entry/exit, coefficient smoothing, and meter decay separately for $N = 12$ and $N = 24$ (hardware ISR numbers `Pending Nucleo`).
 
 ---

@@ -47,29 +47,33 @@ targets = [
     "sends_sparse",
 ]
 
-for name in targets:
-    insns = funcs.get(name)
-    if not insns:
-        print(f"{name:20s} NOT FOUND")
+sp_re = re.compile(r"\bsp\b")
+
+for target in targets:
+    matched = [k for k in funcs if k == target or k.startswith(target + ".")]
+    if not matched:
+        print(f"{target:28s} NOT FOUND")
         continue
-    loops = []
-    for addr, mn, ops in insns:
-        if mn in ("bl", "blx", "bx") or not mn.startswith("b"):
+    for name in matched:
+        insns = funcs[name]
+        loops = []
+        for addr, mn, ops in insns:
+            if mn in ("bl", "blx", "bx") or not mn.startswith("b"):
+                continue
+            m = re.match(r"([0-9a-f]+)", ops)
+            if not m:
+                continue
+            tgt = int(m.group(1), 16)
+            if tgt < addr:  # backward branch = loop
+                body = [x for x in insns if tgt <= x[0] <= addr]
+                loops.append((len(body), tgt, addr, body))
+        if not loops:
+            print(f"{name:28s} no backward branch")
             continue
-        m = re.match(r"([0-9a-f]+)", ops)
-        if not m:
-            continue
-        tgt = int(m.group(1), 16)
-        if tgt < addr:  # backward branch = loop
-            body = [x for x in insns if tgt <= x[0] <= addr]
-            loops.append((len(body), tgt, addr, body))
-    if not loops:
-        print(f"{name:20s} no backward branch")
-        continue
-    loops.sort(key=lambda x: x[0])
-    count, tgt, br, body = loops[0]
-    spills = [(a, mn, o) for a, mn, o in body if "sp" in o]
-    print(f"{name:20s} inner-loop insns = {count:3d} "
-          f"[{tgt:#010x}..{br:#010x}]  SP refs = {len(spills)}")
-    for a, mn, o in spills:
-        print(f"    spill? {a:#010x}: {mn} {o}")
+        loops.sort(key=lambda x: x[0])
+        count, tgt, br, body = loops[0]
+        spills = [(a, mn, o) for a, mn, o in body if sp_re.search(o)]
+        print(f"{name:28s} inner-loop insns = {count:3d} "
+              f"[{tgt:#010x}..{br:#010x}]  SP refs = {len(spills)}")
+        for a, mn, o in spills:
+            print(f"    spill? {a:#010x}: {mn} {o}")

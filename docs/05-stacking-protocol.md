@@ -82,7 +82,9 @@ Preamp gain (`THAT6263`), `+48 V` phantom power, true line-bypass relays (`K_LIN
   - `SCENE_RELAY`: Atomic preamp gain, `+48 V`, `K_LINE`, and `4×2` vocal transformer matrix requests for `B:In 1–16`.
   - `METER_TELEM`: Compact peak/clip/status meter blocks from Unit B to Unit A for unified Mixing Station display.
 
-*(Exact bit-level TLV schemas, ACK/retry semantics, and sequence-number wrap rules will be finalized alongside the `CH32H417` network stack.)*
+### Future TODO: Reliable Delivery & Safe State for `SCENE_RELAY`
+> [!WARNING]
+> **Open Design Item (Deferred):** `UDP 0xDFAC` does not yet define ACK/retry semantics, idempotent sequence handling, or safe-state recovery on lost packets. Because `SCENE_RELAY` switches `+48 V` phantom power and physical relays remotely on Unit B, reliable delivery (e.g., sequence-acked commit or state-versioned resync) and deterministic safe-state behavior on packet loss must be specified before implementing stacking control firmware.
 
 ---
 

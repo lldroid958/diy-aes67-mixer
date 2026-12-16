@@ -31,8 +31,8 @@
 #define AES67_RTP_PAYLOAD_BYTES     (AES67_CHANNELS_PER_STREAM * AES67_SAMPLES_PER_PKT * AES67_BYTES_PER_SAMPLE) /* 1152 */
 #define AES67_RX_JITTER_MS          3U      /* 2-4 ms ring buffer target */
 
-/* CS2100-CP Clock Multiplier (I2C1) */
-#define CS2100_I2C_ADDR             0x4EU
+/* Audio Master Clock (VCXO + 16-bit DAC primary; CS2100-CP I2C1 fallback) */
+#define CS2100_FALLBACK_I2C_ADDR    0x4EU
 #define MCLK_MASTER_HZ              24576000UL
 
 #endif /* AES67_CONFIG_H */

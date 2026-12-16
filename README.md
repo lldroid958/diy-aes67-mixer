@@ -6,11 +6,11 @@ Paired with a companion **1U passive patchbay** for wireless receivers, in-ear m
 
 ## Key Features
 - **Arbitrary Routing:** Patch any physical or AES67 input to any mixer channel strip; route **Channel → Bus (32) → Main → Matrix**, plus direct taps and flexible output patching.
-- **Analog Front-End:** `THAT6263` preamps, true line-bypass relays with hardware/software `+48 V` safety interlocks, and a **`4×2` relay matrix** routing 4 rear Tascam DB25 wireless vocal inputs through **2 Mu-metal shielded transformers**.
+- **Analog Front-End:** `THAT6263` preamps (or `THAT1580`/`PGA2500` per [Headroom & Clock Servo](docs/08-analog-headroom-and-clock-servo.md)), relay-switched `-20 dB` front-end input pads (`K_LINE`) with hardware/software `+48 V` safety interlocks, and a **`4×2` relay matrix** routing 4 rear Tascam DB25 wireless vocal inputs through **2 Mu-metal shielded transformers**.
 - **2U Rack Split:**
   - **1U Main Unit:** `12×` front XLR/TRS combo jacks, `1/4"` headphone cue jack (`PCM5102A` + `TPA6120A2`), `ST7789` LCD + push-encoder; rear `1×` DB25 input (4 vocal channels), `8×` male XLR outputs, `1×` DB25 output (8 IEM channels), `2×` RJ45/EtherCON (`1 Gbps`), `USB-C`, and `IEC C14` mains inlet.
   - **1U Patchbay:** Wireless receiver outputs, half-normalled IEM transmitter inputs (`Out 9–16`), DB25 links to the 4 transformer-routable inputs, and 4 spare front pass-through jacks.
-- **Deterministic Clocking:** PTP-disciplined `CS2100-CP` + `CDCLVC1108` fanout buffer (`24.576 MHz` master clock, synchronous TDM8 at `48 kHz`; `96 kHz` is out of scope on the `RP2354` baseline and gated on DSP compute verification).
+- **Deterministic Clocking:** PTP-disciplined **`24.576 MHz` VCXO + 16-bit DAC servo** (or `CS2100-CP` `CLK_IN` fallback) + `CDCLVC1108` fanout buffer (`24.576 MHz` master clock, synchronous TDM8 at `48 kHz`; `96 kHz` is out of scope on the `RP2354` baseline and gated on DSP compute verification).
 
 ## Documentation
 - [Architecture & Routing](docs/01-architecture.md)
@@ -20,3 +20,4 @@ Paired with a companion **1U passive patchbay** for wireless receivers, in-ear m
 - [Unit A/B Stacking Protocol & Failover](docs/05-stacking-protocol.md)
 - [Gigabit Ethernet & AES67 Bring-Up](docs/06-gigabit-aes67-bringup.md)
 - [DSP Compute Budget & Benchmark Gate](docs/07-dsp-compute-and-benchmark-gate.md)
+- [Analog Headroom, Clock Servo & Stacking TODO](docs/08-analog-headroom-and-clock-servo.md)

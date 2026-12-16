@@ -4,7 +4,7 @@
 - **CH32H417 (Dual-Core RISC-V: 400 MHz V5F + 160 MHz V3F):**
   - `1 Gbps` RGMII Ethernet (`AES67`, `IEEE 1588 PTPv2`, `UDP 0xDFAC` inter-unit stacking & control).
   - `USB 2.0 High-Speed` (`32×32` UAC2 audio + control/DFU).
-  - `SPI1` (`THAT6263` gain chain + `5× 74HC595` relay latches), `I2C1` (ADCs, DACs, `VCXO DAC` / `CS2100-CP` fallback), `SPI2` (DSP parameter/meter bridge), and front-panel UI (`ST7789` LCD, encoder, status LEDs).
+  - `SPI1` (`THAT6263` gain chain + `5× 74HC595` relay latches + optional `CS_VCXO_DAC_N` if using SPI DAC), `I2C1` (ADCs, DACs, `I2C` VCXO DAC `DAC8571`/`AD5693R` or `CS2100-CP` fallback), `SPI2` (DSP parameter/meter bridge), and front-panel UI (`ST7789` LCD, encoder, status LEDs).
 - **RP2354 #1 (Channel Strip DSP — Baseline, Pending Benchmark Gate):**
   - Input source patch (local analog, stacked Unit B analog, AES67/USB streams).
   - Per-channel gain/digital trim, HPF, PEQ, compressor, and alignment delay.
@@ -19,7 +19,7 @@
 ## Arbitrary Input-to-Channel & Bus Flow
 - Any physical or AES67 stream channel maps to any mixer channel strip via a `src_id` index in `RP2354 #1`.
 - Analog source selection automatically pairs UI gain with `THAT6263` gain/relays; AES67 selection switches to digital trim.
-- Switching the `4×2` vocal transformer matrix or `-20 dB` front-end pad (`K_LINE`) per song fades affected channels down (`~10–20 ms`), toggles `74HC595` latches over `SPI1` with mutual exclusion, waits `~10–15 ms` for contact settling, applies song preamp gain / `-20 dB` pad / `+48 V` settings, and fades back up.
+- Switching the `4×2` vocal transformer matrix or `-20 dB` front-end pad (`K_LINE`) per song fades affected channels down (`~10–20 ms`), turns `K_48V` OFF and waits for phantom/blocking-cap discharge (`~200–500 ms`) whenever leaving `+48 V` mode, toggles `74HC595` latches over `SPI1` with mutual exclusion, waits `~10–15 ms` for contact settling, applies song preamp gain / `-20 dB` pad / `+48 V` settings, and fades back up.
 
 ## Unified Insert Send / Return Patch Matrix
 Inserts sit directly on the channel strip signal path (`RP2354 #1`) and mirror the same Pre/Post-DSP direct-tap capability across **Buses (`1–32`)**, **Main**, and **Matrix** (`RP2354 #2`). Rather than hard-coding inserts to a dedicated bus, every **Insert Send** is treated as a standard output destination (`dst_id`) and every **Insert Return** as a standard input source (`src_id`) in the global routing table:

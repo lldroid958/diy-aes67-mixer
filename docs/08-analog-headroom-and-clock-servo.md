@@ -25,24 +25,29 @@ This document addresses three open hardware/firmware design risks identified dur
 
 #### B. `-20 dB` Pad Schematic Note, `K_LINE` State Table & Gain Staging
 
-- **Balanced H-Pad Topology & Values:**
-  - Place a balanced H-pad at the XLR/TRS input ahead of the DC-blocking capacitors and preamp:
+- **Balanced H-Pad Topology, Values & Pole Count:**
+  - Place a balanced H-pad ahead of the DC-blocking capacitors and preamp:
     - Series input legs: `R_s = 4.99 kΩ` (`0.1%`) on Pin 2 (`+`) and Pin 3 (`−`)
     - Shunt resistor: `R_p = 1.10 kΩ` (`0.1%`) switched across the differential node after `R_s`
   - **Resulting specs:** Differential attenuation `R_p / (2·R_s + R_p) = 1.10 / 11.08 ≈ -20.06 dB`; differential bridging impedance `Z_in = 11.08 kΩ` (`≥ 10 kΩ`); source impedance into preamp `≈ 1.0 kΩ`.
-  - **Relay Choice (`G6K-2F-Y`):** Omron `G6K-2F-Y` DPDT signal relay (`1 A` / `30 VDC` / `125 VAC`, bifurcated crossbar AgPd/Au-clad contacts, `~3 ms` operate/release). At `+24 dBu` (`12.28 Vrms`) across `11.08 kΩ`, pad current is `< 1.3 mA`, well within `G6K-2F-Y`'s low-level signal contact rating.
+  - **Relay Pole Count (`2× G6K-2F-Y` or `1× 4PDT`):** When the pad is out (`PAD_OUT`), both `4.99 kΩ` series legs must be bypassed (otherwise they degrade mic EIN and CMRR), while the `1.10 kΩ` shunt must be disconnected. That requires **3 poles per channel** (2 poles to bypass `R_s` on Pin 2/3 + 1 pole to disconnect `R_p`). Because Omron `G6K-2F-Y` is **DPDT (2 poles)** (`1 A` / `30 VDC` / `125 VAC`, bifurcated crossbar AgPd/Au-clad contacts, `< 1.3 mA` at `+24 dBu`), use **2× `G6K-2F-Y` per channel** (both coils driven in parallel from the single `K_LINE[n]` latch/driver) or a single **4PDT** signal relay.
+  - **Placement Relative to `4×2` Vocal Transformer Matrix (Ch 1–4):** For vocal channels 1–4 (selectable between front XLR and rear transformer-fed DB25), place the `-20 dB` pad **after the `4×2` transformer matrix / input selector and directly ahead of the preamp input**. This protects the preamp regardless of source and avoids disturbing the transformer primary source impedance/loading.
   - **Phantom Feed Coexistence:** `+48 V` `6.81 kΩ` feed resistors (`K_48V`) connect at the XLR node *ahead* of the DC-blocking capacitors (`C_block`); when `K_48V` is open, the `6.81 kΩ` resistors float so they do not load the `-20 dB` pad.
 
 - **`K_LINE` / `K_48V` State Table & `SCENE_RELAY` Semantics:**
 
 | Mode | `K_LINE` (`PAD`) | `K_48V` | Hardware Interlock | Typical Gain / Target |
 |---|---|---|---|---|
-| **Mic (Unpadded)** | `0` (`PAD_OUT`) | `0` (`OFF`) | Allowed | `0` to `+34 dB` (`THAT6263`) or `0–60 dB` (`THAT1580`/`PGA2500`) |
+| **Mic (Unpadded)** | `0` (`PAD_OUT`) | `0` (`OFF`) | Allowed | `-8` to `+34 dB` (`THAT6263`) or `0–60 dB` (`THAT1580`/`PGA2500`) |
 | **Mic + Phantom** | `0` (`PAD_OUT`) | `1` (`ON`) | Allowed (`K_LINE = 0`) | Condenser / active DI |
 | **Mic + `-20 dB` Pad** | `1` (`PAD_IN`) | `0` (`OFF`) | `K_LINE = 1` forces `K_48V = 0` | Hot condenser / active DI (no phantom when padded) |
 | **Line (`+24 dBu`)** | `1` (`PAD_IN`) | `0` (`OFF`) | `K_LINE = 1` forces `K_48V = 0` | **`+1 dB` default** (`+24 dBu` → `~-3 dBFS`) |
 
-  - `SCENE_RELAY` switches execute locally on the owning unit: `mute fade (10–20 ms) → 74HC595 latch (with K_LINE / K_48V mutual exclusion) → settle delay (10–15 ms) → apply preamp gain & DSP trim → unmute`.
+  - **`SCENE_RELAY` & Phantom-Discharge Sequence:** Contact settling (`10–15 ms`) is much shorter than `+48 V` / blocking-cap discharge through `6.81 kΩ` + mic capacitance. Sequence transitions locally on the owning unit as:
+    1. Mute / fade channel down (`~10–20 ms`)
+    2. If `K_48V` was ON and is turning OFF (e.g., entering `PAD_IN` / `LINE` mode), latch `K_48V = 0` first and **wait for phantom & blocking-cap discharge** (`~200–500 ms`, sized to `C_block` and worst-case mic capacitance) before switching `K_LINE`—preventing pops or residual DC on a line source
+    3. Latch `K_LINE` / `K_XFMR` relays and wait `~10–15 ms` for `G6K-2F-Y` contact settling
+    4. Apply target preamp gain & DSP trim, then fade back up
 
 - **Gain-Staging Policy (`THAT6263` + ADC + DSP Trim):**
   - **Line Mode Default:** Default `THAT6263` gain to **`+1 dB`** when `K_LINE = 1` (`+24 dBu` → `+4 dBu` post-pad → `~+5 dBu` / `~-3 dBFS` at `TLV320ADC5140`), or `-8 dB` (`~-12 dBFS`) if `12 dB` of extra peak margin is preferred.
@@ -59,7 +64,7 @@ This document addresses three open hardware/firmware design risks identified dur
 ### A. Clock Discipline (`CS2100-CP` vs. VCXO + DAC Servo)
 - **Issue:** The `CS2100-CP` `12.20` ratio register has roughly **`~1 ppm` LSB resolution** (`2^-20 ≈ 0.95 ppm`; verify exact datasheet quantization/dither limits). Steering a software PTP PI loop through `1 ppm` `I2C` register steps causes limit-cycling and makes smooth phase lock difficult.
 - **Proposed Primary Path — `24.576 MHz` VCXO + 16-bit DAC Servo:**
-  - Use a low-jitter **`24.576 MHz` VCXO** (e.g., `±50 ppm` pull range) driven by a **16-bit SPI/I2C DAC** (e.g., `TI DAC8551` or `ADI AD5662`) feeding `CDCLVC1108`.
+  - Use a low-jitter **`24.576 MHz` VCXO** (e.g., `±50 ppm` pull range) driven by a **16-bit DAC** feeding `CDCLVC1108`: either an **`I2C1`-native 16-bit DAC** (`TI DAC8571` or `ADI AD5693R` on `I2C1`, requiring no extra chip-select) or an **SPI-only 16-bit DAC** (`TI DAC8551` or `ADI AD5662`) on `SPI1` with a dedicated **`CS_VCXO_DAC_N`** chip-select.
   - This yields **`<0.002 ppm` (`~1.5 ppb`)** frequency step resolution, smooth analog PI control, zero digital phase jumps, and lower audio clock jitter—matching standard AES67/Dante hardware practice.
 - **Proposed Fallback (If Keeping `CS2100-CP`):**
   - Run `CS2100-CP` in **`CLK_IN` fractional-N PLL mode** driven by a high-resolution `CH32H417` timer/NCO `PLL_REF` pulse train rather than stepping the `I2C` ratio register directly.
@@ -81,4 +86,4 @@ This document addresses three open hardware/firmware design risks identified dur
 ## 3. Stacking Protocol (`UDP 0xDFAC`) Reliability — Future TODO
 
 > [!NOTE]
-> **Deferred to Future Protocol Spec:** `UDP 0xDFAC` currently specifies a basic frame header without **ACK/retry semantics**, idempotent sequence handling, or a **safe-state policy on lost packets**. Because `SCENE_RELAY` remotely toggles `+48 V` phantom power, `K_LINE` bypass, and vocal transformer relays on Unit B, reliable delivery and deterministic fault/timeout behavior must be designed before implementing stacking control firmware. Tracked in [Unit A/B Stacking Protocol & Failover](05-stacking-protocol.md).
+> **Deferred to Future Protocol Spec:** `UDP 0xDFAC` currently specifies a basic frame header without **ACK/retry semantics**, idempotent sequence handling, or a **safe-state policy on lost packets**. Because `SCENE_RELAY` remotely toggles `+48 V` phantom power, `K_LINE` (`-20 dB` pad), and vocal transformer relays on Unit B, reliable delivery and deterministic fault/timeout behavior must be designed before implementing stacking control firmware. Tracked in [Unit A/B Stacking Protocol & Failover](05-stacking-protocol.md).

@@ -13,11 +13,11 @@
 - **ADCs (`4× TLV320ADC5140`):** `I2C1` addresses `0x4C–0x4F` (16 analog inputs total over 2× TDM8).
 - **DACs (`2× PCM3168A`):** `I2C1` addresses `0x44–0x45` (`Out 1–8` on rear XLRs, `Out 9–16` on rear DB25 IEM snake).
 - **Cue DAC & Amp:** `PCM5102A` (`I2S_CUE_DAC_DATA` on `RP2354 #2` `GPIO8`) → stereo pot → `TPA6120A2` (front `1/4"` jack).
-- **Clock Servo:** `24.576 MHz` VCXO + 16-bit DAC (`DAC8551` / `AD5662` on `SPI`/`I2C1`) primary; `CS2100-CP` on `I2C1` (`0x4E`, `CLK_IN` pulse-train mode) fallback.
+- **Clock Servo:** `24.576 MHz` VCXO + 16-bit DAC—either **`I2C1`-native (`DAC8571` / `AD5693R` on `I2C1`)** or **SPI-only (`DAC8551` / `AD5662` on `SPI1` with dedicated `CS_VCXO_DAC_N`)**; `CS2100-CP` on `I2C1` (`0x4E`, `CLK_IN` pulse-train mode) fallback.
 
 ## `5× 74HC595` Relay Latch Chain (`40` bits on `SPI1` / `CS_RELAY_595_N`)
 - **SR1–SR2 (16 bits):** `K_48V[1..16]` (hardware-gated against `K_LINE` `-20 dB` pad / line-mode state).
-- **SR3–SR4 (16 bits):** `K_LINE[1..16]` (`-20 dB` front-end pad relays: `PAD_IN` / `PAD_OUT`, ahead of the preamp).
+- **SR3–SR4 (16 bits):** `K_LINE[1..16]` (`-20 dB` front-end pad relays: `PAD_IN` / `PAD_OUT`, `2× G6K-2F-Y` DPDT or `1× 4PDT` per channel driven in parallel from `K_LINE[n]`, placed after the Ch 1–4 transformer matrix and ahead of the preamp).
 - **SR5 (8 bits):** `K_XFMR_A[1..4]` + `K_XFMR_B[1..4]` (`4×2` vocal transformer matrix for rear DB25 Ch 1–4).
 
 ## RP2354 PIO Summary (Baseline Topology — Subject to `STM32H723` `SAI` Redesign)

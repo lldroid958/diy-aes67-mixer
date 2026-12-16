@@ -6,7 +6,7 @@
   - *Initial Baseline:* `Raspberry Pi RP2354` (`RP2354B` 80-pin QFN) — does not fit full `32`-bus EQ/comp spec at `150 MHz`.
   - *Current Candidate (Gated):* `ST STM32H723` (`550 MHz` Cortex-M7 with `I2S_CKIN`) — subject to the `Nucleo-H723ZG` cycle benchmark (`DSP #2 ≤ ~70%` usable) and `SAI` data-line verification. See [DSP Compute Budget & Benchmark Gate](07-dsp-compute-and-benchmark-gate.md).
   - *Scoped / Rejected Alternatives:* `STM32H747` (M4 lacks DP-FPU, optimistic fit only), Partial FPGA (relieves matrix, not `32` bus EQ/comp), Full FPGA (architecturally ideal, high solo build risk), `ADSP-21489` / `ADAU1467` (proprietary toolchain / legacy / unevaluated).
-- **Audio Converters & Clock:** `4× TLV320ADC5140`, `2× PCM3168A`, `PCM5102A` + `TPA6120A2`, `24.576 MHz` `VCXO` + 16-bit DAC (`DAC8551`/`AD5662`, primary) or `CS2100-CP` (`CLK_IN` fallback), `CDCLVC1108`.
+- **Audio Converters & Clock:** `4× TLV320ADC5140`, `2× PCM3168A`, `PCM5102A` + `TPA6120A2`, `24.576 MHz` `VCXO` + 16-bit DAC (`DAC8571`/`AD5693R` on `I2C1`, or `DAC8551`/`AD5662` on `SPI1` with `CS_VCXO_DAC_N`, primary) or `CS2100-CP` (`CLK_IN` fallback), `CDCLVC1108`.
 - **Analog Front-End & Output Buffers:** `THAT6263` (or `THAT1580`/`PGA2500` per [Headroom & Clock Servo](08-analog-headroom-and-clock-servo.md)), `OPA1679` (balanced DAC line output buffers for `2× PCM3168A`), `G6K-2F-Y` relays (`-20 dB` input pad, `+48 V`, vocal transformer matrix), `74HC595` shift registers, Mu-metal shielded vocal input transformers (e.g., Lundahl `LL1538`/`LL1576` or Cinemag `CMMI-2C`).
 
 ## SDKs & Open-Source Stack

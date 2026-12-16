@@ -13,13 +13,16 @@
 
 ---
 
-## 2. AES67 Partitioning (`CH32H417` vs. FPGA)
+## 2. AES67 Partitioning (`CH32H417` vs. FPGA — Open Decision Gap)
 
-- **Phase 1 (Recommended — Keep `CH32H417` for AES67/USB/UI):**
+> [!IMPORTANT]
+> **Open Decision Gap:** Whether `1 Gbps` AES67 lives on `CH32H417` (Phase 1 below) or moves immediately into the Artix-7 FPGA (`verilog-ethernet` + `malarisch/AES67`, shrinking `CH32H417` to USB UAC2 + UI + relay safety) is tracked in [Artix-7 Chip, Dev Board & AES67 Stack Selection](12-fpga-chip-and-board-selection.md#4-decision-gaps-open--must-resolve-before-schematic-capture).
+
+- **Option A (`CH32H417` owns AES67/USB/UI in Phase 1):**
   - **Artix-7 FPGA:** Owns `100%` of TDM8/I2S I/O, sample-synchronous crossbar routing, Pre/Post-DSP Insert loops, `32`-strip DSP, `32`-bus / `Main` / `Matrix` summing, and `SPI2` register/meter bridge.
   - **`CH32H417`:** Owns `1 Gbps` RGMII, `PTPv2`, `AES67` (`L24` RTP + `SAP/SDP`), `USB 2.0 HS` (`32×32` UAC2), `UDP 0xDFAC` stacking, `SPI1` (`74HC595` relays + preamp gain), `I2C1`, and `ST7789` UI.
   - *Why:* Avoids writing/debugging an FPGA Ethernet MAC + PTPv2 + IGMP + RTP + SAP/SDP stack from scratch (or licensing commercial IP like Intona AVALOT) during initial mixer bring-up.
-- **Phase 2 (Optional Future Consolidation — FPGA AES67 Data-Plane):**
+- **Option B (FPGA owns AES67 Data-Plane via `verilog-ethernet` + `malarisch/AES67`):**
   - If desired later, move time-critical `1 Gbps` MAC + `PTPv2` hardware timestamping + `RTP L24` packetizer into Artix-7 RTL (similar to `malarisch/AES67`), leaving control/SAP/Mixing Station on `CH32H417` or a softcore/Zephyr host over SPI/Wishbone.
 
 ---

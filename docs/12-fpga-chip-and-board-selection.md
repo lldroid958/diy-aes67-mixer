@@ -25,7 +25,9 @@ If AES67 moves into the Artix-7 alongside DSP and routing:
 - **MAC + UDP/IP + PTP Hardware Timestamping:** `alexforencich/verilog-ethernet` (open-source Verilog; MAC with `ptp_clock` / `ptp_perout` hardware timestamping, plus ARP/ICMP/UDP/IP offload).
 - **PTP Servo / BMCA + RTP + TDM Engines:** Port from `malarisch/AES67` (VHDL; Vivado supports mixed Verilog/VHDL). The MAC/PHY/timestamp layer is solved; the AES67 layer is a port (budget days-to-weeks, not hours).
 - **Clocking (`24.576 MHz` VCXO + DAC Servo):** Keep the `PTPv2`-disciplined `24.576 MHz` VCXO + 16-bit DAC servo → `MMCM ×4 = 98.304 MHz` DSP fabric clock, and clean `24.576 MHz` `MCLK` directly from the VCXO (zero NCO jitter on converters).
-- **`CH32H417` Role Shrinks:** If AES67 runs in the FPGA, `CH32H417` drops `lwIP`/AES67 and handles `USB 2.0 HS` (`32×32` UAC2), Mixing Station bridge, front-panel UI (`ST7789`), and relay/`+48 V` safety over the `SPI` register bridge.
+- **`CH32H417` Role Shrinks (Soft-Real-Time Console Host):** If AES67 runs in the FPGA, `CH32H417` drops `lwIP`/AES67 and becomes the low-risk console host: `USB 2.0 HS` (`32×32` UAC2 ↔ `SAI` TDM8 pipe), Mixing Station bridge, front-panel UI (`ST7789`/encoder), `I2C1` converter init, and safety-critical `SPI1` relay/`+48 V` discharge sequencing—pushing parameter/routing updates to the FPGA over `SPI2` (while the FPGA executes atomic `AUDIO_FSYNC` double-buffering and mute-fade ramps).
+  - *Boundary 1 — Mixing Station Network Path:* If `1 Gbps` RGMII moves to the FPGA, Mixing Station UDP/TCP packets must either be forwarded from `verilog-ethernet` to `CH32H417` over `SPI2`, or `CH32H417` can expose its internal `10/100M` PHY as a dedicated control-plane port.
+  - *Boundary 2 — VCXO DAC Servo Loop:* If `PTPv2` hardware timestamps live inside the FPGA, either let the FPGA drive the VCXO 16-bit DAC directly (zero-latency loop) or stream PTP phase/frequency error to `CH32H417` at a fixed cadence.
 
 ### RGMII Bring-Up Checklist (Primary Hardware Risk)
 1. **PHY Straps:** Verify `RGMII` mode and `RTL8211` internal TX/RX delay straps (eliminating the FPGA-side `90°` `TXC` shift).

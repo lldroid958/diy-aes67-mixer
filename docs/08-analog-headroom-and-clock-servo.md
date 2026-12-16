@@ -13,14 +13,19 @@ This document addresses three open hardware/firmware design risks identified dur
 
 ### Proposed Solutions
 
-#### A. Dedicated `+24 dBu` Line-Bypass Path (`K_LINE`)
-- When `K_LINE` engages (hardware-interlocked with `+48 V` off), bypass the mic preamp completely into a dedicated **`OPA1679` balanced differential line receiver + resistive scaling pad**:
-  - Scale **`+24 dBu` (`12.28 Vrms`) → `TLV320ADC5140` full-scale (`2.0 Vrms` / `+8.2 dBu`)**, requiring `~-15.8 dB` attenuation (`~0.163×` gain) using `0.1%` matched resistors to preserve CMRR.
-  - Optionally add a relay-switched **`-20 dB` mic pad** ahead of the preamp for hot condensers or active DIs.
+#### A. Unified `-20 dB` Front-End Pad (`K_LINE` as Pad In/Out — Recommended)
+- **Primary Recommendation:** Reuse a single relay-switched **`-20 dB` pad** ahead of the preamp for both hot mic/active DI signals and `+24 dBu` line inputs (`K_LINE` becomes a `PAD_IN / PAD_OUT` state rather than a separate preamp bypass):
+  - **Headroom & Dynamic Range (`THAT6263`):** `+24 dBu` through the `-20 dB` pad is `+4 dBu` at the preamp input (well below `THAT6263`'s `+16.5 dBu` ceiling). At minimum gain (`-8 dB`), it lands at `-4 dBu` (`~-12 dBFS`) at the `TLV320ADC5140` (`2 Vrms` / `+8.2 dBu` full-scale); raising preamp gain to `+1 dB` places `+24 dBu` near `~-3 dBFS`, with DSP digital trim smoothing the `3 dB` preamp steps.
+  - **What It Removes:** Eliminates the separate `OPA1679` line-receiver stage (`~16` sections / `4` quad op-amps), removes the single-ended vs. differential `TLV320ADC5140` drive ambiguity, and simplifies relay routing.
+  - **Checks Required Before Schematic Lock-In:**
+    1. *Pad position & interlock:* Place the `-20 dB` pad at the XLR/TRS input ahead of the preamp, with `+48 V` hardware-interlocked off whenever `K_LINE` is in line mode.
+    2. *Input impedance & CMRR:* Pad must present a bridging impedance (`≥ 10 kΩ` differential) to line sources using `0.1%` matched resistors to preserve CMRR.
+    3. *Noise floor:* Pad resistor thermal noise plus preamp noise at low gain (referred to the line input) will be higher than a direct line receiver—verify on the bench; only add a dedicated `OPA1679` bypass receiver (`~-15.8 dB` scaling `+24 dBu` → `2 Vrms`) if the lowest possible line noise floor is required.
+    4. *Phantom feed & blocking caps:* With `K_48V` open, phantom bias resistors should float, but confirm DC-blocking caps and the feed network do not load or roll off the line input.
 
 #### B. Mic Preamp Gain Range (Two Options)
-- **Option 1 (Recommended for Pro Mic Gain):** Replace `THAT6263` with **`THAT1580` + `THAT5171`/`THAT5173`** (`0` to `+60 dB`, `-129 dBu` EIN, SPI-controlled) or **`TI PGA2500`** (`+10` to `+65 dB` in `1 dB` SPI steps + `0 dB` / `-20 dB` pad). Either option handles quiet dynamic mics in the analog domain with full headroom when paired with the `-15.8 dB` `K_LINE` bypass path.
-- **Option 2 (Compact BOM / Keeping `THAT6263`):** Keep `THAT6263` (`-8` to `+34 dB`) for dual-channel density, add the dedicated `-15.8 dB` `K_LINE` bypass path for `+24 dBu` line inputs, and use `TLV320ADC5140`'s internal low-noise programmable gain (`0` to `+42 dB` in `1 dB` steps) for the upper gain range—accepting a slightly higher noise-floor tradeoff at high gain that must be verified on a bench prototype.
+- **Option 1 (Recommended for Pro Mic Gain):** Replace `THAT6263` with **`THAT1580` + `THAT5171`/`THAT5173`** (`0` to `+60 dB`, `-129 dBu` EIN, SPI-controlled) or **`TI PGA2500`** (`+10` to `+65 dB` in `1 dB` SPI steps). Either option handles quiet dynamic mics in the analog domain with full headroom when paired with the unified `-20 dB` front-end pad.
+- **Option 2 (Compact BOM / Keeping `THAT6263`):** Keep `THAT6263` (`-8` to `+34 dB`) for dual-channel density, pair it with the unified `-20 dB` front-end pad for `+24 dBu` line inputs, and use `TLV320ADC5140`'s internal low-noise programmable gain (`0` to `+42 dB` in `1 dB` steps) for the upper gain range—accepting a slightly higher noise-floor tradeoff at high gain that must be verified on a bench prototype.
 
 ---
 

@@ -6,7 +6,7 @@
 ## Build & Memory Footprint
 
 - **Commit / Toolchain:** `arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1) 14.2.1 20241119`
-- **`.itcm_text` size:** **`2,264` B** (`2,272` B linked ELF) / `64 KB` (`65,536` B)
+- **`.itcm_text` size:** **`2,080` B** / `64 KB` (`65,536` B)
 - **`.dtcm_data` size:** **`48,612` B** (`~47.5 KB`) / `128 KB` (`131,072` B)
 - **`.axi_data` size:** **`188,444` B** (`~184.0 KB`) / `320 KB` (`327,680` B)
 - **Linked ELF `.text` (FLASH):** **`6,776` B** / `1024 KB` (`dsp_bench.elf` total `246,584` B)
@@ -22,12 +22,12 @@
 | `80 Hz` HPF (`48 kHz`) | `float64` scalar | **`13`** (`0x378..0x3a6`) | **`0`** | `Pending Nucleo` | Analytical `|a1| ≈ 1.985 < 2.0` |
 | Compressor (active GR) | `Q31` | **`28`** (`0x036..0x088`) | **`0`** | `Pending Nucleo` | Attack + release paths |
 | `32×32` Send MACs (`100%`) | `Q31` + 64-bit | **`5`** (`0x142..0x150`) | **`0`** | `Pending Nucleo` | Sample-major TDM input |
-| `32×32` Send MACs (`25%`) | `Q31` + 64-bit | **`38`** (`0x248..0x2c0`) | **`11` SP refs** | `Pending Nucleo` | GCC unrolled 8-tap loop; optimize if used on target |
+| `32×32` Send MACs (`25%`) | `Q31` + 64-bit | **`6`** (`0x1d2..0x1e4`) | **`0`** | `Pending Nucleo` | `#pragma GCC unroll 1`; `8` sends/bus |
 | Per-block fixed ($B_{\text{blk}}$) | ISR + meter + coeff | — | — | `Pending Nucleo` | Compare $N=12$ vs $N=24$ |
 
 ## 2. Full-Callback Measurements (`>= 10,000` Audio Blocks @ `48 kHz`)
 
-Target build: `BENCH_MEASURE_BLOCKS = 10000`. Host self-test: default `2,000` blocks (host timings are meaningless).
+Target and host builds both default to `BENCH_MEASURE_BLOCKS = 10000` (host timings are meaningless; `host_test` validates logic/coverage only). Full-chain histograms (`shift = 2`, `4096` bins) clamp values above `16,380` cycles/sample into the top bin (`max` is tracked separately and remains exact); isolated-kernel histograms (`shift = 1`) clamp above `8,190` cycles/sample.
 
 | Workload | `N` | Min | Median | `p99` | Max | % of `8,600` Usable (`p99` / `max`) | Pass (`<= 70%`)? |
 |---|---|---|---|---|---|---|---|

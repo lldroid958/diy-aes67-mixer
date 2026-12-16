@@ -288,6 +288,9 @@ BENCH_ITCM_FUNC static void sends_sparse(uint32_t n)
         for (uint32_t i = 0U; i < n; ++i) {
             const int32_t *x = s_send_in[i];
             int64_t acc = 0;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 1
+#endif
             for (uint32_t k = 0U; k < BENCH_SPARSE_SENDS_PER_BUS; ++k) {
                 acc += (int64_t)g[k] * x[ix[k]];
             }

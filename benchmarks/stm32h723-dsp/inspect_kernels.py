@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Find the innermost loop and stack spills for the bench kernels."""
 import re
+import shutil
 import subprocess
 import sys
 
 obj = sys.argv[1] if len(sys.argv) > 1 else "dsp_bench.o"
+objdump = shutil.which("arm-none-eabi-objdump") or shutil.which("arm-none-eabi-objdump.exe")
+if not objdump:
+    sys.exit("error: arm-none-eabi-objdump not found in PATH")
 text = subprocess.check_output(
-    ["arm-none-eabi-objdump", "-d", obj], text=True
+    [objdump, "-d", obj], text=True
 )
 
 func_re = re.compile(r"^([0-9a-f]+) <([^>]+)>:$")

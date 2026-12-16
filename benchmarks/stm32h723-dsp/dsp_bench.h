@@ -19,16 +19,9 @@
 #define BENCH_SPARSE_SENDS_PER_BUS 8U
 #define BENCH_WARMUP_BLOCKS 64U
 
-/* Target build: >= 10,000 blocks per configuration.
- * Host build: 2,000 by default to keep the logic/coverage self-test fast.
- * Override with -DBENCH_MEASURE_BLOCKS=10000 if you want the host to
- * execute the full target count. */
+/* Execute >= 10,000 blocks per configuration on both target and host. */
 #ifndef BENCH_MEASURE_BLOCKS
-#ifdef BENCH_HOST
-#define BENCH_MEASURE_BLOCKS 2000U
-#else
 #define BENCH_MEASURE_BLOCKS 10000U
-#endif
 #endif
 
 /* Histogram bins used for median/p99. */

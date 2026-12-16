@@ -57,3 +57,6 @@ At `48 kHz`, `1 sample ≈ 0.0208 ms`. Estimates assume a `12`–`24` sample (`0
 | **4. Bus / Main / Matrix** | `RP2354 #2` (`PIO0–2`, `DMA`, SRAM) | 32 buses → Main → Matrix summing, processing, Insert Send/Return + Bypass | `~0.25 – 0.50 ms` |
 | **5A. Local Analog Out** | `2× PCM3168A`, `OPA1679`, mute relays (`PCM5102A` + `TPA6120A2` cue) | DAC interpolation + balanced line output (`Out 1–8` XLR, `Out 9–16` DB25 IEM) | `~0.60 – 1.15 ms` cumulative from ADC |
 | **5B. AES67 / Dante Out** | `CH32H417`, `RTL8211F` or `DP83867IR`, switch, Dante RX | `SAI` TDM8 DMA (`0.25–0.50 ms`) + `1 ms` `L24` RTP packet + `~0.02 ms` RGMII/switch + Dante RX buffer (`~2.0 ms` typical) | `~1.27 – 1.52 ms` wire out; `~3.3 – 3.5 ms` end-to-end |
+
+> [!NOTE]
+> These latency estimates assume the `48 kHz` frame fits within the DSP cycle budget. At the full `32`-strip / `32`-bus / `8`-matrix spec, `150 MHz` `RP2354 #2` is `130–210%` of usable cycles, and `550 MHz` `STM32H723` DSP #2 is estimated at `~71–114%` pending Nucleo benchmark verification; see [DSP Compute Budget & Benchmark Gate](07-dsp-compute-and-benchmark-gate.md).

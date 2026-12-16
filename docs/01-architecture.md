@@ -5,13 +5,16 @@
   - `1 Gbps` RGMII Ethernet (`AES67`, `IEEE 1588 PTPv2`, `UDP 0xDFAC` inter-unit stacking & control).
   - `USB 2.0 High-Speed` (`32×32` UAC2 audio + control/DFU).
   - `SPI1` (`THAT6263` gain chain + `5× 74HC595` relay latches), `I2C1` (ADCs, DACs, `VCXO DAC` / `CS2100-CP` fallback), `SPI2` (DSP parameter/meter bridge), and front-panel UI (`ST7789` LCD, encoder, status LEDs).
-- **RP2354 #1 (Channel Strip DSP):**
+- **RP2354 #1 (Channel Strip DSP — Baseline, Pending Benchmark Gate):**
   - Input source patch (local analog, stacked Unit B analog, AES67/USB streams).
   - Per-channel gain/digital trim, HPF, PEQ, compressor, and alignment delay.
   - Direct pre/post taps to `CH32H417` and processed channel streams to `RP2354 #2`.
-- **RP2354 #2 (Bus, Main & Matrix Engine):**
+- **RP2354 #2 (Bus, Main & Matrix Engine — Baseline, Pending Benchmark Gate):**
   - `32` mix buses (pre/post sends) → `Main LR/Mono` → `Matrix` buses.
   - Output patch to local DACs (`PCM3168A #1 & #2`), cue DAC (`PCM5102A`), and `CH32H417` TX streams.
+
+> [!NOTE]
+> Cycle-budget analysis shows the `150 MHz` `RP2354` pair does not fit the full `32`-strip / `32`-bus / `8`-matrix `@ 48 kHz` spec. Dual `STM32H723` (`550 MHz`) and `SAI`/TDM data-line constraints are under a mandatory Nucleo benchmark gate before hardware lock-in; see [DSP Compute Budget & Benchmark Gate](07-dsp-compute-and-benchmark-gate.md).
 
 ## Arbitrary Input-to-Channel & Bus Flow
 - Any physical or AES67 stream channel maps to any mixer channel strip via a `src_id` index in `RP2354 #1`.

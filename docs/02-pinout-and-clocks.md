@@ -20,6 +20,10 @@
 - **SR3–SR4 (16 bits):** `K_LINE[1..16]` (`-20 dB` front-end pad relays: `PAD_IN` / `PAD_OUT`, ahead of the preamp).
 - **SR5 (8 bits):** `K_XFMR_A[1..4]` + `K_XFMR_B[1..4]` (`4×2` vocal transformer matrix for rear DB25 Ch 1–4).
 
-## RP2354 PIO Summary
+## RP2354 PIO Summary (Baseline Topology — Subject to `STM32H723` `SAI` Redesign)
 - **RP2354 #1:** `PIO0` (`AUDIO_BCLK`, `AUDIO_FSYNC`, `TDM_ADC12_D0`, `TDM_ADC34_D1`), `PIO1` (`TDM_CH32_TO_RP1_D[0..3]` RX, `TDM_RP1_TO_CH32_D[0..3]` TX), `PIO2` (`TDM_RP1_TO_RP2_D[0..3]` TX), `SPI0` slave (`GPIO16..19`), `RP1_IRQ` (`GPIO21`).
 - **RP2354 #2:** `PIO0` (`AUDIO_BCLK`, `AUDIO_FSYNC`, `TDM_RP1_TO_RP2_D[0..3]` RX), `PIO1` (`TDM_DAC1_OUT`, `TDM_DAC2_OUT`, `I2S_CUE_DAC_DATA`), `PIO2` (`TDM_RP2_TO_CH32_D[0..3]` TX), `SPI0` slave (`GPIO16..19`), `RP2_IRQ` (`GPIO21`).
+
+## `STM32H723` Clocking & `SAI` Data-Line Constraints
+- **Clocking (`I2S_CKIN`):** If migrating DSP #1/#2 to `STM32H723`, `CDCLVC1108` `24.576 MHz` can feed `STM32H7` `I2S_CKIN` directly into the `SAI` audio clock tree, avoiding the `RP2350`/`RP2354` `XIN`-PLL constraint.
+- **SAI Frame & Data-Line Cap:** Each `SAI` frame is capped at `256` bits (`8 × 32-bit` slots = max `8` channels per data line). DSP #1's assumed `RP2354` topology uses `~14` data lines (`2` ADC + `4` from `CH32H417` + `4` to `CH32H417` + `4` to DSP #2), whereas a part with `4× SAI` (two sub-blocks each) provides **at most `8` data lines**. Exact `SAI` vs. `I2S` instance counts and package pinouts must be verified in the `STM32H723` datasheet and the inter-chip TDM links redesigned accordingly (see [DSP Compute Budget & Benchmark Gate](07-dsp-compute-and-benchmark-gate.md)).

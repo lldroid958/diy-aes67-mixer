@@ -17,3 +17,4 @@ Paired with a companion **1U passive patchbay** for wireless receivers, in-ear m
 - [Pinout, Clocks & Buses](docs/02-pinout-and-clocks.md)
 - [Signal Layers & Latency](docs/03-signal-and-latency.md)
 - [Chips, SDKs & Libraries](docs/04-sdks-and-chips.md)
+- [Unit A/B Stacking Protocol & Failover](docs/05-stacking-protocol.md)

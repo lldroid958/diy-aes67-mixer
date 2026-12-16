@@ -19,5 +19,5 @@
 - Switching the `4×2` vocal transformer matrix per song fades affected channels down (`~10–20 ms`), toggles `74HC595` latches over `SPI1` with mutual exclusion, waits `~10–15 ms` for contact settling, applies song gain/bypass/phantom settings, and fades back up.
 
 ## Stacking & Control
-- **Multi-Unit Stacking:** Unit A (master) and Unit B (worker) link over `1 Gbps` Ethernet using PTP clock sync and `UDP 0xDFAC` control/offload frames.
-- **Mixing Station Integration:** Controlled via a protocol emulator/bridge layer mapping console parameters to the unified DSP parameter state.
+- **Multi-Unit Stacking:** Unit A (master) and Unit B (worker) link over `1 Gbps` Ethernet using `PTPv2` clock sync, `AES67` `L24` RTP audio transport, and `UDP 0xDFAC` control/offload frames. See [Unit A/B Stacking Protocol & Failover](05-stacking-protocol.md) for the full role split, `A:` / `B:` channel namespaces, local relay ownership, and link-loss behavior.
+- **Mixing Station Integration:** Controlled via a protocol emulator/bridge layer on Unit A mapping console parameters to the unified DSP parameter state.

@@ -40,10 +40,10 @@ $$\text{Load}_{\text{DSP2}} = \frac{E_{\text{sends}} \cdot m_{\text{send}} + M_{
 
 Before running the full Nucleo gate, compile candidate kernels with `-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -O3` (avoiding unsafe `-ffast-math` on `Q31` / `float64` filter state) and inspect `arm-none-eabi-objdump -d`:
 
-- [ ] **`Q31` Biquad Cascade (`SMLAL` / `SMLALD`):** Count inner-loop instructions per stage and confirm zero stack spills.
-- [ ] **Low-Frequency Filter Precision (`80 Hz` HPF @ `48 kHz`):** Measure scalar `float64` (`vcvt` / `vmla.f64`, no SIMD on M7) vs. `Q31` (64-bit accumulate) / error-feedback `float32` for both pole accuracy (`|a1| < 2.0` Q30 headroom) and cycles/sample.
-- [ ] **Compressor Ballistics & Gain Path:** Verify worst-case branch/math cost under active gain reduction (attack/release + log/exp or linear stand-in).
-- [ ] **Per-Block Overhead ($B_{\text{blk}}$):** Measure `SAI` + `SPI` DMA ISR entry/exit, coefficient smoothing, and meter decay separately for $N = 12$ and $N = 24$.
+- [ ] **`Q31` Biquad Cascade (`SMLAL` / `SMLALD`):** Run `python3 inspect_kernels.py dsp_bench.o`; record inner-loop instruction count and SP spills in `benchmarks/stm32h723-dsp/RESULTS.md`.
+- [ ] **Low-Frequency Filter Precision (`80 Hz` HPF @ `48 kHz`):** Analytical check `|a1| ≈ 1.985 < 2.0` (`Q30` has headroom); measured `float64` scalar vs. `Q31` / error-feedback `float32` cycle comparison `PENDING`.
+- [ ] **Compressor Ballistics & Gain Path:** Active-GR inner-loop count `PENDING`; harness refills the test signal every block outside the timed region so attack/release/gain-reduction branches stay covered.
+- [ ] **Per-Block Overhead ($B_{\text{blk}}$):** Measure `SAI` + `SPI` DMA ISR entry/exit, coefficient smoothing, and meter decay separately for $N = 12$ and $N = 24$ (hardware ISR numbers `Pending Nucleo`).
 
 ---
 
@@ -53,14 +53,14 @@ Before running the full Nucleo gate, compile candidate kernels with `-mcpu=corte
 |---|---|---|---|---|
 | **`ITCM`** | `64 KB` | Hot DSP inner loops (`Q31` biquad, comp, send/sum) + audio block ISR | `~8–20 KB` `.itcm_text` | Verify `.itcm_text` fits with zero flash wait/cache misses |
 | **`DTCM`** | `128 KB` | Biquad states, compressor states, send gains, `N = 12/24` scratchpads | `~16–32 KB` `.dtcm_data` | Single-cycle core access; zero `AXI` contention |
-| **`AXI SRAM`** | `320 KB` | Alignment delay lines (`32 × 1024 × 4 B = 128 KB`) + `SAI`/`SPI`/`I2C` DMA buffers | `~136–160 KB` `.axi_data` | MPU non-cacheable DMA buffers or `SCB_Clean/InvalidateDCache_by_Addr` |
+| **`AXI SRAM`** | `320 KB` | Alignment delay lines (`32 × 1024 × 4 B = 128 KB`), `7` histograms (`56 KB`), + `SAI`/`SPI`/`I2C` DMA buffers | `~184 KB` `.axi_data` + DMA buffers | Link with `stm32h723_bench.ld` & run `arm-none-eabi-size -A`; MPU non-cacheable DMA buffers or `SCB_Clean/InvalidateDCache_by_Addr` |
 | **DMA Traffic** | `SAI`/`SPI`/`I2C` | Up to `8` `TDM8` data lines (`8 × 4 B × 48 kHz = 1.536 MB/s` per line) + `SPI`/`I2C` control | `~12.3 MB/s` (`SAI`) + `< 0.5 MB/s` (`SPI`/`I2C`) | Run `DWT->CYCCNT` with active DMA to measure real bus contention |
 
 ---
 
 ## 4. Outstanding Pre-Bench & Nucleo Gate Results
 
-Record measured values in `benchmarks/stm32h723-dsp/RESULTS.md` across **`≥ 10,000` audio blocks** per case against the **`~70%` usable-cycle gate on DSP #2 (`≤ 6,020` cycles/sample)**:
+Harness status: `dsp_bench_run()` executes `≥ 10,000` blocks in the target build for $N = 12$ and $N = 24$ and reports `min / median / p99 / max` for isolated kernels, DSP #1, and DSP #2 dense/sparse. See [benchmarks/stm32h723-dsp/RESULTS.md](../benchmarks/stm32h723-dsp/RESULTS.md) for the full measured tables (all toolchain-derived counts and board runtime numbers remain `PENDING` / `Pending Nucleo` until run with `arm-none-eabi-gcc` and `NUCLEO-H723ZG`).
 
 | Case | Block Size (`N`) | Min | Median | `p99` | Max (Worst Block) | Gate (`≤ 6,020` / `~70%`) | Status |
 |---|---|---|---|---|---|---|---|

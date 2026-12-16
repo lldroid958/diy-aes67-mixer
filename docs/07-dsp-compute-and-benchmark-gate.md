@@ -76,3 +76,9 @@ Applying the same M33-derived cycle constants as a pre-measurement baseline:
 1. **Step 1 — Nucleo-H723ZG Bench Measurement:** Run the `benchmarks/stm32h723-dsp/` harness on an `STM32H723` Nucleo board (`ITCM`/`DTCM` RAM-resident, `DWT->CYCCNT` cycle counter) for one `Q31` biquad chain (`HPF + 4 PEQ`) and one compressor to replace M33-derived estimates with measured M7 cycle counts.
 2. **Step 2 — Go / No-Go Criteria:** Proceed with dual `STM32H723` **only** if measured conservative load keeps **DSP #2 under `~70%` of usable cycles** (`≤ ~6,020` cycles/sample) **and** the `SAI`/TDM data-line topology is verified against the target package datasheet.
 3. **Step 3 — Pivot Rule:** If DSP #2 exceeds the `~70%` gate or `SAI` data lines cannot be reconciled cleanly, **pivot to an FPGA-based DSP engine** rather than chaining additional MCUs.
+
+### 5.1 Harness workload definition & caveats
+- The harness **measures the full DSP #1 / DSP #2 chains** (32 strips; dense `32x32` sends, 32 buses, Main L/R, 8 matrix outputs). Earlier revisions added unmeasured M33 constants (`3,072` sends + `1,790` main/matrix = `4,862` of the `6,020`-cycle gate) so the gate could not pass regardless of M7 behaviour; those constants are gone.
+- Test input is a stepped-level 3-tone signal with loaded coefficients, so compressors run both attack and release / gain-reduction paths. Strip state and delay lines are per-strip (AXI SRAM, D-cache on).
+- Remaining assumptions to validate: the `75%` usable factor (re-run with SAI DMA + ISRs active), linear-domain compressor (lower bound), and exclusion of insert/TDM-packing/coefficient-update cost. See `benchmarks/stm32h723-dsp/README.md`.
+

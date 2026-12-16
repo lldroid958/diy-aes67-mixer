@@ -22,3 +22,4 @@ Paired with a companion **1U passive patchbay** for wireless receivers, in-ear m
 - [DSP Compute Budget & Benchmark Gate](docs/07-dsp-compute-and-benchmark-gate.md)
 - [Analog Headroom, Clock Servo & Stacking TODO](docs/08-analog-headroom-and-clock-servo.md)
 - [Verification & Acceptance Plan](docs/09-verification-plan.md)
+- [STM32H723 Pre-Benchmark Cycle & Memory Model](docs/10-stm32h7-pre-bench-model.md)

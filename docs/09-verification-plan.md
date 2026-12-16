@@ -59,22 +59,19 @@ Demonstrate that the PTP clocking architecture maintains stable audio sample tim
 
 ---
 
-### Milestone 3A — DSP Processing Capacity & Real-Time Performance
+### Milestone 3A — FPGA DSP Engine & Oracle-First Pipeline (`Artix-7`)
 
-Validate that the selected DSP architecture sustains the intended `32`-strip / `32`-bus / `8`-matrix `@ 48 kHz` workload (see [DSP Compute Budget & Benchmark Gate](07-dsp-compute-and-benchmark-gate.md) and `benchmarks/stm32h723-dsp/`).
+Validate the **Artix-7 FPGA** DSP modules (`biquad_cascade → compressor → tdm_crossbar_router`) through the two-stage oracle and hardware-in-the-loop gates (see [Artix-7 FPGA DSP & Routing Architecture](11-fpga-dsp-architecture.md)).
 
 **Verification Scope:**
-- Maximum channel-strip workload (`32` strips: `HPF + 4 PEQ + comp` + trim + alignment delay in AXI SRAM + meter).
-- Bus (`32`), Main, and Matrix (`8`) summation, EQ, and compression (both dense and `25%` sparse send matrices).
-- Inter-processor audio transport (`SAI` / TDM8 data-line verification against target package datasheet).
-- Worst-case execution time (not just average CPU) with active `SAI` DMA and control ISRs.
-- Long-duration stability under full workload (`12`-sample and `24`-sample blocks).
+- **Gate A1 (Quantized Golden vs. SDK):** Numerical sweeps (`SNR`, `THD+N`, frequency/phase/group-delay, `|a1| < 2.0` / pole radius `< 1` across EQ corners, long compressor release tails, multitone/IMD).
+- **Gate A2 (RTL Sim vs. Golden):** Bit-exact (`0` tolerance) in `Verilator`/`cocotb` + 4-state `Icarus` reset checks + `SymbiYosys` formal verification on FIFOs/double-buffering/handshakes + mutation-tested suite.
+- **Gate B1 (Digital Bit-Exact on Artix-7 Dev Board):** Pattern RAM → DUT → capture RAM via `openFPGALoader`/JTAG/UART with fabric sample-index latency timestamps.
+- **Resource & Timing Budget:** Pareto folding-factor search meeting `fmax ≥ 98.304 MHz` + margin, DSP48E1, and BRAM targets for `32` strips + `32` buses + `Main` + `8` matrix @ `48 kHz`.
 
 **Acceptance Criteria:**
-- Pass the Step 1/Step 2 `NUCLEO-H723ZG` gate: measured conservative **DSP #2 load `≤ ~70%` of `8,600` usable cycles/sample** (`≤ ~6,020` cycles/sample) with active DMA/ISR load—or trigger the Step 3 pivot to an FPGA-based DSP engine.
-- Verify that audio processing deadlines are never missed during sustained full-load operation.
-- Confirm inter-processor links introduce zero buffer overruns, underruns, or channel misalignment.
-- Processor selection and `SAI`/TDM topology are considered validated only after these tests pass.
+- Pass `Gate A1`, `Gate A2`, and `Gate B1` for `biquad_cascade`, `compressor`, and `tdm_crossbar_router` with frozen `fpga/golden/` vectors and zero mutant escapes.
+- Demonstrate `fmax ≥ 98.304 MHz` timing closure and zero TDM slot collisions or zipper noise during frame-boundary coefficient updates.
 
 ---
 
@@ -110,7 +107,7 @@ Validate the integrated 1U mixer (and stacked Unit A/B pair) as a complete opera
 
 **Acceptance Criteria:**
 - Verify all intended audio routing and insert paths without feedback loops or slot collisions.
-- Measure end-to-end latency against [Signal Layers & Latency](03-signal-and-latency.md) budgets (`~0.60–1.15 ms` analog-to-analog, `~1.27–1.52 ms` AES67 wire-out).
+- Measure end-to-end latency against [Signal Layers & Latency](03-signal-and-latency.md) budgets (`~0.35–0.65 ms` analog-to-analog, `~1.27–1.52 ms` AES67 wire-out).
 - Demonstrate stable operation with two stacked units and clean local-audio survival when the `1 Gbps` link disconnects.
 - Demonstrate reliable `SCENE_RELAY` synchronization (ACK, retry, and safe timeout state) across units.
 - Complete extended multi-hour audio and network stress testing without crashes, stalls, or unhandled errors.
@@ -131,6 +128,6 @@ Validate the integrated 1U mixer (and stacked Unit A/B pair) as a complete opera
 |---|---|---|---|---|
 | **M1** | Standalone AES67 Node (`CH32H417`) | [06-gigabit-aes67-bringup.md](06-gigabit-aes67-bringup.md) | `Designed` | Starter headers in `firmware/ch32h417/` |
 | **M2** | `PTPv2` → `24.576 MHz` VCXO/DAC Servo | [08-analog-headroom-and-clock-servo.md](08-analog-headroom-and-clock-servo.md) | `Designed` | Pending `CH32H417` + VCXO bench build |
-| **M3A** | DSP Capacity & Real-Time Gate | [07-dsp-compute-and-benchmark-gate.md](07-dsp-compute-and-benchmark-gate.md) | `Implemented` (Bench Code) | Harness in `benchmarks/stm32h723-dsp/`; pending `NUCLEO-H723ZG` run |
+| **M3A** | Artix-7 DSP & Crossbar (`Gate A1/A2/B1`) | [11-fpga-dsp-architecture.md](11-fpga-dsp-architecture.md) | `Designed` | Pilot order: `biquad_cascade → compressor → tdm_crossbar_router` in `fpga/` |
 | **M3B** | Analog Front-End Coupon (1–2 Ch) | [08-analog-headroom-and-clock-servo.md](08-analog-headroom-and-clock-servo.md) | `Designed` | Pending 1–2 ch pad/preamp/phantom bench test |
 | **M4** | Complete System & Unit A/B Integration | [01-architecture.md](01-architecture.md), [05-stacking-protocol.md](05-stacking-protocol.md) | `Designed` | Depends on M1–M3B + `UDP 0xDFAC` ACK/safe-state spec |

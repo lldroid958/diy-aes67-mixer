@@ -1,0 +1,49 @@
+# Artix-7 FPGA DSP & Routing Architecture
+
+> [!NOTE]
+> The pre-pivot dual-MCU (`RP2354` / `STM32H723`) baseline is preserved at Git tag `v0.1-mcu-baseline`. This document defines the **AMD/Xilinx Artix-7** FPGA DSP + routing engine pivot, `CH32H417` vs. FPGA AES67 partitioning, and the oracle-first RTL verification pipeline.
+
+---
+
+## 1. Why Pivot to Artix-7 FPGA
+
+1. **Arbitrary, Pin-Unconstrained Routing:** Eliminates the `STM32H723` `SAI` `8`-data-line cap (`~14+` TDM8/I2S lines needed for ADCs, DACs, Cue, and `CH32H417` connect directly to any Artix-7 I/O bank). Enables a full non-blocking sample-synchronous crossbar (`Any In / AES67 / USB / Insert` ↔ `Any Strip / Bus / Main / Matrix / Out`).
+2. **Deterministic DSP Power:** A single Artix-7 (`XC7A35T` `90` DSP48E1 slices, `XC7A50T` `120` slices, or `XC7A100T` `240` slices) runs `32` strips (`HPF + 4 PEQ + comp + delay`), `32×32` send matrix, `32` buses (`4 PEQ + comp`), `Main`, and `8` matrix outputs sample-synchronously at `48 kHz` (with headroom for `96 kHz` and `48`-bit accumulation) with zero ISR/cache/DMA-contention jitter.
+3. **Preserved System Hardware:** Analog front-end (`-20 dB` H-pad, `+48 V` interlocks, `4×2` vocal transformers, `THAT6263`/`THAT1580`), `4× TLV320ADC5140`, `2× PCM3168A`, `PCM5102A` + `TPA6120A2`, `24.576 MHz` VCXO + 16-bit DAC servo + `CDCLVC1108`, companion 1U patchbay, and `A:`/`B:` namespaces remain unchanged.
+
+---
+
+## 2. AES67 Partitioning (`CH32H417` vs. FPGA)
+
+- **Phase 1 (Recommended — Keep `CH32H417` for AES67/USB/UI):**
+  - **Artix-7 FPGA:** Owns `100%` of TDM8/I2S I/O, sample-synchronous crossbar routing, Pre/Post-DSP Insert loops, `32`-strip DSP, `32`-bus / `Main` / `Matrix` summing, and `SPI2` register/meter bridge.
+  - **`CH32H417`:** Owns `1 Gbps` RGMII, `PTPv2`, `AES67` (`L24` RTP + `SAP/SDP`), `USB 2.0 HS` (`32×32` UAC2), `UDP 0xDFAC` stacking, `SPI1` (`74HC595` relays + preamp gain), `I2C1`, and `ST7789` UI.
+  - *Why:* Avoids writing/debugging an FPGA Ethernet MAC + PTPv2 + IGMP + RTP + SAP/SDP stack from scratch (or licensing commercial IP like Intona AVALOT) during initial mixer bring-up.
+- **Phase 2 (Optional Future Consolidation — FPGA AES67 Data-Plane):**
+  - If desired later, move time-critical `1 Gbps` MAC + `PTPv2` hardware timestamping + `RTP L24` packetizer into Artix-7 RTL (similar to `malarisch/AES67`), leaving control/SAP/Mixing Station on `CH32H417` or a softcore/Zephyr host over SPI/Wishbone.
+
+---
+
+## 3. Oracle-First DSP SDK → FPGA Pipeline
+
+All DSP modules (`biquad cascade → compressor → send-matrix/TDM router`, then `delay → SRC → reverb`) follow a two-stage oracle and frozen-gate workflow:
+
+```text
+SDK (float) ──[Gate A1: tolerance band]──► Quantized Golden (Python/C) ──[Gate A2: bit-exact]──► RTL Sim ──[Gate B1: bit-exact]──► HW Capture
+```
+
+### Core Pipeline Rules
+1. **Two-Stage Oracle (`A1` / `A2`):**
+   - **Gate A1 (Golden vs. SDK):** Quantized Python/C golden model locks down exact `Q`-format, rounding mode, saturation policy, operation order, and accumulator width (`SNR`, `THD+N`, frequency/phase/group-delay sweeps, `|a1| < 2.0` / pole radius `< 1` across all parameter corners).
+   - **Gate A2 (RTL vs. Golden):** Bit-exact (`0` tolerance) in `Verilator` (`cocotb`) + 4-state `Icarus` reset/X checks; `SymbiYosys` formal verification on control logic (FIFOs, slot allocators, double-buffer atomicity, handshakes).
+2. **Governance Against Reward Hacking:**
+   - Freeze `fpga/golden/` vectors, models, and tolerance bands in protected paths separate from RTL implementation.
+   - Generate hold-out seeds at gate time and mutation-test the suite (inject off-by-one TDM slot, truncation vs. rounding, missing saturation, wrong `Q` format) to verify every mutant is caught.
+3. **Machine-Checkable Module Contracts:**
+   - Every module declares `valid/ready` stream widths, exact latency in samples, double-buffered frame-boundary coefficient updates (zipper-free), reset/backpressure semantics, memory hierarchy (BRAM vs. external RAM for multi-second reverb/delay), and explicit folding factor (e.g., `~2,048` clocks/sample at `98.304 MHz`).
+   - Runtime parameters (`EQ`, `comp`, `decay`, `LFO` modulation) remain runtime streams—constant-folding is forbidden.
+4. **Split Hardware Gate (`B1` / `B2`):**
+   - **Gate B1 (Digital Bit-Exact):** On-chip pattern RAM → DUT → capture RAM via JTAG/UART/USB (`openFPGALoader`), fabric sample-index latency timestamps, bit-exact against `fpga/golden/`.
+   - **Gate B2 (Analog Audio Quality):** Codec loopback FFT / THD+N / noise-floor validation (Milestone `M3B` / `M4`).
+5. **Pareto Folding Search & Pinned Assets:**
+   - Sweep folding factor against DSP48E1, BRAM, latency, and `fmax ≥ 98.304 MHz` + margin; pin toolchain versions and per-module manifests in `fpga/`.

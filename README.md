@@ -38,3 +38,4 @@ Paired with a companion **1U passive patchbay** for wireless receivers, in-ear m
 - [Artix-7 FPGA DSP & Routing Architecture](docs/11-fpga-dsp-architecture.md)
 - [Artix-7 Chip, Dev Board & AES67 Stack Selection](docs/12-fpga-chip-and-board-selection.md)
 - [FPGA DSP RTL Acceptance Standards](docs/13-fpga-dsp-rtl-acceptance-standards.md)
+- [RT-Linux PCIe VST3 Co-Processor & Hybrid Audio](docs/14-rt-linux-pcie-vst3-host.md)

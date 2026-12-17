@@ -1,6 +1,6 @@
 # Section C — Artix-7 FPGA DSP, Crossbar & I/O Banks
 
-*(Detailed notes: `docs/11-fpga-dsp-architecture.md`, `docs/12-fpga-chip-and-board-selection.md`; parameters: `params/fpga_and_latency.yaml`.)*
+*(Detailed notes: `docs/11-fpga-dsp-architecture.md`, `docs/12-fpga-chip-and-board-selection.md`, `docs/14-rt-linux-pcie-vst3-host.md`; parameters: `params/fpga_and_latency.yaml`.)*
 
 ## C.1 Device, Package & I/O Bank Allocation (`FGG484` / `FBG484`)
 - **Dev Board (`GAP-04`):** Recommended **Digilent Nexys Video (`XC7A200T`)** (`RTL8211` `1 Gbps` RGMII, `512 MB` DDR3, `740` DSP48E1, `~1.6 MB` BRAM) + `Pmod I2S2` for `Gate B2` (avoid Arty A7 `10/100` Ethernet).

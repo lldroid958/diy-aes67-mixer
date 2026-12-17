@@ -1,0 +1,59 @@
+# Rate-Parameterized DSP Module Contract (Draft — Pending Phase 0 Tier-2 Python Vetting)
+# Reference: docs/13-fpga-dsp-rtl-acceptance-standards.md
+
+module: biquad_cascade
+status: draft_pending_phase0_tier2_vetting
+block_class: LTI
+
+sample_rate_policy:
+  dimensioned_at_hz: 96000       # Bottom-octave worst corner (20 Hz Q10 +18 dB @ 96 kHz)
+  top_octave_verified_at_hz: 48000 # Top-octave bilinear-warping worst corner (18 kHz @ 48 kHz)
+  bringup_order_hz: [48000, 96000] # Phase 1 RTL @ 48 kHz (AES67 Level A), Phase 2 flip to 96 kHz
+  cross_rate_consistency: analog_prototype_preserved  # High-freq shelves/bells differ across fs by design
+
+interface:
+  sample_rates_hz: [48000, 96000]
+  stream_protocol: axi_stream_valid_ready
+  data_in_format: Q1.23
+  data_out_format: Q1.23
+  block_length_samples: "parameterized (48 @ 48 kHz, 96 @ 96 kHz)"
+  folding_factor: "parameterized (sequencer cycles/sample)"
+  latency_samples: 1  # Declared exact integer pipeline latency; bypass must match
+
+numerics:
+  topology: SVF_TPT            # Locked: Simper SVF/TPT (g = tan(pi*f0/fs), k = 1/Q); 4 muls, ~650x better @ 96k
+  coeff_format: Q2.30          # Sized for 96 kHz low-frequency conditioning
+  accumulator_format: Q5.43    # 48-bit full-precision recursive state (covers >= 38.2 frac bits @ 96 kHz)
+  rounding_mode: round_to_nearest
+  saturation_policy: symmetric_saturate_with_flag
+  hpf_lpf_structural_assert: "exact DC zero (HPF) / exact Nyquist zero (LPF)"
+
+control:
+  coeff_update: double_buffered_atomic_frame_boundary
+  interpolation_domain: "SVF_gk_or_f0_Q_gain_never_raw_ba"
+  bypass_policy: delay_matched_direct_thru
+  constant_folding_forbidden: true
+
+tier1_gate:
+  comparison: rtl_vs_bit_accurate_model
+  tolerance: bit_exact_zero_mismatch
+
+tier2_gate_preliminary:
+  comparison: bit_accurate_model_vs_float64_intent
+  run_at_sample_rates_hz: [48000, 96000]  # Both rates verified in Phase 0 before RTL
+  arithmetic_residual_rms_dbfs_max: -135.0
+  total_residual_rms_dbfs_max: -118.0
+  magnitude_mask_db: 0.02
+  freq_range_hz: [10.0, 20000.0]
+  f0_accuracy_pct: 0.05
+  discrete_spur_dbfs_max: -125.0
+  sweep_zipper_dbc_max: -90.0
+  unity_gain_bit_exact: true
+  sat_flag_events_max: 0
+  idle_tail_lsb_max: 1
+
+vector_matrix:
+  f0_hz: [20, 40, 80, 200, 1000, 4000, 12000, 18000]
+  q_values: [0.1, 0.7071, 2.0, 10.0]
+  gain_db: [-18.0, -6.0, 0.0, 6.0, 18.0]
+  types: [bell, low_shelf, high_shelf, hpf, lpf]

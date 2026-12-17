@@ -36,6 +36,7 @@ SDK (float) ──[Gate A1: tolerance band]──► Quantized Golden (Python/C)
 ```
 
 ### Core Pipeline Rules
+*(Mandatory pre-RTL gate, bottom-up error budget, block-class metrics, and frozen contracts are defined in [FPGA DSP RTL Acceptance Standards](13-fpga-dsp-rtl-acceptance-standards.md).)*
 1. **Two-Stage Oracle (`A1` / `A2`):**
    - **Gate A1 (Golden vs. SDK):** Quantized Python/C golden model locks down exact `Q`-format, rounding mode, saturation policy, operation order, and accumulator width (`SNR`, `THD+N`, frequency/phase/group-delay sweeps, `|a1| < 2.0` / pole radius `< 1` across all parameter corners).
    - **Gate A2 (RTL vs. Golden):** Bit-exact (`0` tolerance) in `Verilator` (`cocotb`) + 4-state `Icarus` reset/X checks; `SymbiYosys` formal verification on control logic (FIFOs, slot allocators, double-buffer atomicity, handshakes).

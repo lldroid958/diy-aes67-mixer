@@ -20,6 +20,11 @@
 //       the new packet applies only to handshakes strictly after the commit
 //       edge; shadow writes touch only the addressed word.
 //
+// Scope: Formal covers the control plane only (reset / AXI-Stream / bypass /
+// commit atomicity) over an abstracted datapath, proven for all arithmetic
+// outputs. Arithmetic bit-exactness, sat_flag fidelity, and the width/no-wrap
+// claim are owned by Gate A2/B1 (test_tier1_svf.py) and the sandbox width audit.
+//
 // Run (repo root):  sby -f fpga/sim/svf_tpt_band.sby
 // -----------------------------------------------------------------------------
 

@@ -202,6 +202,10 @@ module svf_tpt_band #(
 `else
   // Control-plane formal abstracts the 89-bit arithmetic datapath (owned by
   // Tier-1 bit-exact scoreboard) so SMT proves control for ALL math outputs.
+  // NOTE: arithmetic intermediates (x43, v3, p1..p4, v1, v2, kv1, hp, r_*,
+  // pp_*, yf, ypre, f_v1..f_out) are UNDRIVEN under FORMAL — do not assert on
+  // them, and state-value invariants (e.g. |s1| <= STATE_MAX) are not provable
+  // under this abstraction.
   (* anyseq *) logic signed [DW-1:0] f_ycl_sym;
   (* anyseq *) logic signed [SW-1:0] f_s1n_sym, f_s2n_sym;
   (* anyseq *) logic                 f_sat_sym;

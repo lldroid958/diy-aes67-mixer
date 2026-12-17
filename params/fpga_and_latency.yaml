@@ -1,0 +1,44 @@
+# Single source of truth: Artix-7 FPGA resources, I/O banks, and latency budgets
+# Allowed status values: LOCKED | PENDING_DECISION | PENDING_MEASUREMENT | VALIDATED
+
+fpga:
+  status: PENDING_DECISION
+  gap: GAP-02
+  dev_board_recommended: "Digilent Nexys Video (XC7A200T)"
+  production_package: "FGG484 / FBG484"
+  hr_banks_available: 5
+  ios_per_bank: 50
+  bank35_voltage_v: 3.3
+
+  bank35_budget:
+    status: PENDING_MEASUREMENT
+    ch32_usb_tdm8_pins: 10
+    ch32_spi2_irq_pins: 5
+    local_codec_tdm_i2s_pins: 5
+    clocks_mgmt_misc_max_pins: 16
+
+  xc7a100t_available:
+    status: LOCKED
+    dsp48e1: 240
+    bram36: 135
+    luts: 63400
+
+  xc7a100t_116ch_96k_est:
+    status: PENDING_MEASUREMENT
+    dsp48e1_max: 34
+    bram36: 27
+    luts: 23200
+
+  xc7a200t_available:
+    status: LOCKED
+    dsp48e1: 740
+    bram36: 365
+
+latency_budget_ms:
+  status: PENDING_MEASUREMENT
+  analog_to_analog_fpga_48k: [0.35, 0.65]
+  aes67_wire_out_48k: [1.27, 1.52]
+  aes67_e2e_dante_48k: [3.3, 3.5]
+  direct_lvds_wmas_roundtrip_48k: [0.06, 0.085]
+  aes67_ptime_48k_ms: 1.0
+  aes67_ptime_96k_ms: 0.5

@@ -1,0 +1,34 @@
+# Single source of truth: Analog front-end & pad parameters
+# Allowed status values: LOCKED | PENDING_DECISION | PENDING_MEASUREMENT | VALIDATED
+
+analog_frontend:
+  status: LOCKED
+  max_line_input_dbu: 24.0
+  adc_full_scale_vrms: 2.0
+  adc_full_scale_dbu: 8.2
+
+  h_pad:
+    status: PENDING_MEASUREMENT
+    r_series_ohm: 4990.0
+    r_shunt_ohm: 1100.0
+    resistor_tolerance_pct: 0.1
+    target_attenuation_db: -20.0
+    min_bridging_impedance_ohm: 10000.0
+    poles_per_channel: 3
+    relay_part: "G6K-2F-Y (2x DPDT per channel, or 1x 4PDT)"
+
+  that6263:
+    status: PENDING_DECISION
+    gap: GAP-06
+    min_gain_db: -8.0
+    max_gain_db: 34.0
+    step_db: 3.0
+    max_input_dbu: 16.5
+    default_line_mode_gain_db: 1.0
+
+  phantom_48v:
+    status: PENDING_MEASUREMENT
+    feed_resistor_ohm: 6810.0
+    mute_fade_ms: [10, 20]
+    discharge_wait_ms: [200, 500]
+    relay_settle_ms: [10, 15]

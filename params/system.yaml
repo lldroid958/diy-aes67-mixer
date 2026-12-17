@@ -1,0 +1,27 @@
+# Single source of truth: Top-level system parameters
+# Allowed status values: LOCKED | PENDING_DECISION | PENDING_MEASUREMENT | VALIDATED
+
+system:
+  status: LOCKED
+  form_factor: "1U main unit + 1U companion passive patchbay"
+  target_weight_kg: 1.0
+  populated_rack_weight_kg: 3.2
+  analog_inputs: 16
+  analog_outputs: 16
+  front_combo_jacks: 12
+  rear_db25_vocal_inputs: 4
+  rear_xlr_outputs: 8
+  rear_db25_iem_outputs: 8
+  usb_audio_channels_in: 32
+  usb_audio_channels_out: 32
+  mix_strips: 32
+  mix_buses: 32
+  matrix_outputs: 8
+  sample_rates_hz: [48000, 96000]
+  bringup_sample_rate_hz: 48000
+  dimensioning_sample_rate_hz: 96000
+
+routing_scale_96k_example:
+  status: PENDING_DECISION
+  gap: GAP-02
+  total_routing_channels_96k_example: 116

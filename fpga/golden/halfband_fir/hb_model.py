@@ -50,12 +50,14 @@ DATA_MAX = (1 << DATA_FRAC) - 1                # symmetric +/- (FS - 1 LSB)
 ACC_MAX = (1 << (ACC_FRAC + 1)) - 1            # 48-bit signed limit
 OUT_LIM = DATA_MAX / 2.0 ** DATA_FRAC
 ACC_LIM = ACC_MAX / 2.0 ** ACC_FRAC
-NTAPS = int(_C["numerics"]["num_taps"])        # 23
-CENTER = int(_C["numerics"]["center_index"])   # 11
-LATENCY_96K = int(_C["interface"]["latency_samples_at_96k"])  # 11
+NTAPS = int(_C["numerics"]["num_taps"])        # 47
+CENTER = int(_C["numerics"]["center_index"])   # 23
+NUM_PAIRS = (NTAPS + 1) // 4                   # 12 symmetric odd-offset pairs
+ODD_DELAY = (CENTER - 1) // 2                  # 11 @ 48 kHz -> y[2m+1] == x[m-11]
+LATENCY_96K = int(_C["interface"]["latency_samples_at_96k"])  # 23
 FS_CORE = float(_C["sample_rate_policy"]["filter_core_rate_hz"])  # 96000
 MODES = tuple(_C["interface"]["modes"])
-PAIR_OFFSETS = (1, 3, 5, 7, 9, 11)             # odd offsets from center (nonzero taps)
+PAIR_OFFSETS = tuple(range(1, CENTER + 1, 2))  # odd offsets from center (nonzero taps)
 NARROW_COEFF_FRAC = 15                         # mutant: Q1.15 (16-bit)
 
 def round_nearest(prod: int, shift: int) -> int:
@@ -144,21 +146,20 @@ def hb_bit_accurate(sig, mode: str, truncate: bool = False, narrow_coeff: bool =
         return y, f
 
     if mode == "interp_2x":
-        # y[2m]   = 2 * sum_{i=0..5} h[2i] * (x[m-i] + x[m-11+i])   (6 pre-add pairs)
-        # y[2m+1] = x[m-5] exactly (center 0.5 * gain 2)
+        # y[2m]   = 2 * sum_{i=0..NUM_PAIRS-1} h[2i] * (x[m-i] + x[m-CENTER+i])
+        # y[2m+1] = x[m-ODD_DELAY] exactly (center 0.5 * gain 2)
         yq = np.zeros(2 * n, dtype=np.int64)
         flags = np.zeros(2 * n, dtype=bool)
-        # pair i uses taps (2i, 22-2i) = center +/- (11-2i): offsets 11,9,7,5,3,1
-        pair_words = [c.words[PAIR_OFFSETS.index(11 - 2 * i)] for i in range(6)]
+        pair_words = [c.words[PAIR_OFFSETS.index(CENTER - 2 * i)] for i in range(NUM_PAIRS)]
         for m in range(n):
             acc = 0
-            for i in range(6):
+            for i in range(NUM_PAIRS):
                 a = int(xq[m - i]) if m - i >= 0 else 0
-                b = int(xq[m - 11 + i]) if m - 11 + i >= 0 else 0
+                b = int(xq[m - CENTER + i]) if m - CENTER + i >= 0 else 0
                 acc += (pair_words[i] * (a + b)) << up
             y, f = out(acc, gain2=True)
             yq[2 * m] = y; flags[2 * m] = f
-            yq[2 * m + 1] = int(xq[m - 5]) if m - 5 >= 0 else 0   # structural exact passthrough
+            yq[2 * m + 1] = int(xq[m - ODD_DELAY]) if m - ODD_DELAY >= 0 else 0
         return HBResult(yq / 2.0 ** DATA_FRAC, flags, yq, mode)
 
     # decim_2x: y[m] = 0.5*x[2m] + sum_{j odd} h[11+j]*(x[2m-j] + x[2m+j])
@@ -194,13 +195,13 @@ def hb_float64(sig, mode: str, coeff_source: str = "exact",
         y = np.zeros(2 * n); flags = np.zeros(2 * n, dtype=bool)
         for m in range(n):
             acc = 0.0
-            for i in range(6):
+            for i in range(NUM_PAIRS):
                 a = x[m - i] if m - i >= 0 else 0.0
-                b = x[m - 11 + i] if m - 11 + i >= 0 else 0.0
+                b = x[m - CENTER + i] if m - CENTER + i >= 0 else 0.0
                 acc += h[2 * i] * (a + b)
             acc = _clip(acc, ACC_LIM)[0]
             y[2 * m], flags[2 * m] = _clip(2.0 * acc, OUT_LIM)
-            y[2 * m + 1] = x[m - 5] if m - 5 >= 0 else 0.0
+            y[2 * m + 1] = x[m - ODD_DELAY] if m - ODD_DELAY >= 0 else 0.0
         return HBResult(y, flags, None, mode)
 
     nout = (n + 1) // 2

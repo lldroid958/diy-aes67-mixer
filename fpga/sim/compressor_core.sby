@@ -29,7 +29,7 @@ timeout 300
 smtbmc z3
 
 [script]
-read -formal -Ifpga/rtl fpga/rtl/compressor_core.sv
+read -formal -Ifpga/rtl -Ifpga/sim fpga/rtl/compressor_core.sv
 prep -top compressor_core
 
 [files]

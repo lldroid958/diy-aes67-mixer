@@ -68,6 +68,8 @@ This document addresses three open hardware/firmware design risks identified dur
   - This yields **`<0.002 ppm` (`~1.5 ppb`)** frequency step resolution, smooth analog PI control, zero digital phase jumps, and lower audio clock jitter—matching standard AES67/Dante hardware practice.
 - **Proposed Fallback (If Keeping `CS2100-CP`):**
   - Run `CS2100-CP` in **`CLK_IN` fractional-N PLL mode** driven by a high-resolution `CH32H417` timer/NCO `PLL_REF` pulse train rather than stepping the `I2C` ratio register directly.
+- **Future Decision (WMAS `40.000 MHz` Coherent Sync):**
+  - If integrating a `40.000 MHz` WMAS RF baseband (`AD9361`) over LVDS without ASRC, reserve a sync output (`2 kHz` `500 µs` `SUPERFRAME_SYNC` / `1 PPS` / `24.576 MHz`) to feed a jitter-cleaning PLL (`Si5345` / `LMK04828` / `AD9528`)—or upgrade to a shared dual-output jitter cleaner—so `24.576 MHz` audio and `40.000 MHz` RF stay frequency- and phase-locked with clean RF phase noise (see [Artix-7 FPGA Architecture](11-fpga-dsp-architecture.md#5-direct-synchronous-wmas--co-located-stacking-link-future-expansion)).
 
 ### B. `DP83867IR` `SFD` Timestamps & RGMII Asymmetry
 - **Issue:** `DP83867IR`'s `SFD` (Start-of-Frame Detect) pin pulses on **every Ethernet frame**, not just `PTPv2` packets. Firmware must correlate each timer-capture timestamp to the exact `UDP 319` (`Sync` / `Delay_Req`) frame, and must calibrate RGMII TX/RX path delay asymmetry.

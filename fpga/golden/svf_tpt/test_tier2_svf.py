@@ -41,7 +41,7 @@ def load_contract():
 
 
 C = load_contract()
-G = C["tier2_gate_preliminary"]
+G = C.get("tier2_gate", C.get("tier2_gate_preliminary"))
 RATES = list(C["interface"]["sample_rates_hz"])
 VM = C["vector_matrix"]
 F0S = VM["f0_hz"] if not FAST else [20, 1000, 18000]

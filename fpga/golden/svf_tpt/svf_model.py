@@ -29,7 +29,7 @@ import numpy as np
 
 DATA_FRAC = 23
 STATE_FRAC = 43
-COEFF_FRAC_DEFAULT = 30                       # locked draft value (Q2.30)
+COEFF_FRAC_DEFAULT = 33                       # frozen Gate A1 value (Q2.33)
 DATA_MAX = (1 << DATA_FRAC) - 1               # symmetric output limit (+/- FS minus 1 LSB)
 STATE_MAX = (1 << (STATE_FRAC + 4)) - 1       # Q5.43 -> 48-bit signed, +/- (16 - 2^-43)
 OUT_LIM = DATA_MAX / 2.0 ** DATA_FRAC

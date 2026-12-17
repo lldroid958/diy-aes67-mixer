@@ -11,11 +11,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Python deps
-        run: pip install pyyaml
+        run: pip install pyyaml numpy
       - name: Validate params & export JSON
         run: |
           python3 tools/check_params.py
           python3 tools/export_json.py
+      - name: Run frozen Gate A1 (Tier-2 SVF/TPT) verification
+        run: python3 -m unittest fpga/golden/svf_tpt/test_tier2_svf.py
       - name: Run archived STM32H723 host coverage self-test
         run: |
           mkdir -p build

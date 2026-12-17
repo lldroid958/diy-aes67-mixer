@@ -11,5 +11,5 @@
   - Bank `35` (`3.3 V` to match `CH32H417` + codecs): `10` pins `CH32H417` `32×32` USB `4× TDM8` + `5` pins `SPI2`/IRQ + `5` pins local codecs + `~12–16` pins clocks/mgmt = `~32–36 / 50` I/Os.
 
 ## C.2 DSP Engine & Direct Synchronous Interconnect
-- **Filter Topology (Locked):** **Simper `SVF/TPT`** (`g = tan(π f0 / fs)`, `k = 1/Q`, `Q2.30` coeffs, `48`-bit `Q5.43` full-precision recursive state, round-to-nearest), dimensioned for `96 kHz` (`20 Hz Q10 +18 dB`), brought up at `48 kHz` first.
+- **Filter Topology (Locked):** **Simper `SVF/TPT`** (`g = tan(π f0 / fs)`, `k = 1/Q`, `Q2.33` coeffs, `48`-bit `Q5.43` full-precision recursive state, round-to-nearest), dimensioned for `96 kHz` (`20 Hz Q10 +18 dB`), brought up at `48 kHz` first (`Gate A1` passed in `reports/GATE-A1-svf-tpt.md`).
 - **Direct Synchronous Link (Future Expansion):** Optional `1× SFP+` (`GTP`) or LVDS port for `< 2 m` WMAS IEM loops and co-located `Unit A + Unit B` rack stacking (`~60–85 µs` round-trip @ `48 kHz`).

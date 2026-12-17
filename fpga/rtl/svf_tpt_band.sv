@@ -159,6 +159,7 @@ module svf_tpt_band #(
   wide_t pp_hp, pp_bp, pp_lp, yf, ypre, ycl;
   logic  f_v1, f_v2, f_s1, f_s2, f_kv, f_hp, f_bp, f_lp, f_mix, f_out, sat_comb;
 
+`ifndef FORMAL
   always_comb begin
     x43 = xw_c <<< OS;
     v3  = x43 - s2w;
@@ -198,6 +199,19 @@ module svf_tpt_band #(
 
     sat_comb = f_v1 | f_v2 | f_s1 | f_s2 | f_kv | f_mix | f_out;
   end
+`else
+  // Control-plane formal abstracts the 89-bit arithmetic datapath (owned by
+  // Tier-1 bit-exact scoreboard) so SMT proves control for ALL math outputs.
+  (* anyseq *) logic signed [DW-1:0] f_ycl_sym;
+  (* anyseq *) logic signed [SW-1:0] f_s1n_sym, f_s2n_sym;
+  (* anyseq *) logic                 f_sat_sym;
+  always_comb begin
+    ycl      = {{(W-DW){f_ycl_sym[DW-1]}}, f_ycl_sym};
+    s1n      = {{(W-SW){f_s1n_sym[SW-1]}}, f_s1n_sym};
+    s2n      = {{(W-SW){f_s2n_sym[SW-1]}}, f_s2n_sym};
+    sat_comb = f_sat_sym;
+  end
+`endif
 
   // ---- stream register + state update (latency = 1 accepted sample) ---------
   always_ff @(posedge clk) begin

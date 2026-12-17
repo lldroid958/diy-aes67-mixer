@@ -128,6 +128,6 @@ Validate the integrated 1U mixer (and stacked Unit A/B pair) as a complete opera
 |---|---|---|---|---|
 | **M1** | Standalone AES67 Node (`CH32H417`) | [06-gigabit-aes67-bringup.md](06-gigabit-aes67-bringup.md) | `Designed` | Starter headers in `firmware/ch32h417/` |
 | **M2** | `PTPv2` → `24.576 MHz` VCXO/DAC Servo | [08-analog-headroom-and-clock-servo.md](08-analog-headroom-and-clock-servo.md) | `Designed` | Pending `CH32H417` + VCXO bench build |
-| **M3A** | Artix-7 DSP & Crossbar (`Gate A1/A2/B1`) | [11-fpga-dsp-architecture.md](11-fpga-dsp-architecture.md) | `Designed` | Pilot order: `biquad_cascade → compressor → tdm_crossbar_router` in `fpga/` |
+| **M3A** | Artix-7 DSP & Crossbar (`Gate A1/A2/B1`) | [11-fpga-dsp-architecture.md](11-fpga-dsp-architecture.md) | `In Progress` (`Gate A1` PASS) | `biquad_cascade` (`SVF/TPT`, `Q2.33`) passed `Gate A1` (`8/8` in [GATE-A1-svf-tpt.md](../reports/GATE-A1-svf-tpt.md)); next: `Gate A2` RTL & `compressor` `Gate A1` |
 | **M3B** | Analog Front-End Coupon (1–2 Ch) | [08-analog-headroom-and-clock-servo.md](08-analog-headroom-and-clock-servo.md) | `Designed` | Pending 1–2 ch pad/preamp/phantom bench test |
 | **M4** | Complete System & Unit A/B Integration | [01-architecture.md](01-architecture.md), [05-stacking-protocol.md](05-stacking-protocol.md) | `Designed` | Depends on M1–M3B + `UDP 0xDFAC` ACK/safe-state spec |

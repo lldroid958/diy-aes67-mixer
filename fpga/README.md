@@ -10,8 +10,8 @@ Starter directory for the Artix-7 FPGA DSP + routing engine (see [docs/11-fpga-d
 ## Immediate Pilot TODO (Start Here)
 - [ ] **0. Toolchain & Container Pinning:** Pin `Python`/`NumPy`/`SciPy`, `Verilator`, `cocotb`, `Icarus`, `SymbiYosys`, `Vivado` (Artix-7), and `openFPGALoader` versions.
 - [ ] **1. HDL Benchmark (`SystemVerilog` vs. `Amaranth` vs. `HLS`):** Benchmark on `biquad_cascade` + `compressor` before locking HDL choice for the full library.
-- [ ] **2. Pilot Module 1 — `biquad_cascade`:**
-  - Complete **Pre-RTL Gate** per [docs/13-fpga-dsp-rtl-acceptance-standards.md](../docs/13-fpga-dsp-rtl-acceptance-standards.md): vet `fpga/golden/contracts/biquad_cascade.yaml` in Python (`Tier 2` bottom-up noise-gain + `|a1| < 2.0` / `b0+b1+b2==0` + pole-radius `< 1` sweeps) and freeze `fpga/golden/` before writing RTL.
-  - Pass `Gate A2` (`Verilator` + `fpga/sim/scoreboard_template.py` + `Icarus` + mutation tests) and `Gate B1` (Artix-7 dev board pattern/capture RAM).
+- [ ] **2. Pilot Module 1 — `biquad_cascade` (`Simper SVF/TPT`):**
+  - [x] Complete **Pre-RTL Gate (`Gate A1`)** per [docs/13-fpga-dsp-rtl-acceptance-standards.md](../docs/13-fpga-dsp-rtl-acceptance-standards.md): `biquad_cascade.yaml` (`Q2.33` coeffs, `Q5.43` state) passed `8/8` Tier-2 tests @ `48 kHz` & `96 kHz` ([reports/GATE-A1-svf-tpt.md](../reports/GATE-A1-svf-tpt.md)); `fpga/golden/` frozen (`GAP-08` `DONE`).
+  - [ ] Pass `Gate A2` (`Verilator` + `fpga/sim/scoreboard_template.py` + `Icarus` + mutation tests) and `Gate B1` (Artix-7 dev board pattern/capture RAM).
 - [ ] **3. Pilot Module 2 — `compressor`:** Repeat `A1 → A2 → B1` including long-time-constant release tails and active GR sweeps.
 - [ ] **4. Pilot Module 3 — `tdm_crossbar_router`:** TDM8/I2S framing + `32×32` non-blocking crossbar + `SymbiYosys` formal checks on slot allocation/handshakes.

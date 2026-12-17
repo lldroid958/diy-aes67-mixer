@@ -112,7 +112,7 @@ tier1_gate:
   comparison: rtl_vs_bit_accurate_model
   tolerance: bit_exact_zero_mismatch
 
-tier2_gate_preliminary:
+tier2_gate:
   comparison: bit_accurate_model_vs_float64_intent
   run_at_sample_rates_hz: [48000, 96000]   # both rates verified in Phase 0 before RTL
   # --- docs/13 §4 Dynamic Nonlinear required metrics (NOT sample-wise waveform diff) ---

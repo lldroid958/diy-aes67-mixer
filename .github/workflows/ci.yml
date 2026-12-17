@@ -57,17 +57,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y verilator iverilog
           pip install pyyaml numpy "cocotb>=1.8,<2.0"
-      - name: Run 4-state Icarus reset/X-propagation test
+      - name: Run 4-state Icarus reset/X-propagation tests
         run: |
           mkdir -p build
+          python3 fpga/sim/gen_comp_luts.py
           iverilog -g2012 -o build/tb_svf_reset.vvp \
             fpga/rtl/svf_tpt_band.sv fpga/sim/tb_svf_reset.sv
           vvp build/tb_svf_reset.vvp | tee build/tb_svf_reset.log
           grep -q "TB_SVF_RESET: PASS" build/tb_svf_reset.log
-      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboard
+          iverilog -g2012 -I fpga/rtl -o build/tb_comp_reset.vvp \
+            fpga/rtl/compressor_core.sv fpga/sim/tb_comp_reset.sv
+          vvp build/tb_comp_reset.vvp | tee build/tb_comp_reset.log
+          grep -q "TB_COMP_RESET: PASS" build/tb_comp_reset.log
+      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards
         run: |
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=svf_tpt_band \
             VERILOG_SOURCES="$PWD/fpga/rtl/svf_tpt_band.sv" \
             MODULE=test_tier1_svf PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_svf EXTRA_ARGS="-Wno-fatal"
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=compressor_core \
+            VERILOG_SOURCES="$PWD/fpga/rtl/compressor_core.sv" \
+            MODULE=test_tier1_comp PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_comp EXTRA_ARGS="+incdir+$PWD/fpga/rtl -Wno-fatal"

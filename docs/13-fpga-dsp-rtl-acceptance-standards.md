@@ -87,3 +87,21 @@ Setting `threshold = measured_diff × 1.5` legalizes existing bugs. Every Tier 2
    - Magnitude mask (`10 Hz–20 kHz`): `±0.02 dB`; $f_0$ accuracy: `±0.05%`
    - Discrete spur in residual: `< −125 dBFS`; Zipper noise during `20 Hz → 10 kHz` sweep: `< −90 dBc`
    - `gain = 0 dB`: bit-exact unity; `sat_flag == 0`; idle tail monotonic decay `< 1 LSB`
+
+---
+
+## 7. Sample-Rate Decision: Build RTL at `48 kHz`, Dimension for `96 kHz`
+
+**Locked Decision:** **Defer `96 kHz` RTL bring-up, NOT `96 kHz` dimensioning.** Bring up RTL at `48 kHz` first (AES67 Level A mandatory conformance), while dimensioning arithmetic, topology, and contracts for `96 kHz` from day one and running **Tier 2** software validation at *both* rates before writing RTL.
+
+- **Worst-Corner Split:**
+  - *Arithmetic dimensioning is derived at the `96 kHz` worst corner* (`20 Hz / Q10 / +18 dB @ 96 kHz` — `Q5.43` `48`-bit accumulator already covers the `38.2` fractional bits needed at `96 kHz`); `48 kHz` bring-up does not constitute `96 kHz` verification.
+  - *Top-octave response fidelity is verified at `48 kHz`* (`18 kHz` sits at `0.375 · fs` where bilinear warping is severest).
+- **Topology Lock (`Simper SVF/TPT`):** Lock **Simper `SVF/TPT`** (`g = tan(π f0 / fs)`, `k = 1 / Q`) instead of `DF1`. Its conditioning advantage over `DF1` grows from `~300×` at `48 kHz` to `~650×` at `96 kHz`, uses `4` multiplies instead of `5`, and stays unconditionally stable under live parameter modulation.
+- **Cross-Rate Prototype Policy:** Coefficient generation preserves the **analog prototype** (`tan(π f0 / fs)`), so high-frequency shelves/bells near Nyquist intentionally differ between `48 kHz` and `96 kHz` due to bilinear warping; do not treat cross-rate warping differences as a bug.
+- **Parameterization & Phasing (Pipeline Depth First, Parameter Breadth Second):**
+  - Keep `fs`, sequencer folding factor, and block length (`48` vs. `96` samples) parameterized as RTL generics/runtime inputs.
+  - **Phase 0:** Run Tier 2 Python verification at both `48 kHz` and `96 kHz` (zero RTL) and freeze `fpga/golden/contracts/biquad_cascade.yaml`.
+  - **Phase 1:** Single `SVF/TPT` band at `48 kHz` end-to-end (`RTL → Tier 1 bit-exact → cocotb → Verilator → Gate B1`).
+  - **Phase 2:** Flip `fs` to `96 kHz` on the same RTL and re-verify.
+  - **Phase 3:** Fan out across bands, filter types, corners, then `compressor` → `tdm_crossbar_router`.

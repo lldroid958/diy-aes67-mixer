@@ -113,29 +113,29 @@
         if (f_past_valid && !$initstate) begin
           // (a) reset clears both parameter buffers
           if ($past(rst)) begin
-            a_rst_act: assert (act[g] == 32'sd0);
-            a_rst_sh:  assert (sh[g]  == 32'sd0);
+            assert (act[g] == 32'sd0);
+            assert (sh[g]  == 32'sd0);
           end
 
           // (d) param_we never writes act directly: act holds unless atomic consume
           if ($past(!(in_fire && pend) && !rst))
-            a_act_hold: assert ($stable(act[g]));
+            assert ($stable(act[g]));
 
           // (d) atomic snapshot: on in_fire && pend every word takes shadow value
           if ($past(in_fire && pend && !rst))
-            a_act_snap: assert (act[g] == $past(sh[g]));
+            assert (act[g] == $past(sh[g]));
 
           // (d) a shadow write updates only the addressed word; others hold
           if ($past(param_we && !rst)) begin
             if ($past(param_addr) == GIDX)
-              a_sh_wr:   assert (sh[g] == $past(param_wdata));
+              assert (sh[g] == $past(param_wdata));
             else
-              a_sh_hold: assert ($stable(sh[g]));
+              assert ($stable(sh[g]));
           end
 
           // (d) shadow holds when not written
           if ($past(!param_we && !rst))
-            a_sh_idle: assert ($stable(sh[g]));
+            assert ($stable(sh[g]));
         end
       end
     end

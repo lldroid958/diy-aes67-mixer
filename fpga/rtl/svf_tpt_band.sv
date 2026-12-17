@@ -100,13 +100,13 @@ module svf_tpt_band #(
   endfunction
 
   function automatic wide_t sat_s(input wide_t v);
-    if (v > SMAX)      return SMAX;
-    else if (v < SMIN) return SMIN;
-    else               return v;
+    if (v > SMAX)      sat_s = SMAX;
+    else if (v < SMIN) sat_s = SMIN;
+    else               sat_s = v;
   endfunction
 
   function automatic logic sat_hit(input wide_t v);
-    return (v > SMAX) || (v < SMIN);
+    sat_hit = (v > SMAX) || (v < SMIN);
   endfunction
 
   // ---- recursive state (Q5.43) ----------------------------------------------

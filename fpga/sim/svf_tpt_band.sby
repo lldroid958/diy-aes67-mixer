@@ -31,5 +31,5 @@ read -formal svf_tpt_band_formal.sv svf_tpt_band.sv
 prep -top svf_tpt_band_formal
 
 [files]
-svf_tpt_band_formal.sv
-../rtl/svf_tpt_band.sv
+fpga/sim/svf_tpt_band_formal.sv
+fpga/rtl/svf_tpt_band.sv

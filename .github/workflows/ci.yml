@@ -90,7 +90,7 @@ jobs:
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=biquad_cascade_5band \
             VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv" \
             MODULE=test_tier1_cascade PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_cascade_tdm COMPILE_ARGS="-GNUM_CHANNELS=2" EXTRA_ARGS="-Wno-fatal"
+            SIM_BUILD=build/sim_cascade_tdm EXTRA_ARGS="-GNUM_CHANNELS=2 -Wno-fatal"
 
   rtl-formal:
     runs-on: ubuntu-latest

@@ -96,17 +96,17 @@ module svf_tpt_band #(
   // ---- exact signed helpers (match svf_model rounding/saturation) -----------
   function automatic wide_t rnd(input wide_t prod);
     // round-to-nearest, ties toward +inf; arithmetic (floor) shift == Python >>
-    return (prod + HALF) >>> COEFF_FRAC;
+    rnd = (prod + HALF) >>> COEFF_FRAC;
   endfunction
 
   function automatic wide_t sat_s(input wide_t v);
-    if (v > SMAX)      return SMAX;
-    else if (v < SMIN) return SMIN;
-    else               return v;
+    if (v > SMAX)      sat_s = SMAX;
+    else if (v < SMIN) sat_s = SMIN;
+    else               sat_s = v;
   endfunction
 
   function automatic logic sat_hit(input wide_t v);
-    return (v > SMAX) || (v < SMIN);
+    sat_hit = (v > SMAX) || (v < SMIN);
   endfunction
 
   // ---- recursive state (Q5.43) ----------------------------------------------
@@ -159,6 +159,7 @@ module svf_tpt_band #(
   wide_t pp_hp, pp_bp, pp_lp, yf, ypre, ycl;
   logic  f_v1, f_v2, f_s1, f_s2, f_kv, f_hp, f_bp, f_lp, f_mix, f_out, sat_comb;
 
+`ifndef FORMAL
   always_comb begin
     x43 = xw_c <<< OS;
     v3  = x43 - s2w;
@@ -198,6 +199,23 @@ module svf_tpt_band #(
 
     sat_comb = f_v1 | f_v2 | f_s1 | f_s2 | f_kv | f_mix | f_out;
   end
+`else
+  // Control-plane formal abstracts the 89-bit arithmetic datapath (owned by
+  // Tier-1 bit-exact scoreboard) so SMT proves control for ALL math outputs.
+  // NOTE: arithmetic intermediates (x43, v3, p1..p4, v1, v2, kv1, hp, r_*,
+  // pp_*, yf, ypre, f_v1..f_out) are UNDRIVEN under FORMAL — do not assert on
+  // them, and state-value invariants (e.g. |s1| <= STATE_MAX) are not provable
+  // under this abstraction.
+  (* anyseq *) logic signed [DW-1:0] f_ycl_sym;
+  (* anyseq *) logic signed [SW-1:0] f_s1n_sym, f_s2n_sym;
+  (* anyseq *) logic                 f_sat_sym;
+  always_comb begin
+    ycl      = {{(W-DW){f_ycl_sym[DW-1]}}, f_ycl_sym};
+    s1n      = {{(W-SW){f_s1n_sym[SW-1]}}, f_s1n_sym};
+    s2n      = {{(W-SW){f_s2n_sym[SW-1]}}, f_s2n_sym};
+    sat_comb = f_sat_sym;
+  end
+`endif
 
   // ---- stream register + state update (latency = 1 accepted sample) ---------
   always_ff @(posedge clk) begin
@@ -248,6 +266,10 @@ module svf_tpt_band #(
         pend <= 1'b0;
     end
   end
+
+`ifdef FORMAL
+`include "svf_tpt_band_formal.sv"
+`endif
 
 endmodule
 

@@ -1,0 +1,35 @@
+# -----------------------------------------------------------------------------
+# SymbiYosys job: svf_tpt_band control-plane formal (reset / AXI-Stream / bypass
+# / atomic double-buffered commit).  Engine: yosys + smtbmc + z3.
+#
+# Run from repo root:
+#   sby -f fpga/sim/svf_tpt_band.sby            # all tasks
+#   sby -f fpga/sim/svf_tpt_band.sby prove      # k-induction only
+#
+# [files] are copied to <work>/src/ by basename (sby reference), so the script
+# reads bare filenames.  Results: PENDING CI (not run here; AGENTS.md §2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 64
+prove: mode prove
+prove: depth 20
+cover: mode cover
+cover: depth 64
+
+[engines]
+smtbmc --nomem z3
+
+[script]
+read -formal svf_tpt_band_formal.sv svf_tpt_band.sv
+prep -top svf_tpt_band_formal
+
+[files]
+svf_tpt_band_formal.sv
+../rtl/svf_tpt_band.sv

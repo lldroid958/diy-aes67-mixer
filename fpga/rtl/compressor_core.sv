@@ -124,8 +124,8 @@ module compressor_core #(
   localparam wide_t FLOOR_W = -{{(W-23){1'b0}}, 23'd5242880};       // -160 dB Q9.15
   localparam wide_t K_DB_W  = {{(W-31){1'b0}}, 31'd1616142483};     // Q3.28
   localparam wide_t K_EXP_W = {{(W-29){1'b0}}, 29'd356689313};      // Q0.31
-  localparam wide_t LOP_W   = (W_ONE <<< DATA_FRAC) <<< LOG_FRAC;   // 23<<15
-  localparam wide_t LOR_W   = (W_ONE <<< RMS_FRAC)  <<< LOG_FRAC;   // 46<<15
+  localparam wide_t LOP_W   = (W_ONE * DATA_FRAC) <<< LOG_FRAC;     // 23<<15
+  localparam wide_t LOR_W   = (W_ONE * RMS_FRAC)  <<< LOG_FRAC;     // 46<<15
 
   localparam logic DET_PEAK = 1'b0, DET_RMS = 1'b1;
 

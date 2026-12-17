@@ -186,7 +186,7 @@ module tb_svf_reset;
     drive_check(-24'sd77777, -24'sd77777, 1'b0);
 
     @(negedge clk); x_valid = 1'b1; x_in = 24'sd1000; y_ready = 1'b1;
-    @(negedge clk); x_valid = 1'b0; y_ready = 1'b0;
+    @(negedge clk); x_valid = 1'b0; y_ready = 1'b0; #1;
     if (y_valid !== 1'b1) begin errors=errors+1; $display("FAIL: expected pending output @%0t", $time); end
     if (x_ready !== 1'b0) begin errors=errors+1; $display("FAIL: backpressure missing @%0t", $time); end
     rst = 1'b1;

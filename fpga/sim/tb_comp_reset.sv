@@ -145,12 +145,13 @@ module tb_comp_reset;
     end
   endtask
 
-  task automatic load_pkt(input reg signed [CW-1:0] pkt [0:7], input logic det);
+  task automatic load_pkt(input int which, input logic det);
     integer w;
     begin
       for (w = 0; w < 8; w = w + 1) begin
         @(negedge clk);
-        param_we = 1'b1; param_addr = w[2:0]; param_wdata = pkt[w];
+        param_we = 1'b1; param_addr = w[2:0];
+        param_wdata = (which == 0) ? pkt_peak[w] : pkt_mk[w];
         param_det = det; param_commit = 1'b0;
       end
       @(negedge clk); param_we = 1'b0; param_commit = 1'b1;
@@ -193,7 +194,7 @@ module tb_comp_reset;
     drive_check(24'sd0,        24'sd0,        25'sd0, 1'b0);
 
     // PEAK packet: FS impulse -> silence, GR release trajectory (oracle vectors).
-    load_pkt(pkt_peak, 1'b0);
+    load_pkt(0, 1'b0);
     drive_check(24'sd8388607, pk_y[0], pk_gr[0], 1'b0);
     if (dut.pend !== 1'b0)         begin errors=errors+1; $display("FAIL: pend not consumed @%0t", $time); end
     if (dut.act[0] !== pkt_peak[0])begin errors=errors+1; $display("FAIL: atomic commit wrong @%0t", $time); end
@@ -232,14 +233,14 @@ module tb_comp_reset;
 
     // RMS packet: FS DC step exercises log2(P) with e>23 (right-shift mantissa).
     do_reset;
-    load_pkt(pkt_peak, 1'b1);
+    load_pkt(0, 1'b1);
     for (i = 0; i < 8; i = i + 1)
       drive_check(24'sd8388607, rms_y[i], rms_gr[i], 1'b0);
     if (dut.act_det !== 1'b1) begin errors=errors+1; $display("FAIL: act_det not rms @%0t", $time); end
 
     // Makeup saturation packet: symmetric clip + sat_flag (oracle vectors).
     do_reset;
-    load_pkt(pkt_mk, 1'b0);
+    load_pkt(1, 1'b0);
     for (i = 0; i < 4; i = i + 1)
       drive_check(mk_x[i], mk_y[i], 25'sd0, 1'b1);
 

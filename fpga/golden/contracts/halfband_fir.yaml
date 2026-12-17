@@ -1,0 +1,200 @@
+# Linear-Phase Half-Band FIR Contract (Draft - Pending Phase 0 Tier-2 Python Vetting)
+# Reference: docs/13-fpga-dsp-rtl-acceptance-standards.md (Sec.2 bottom-up error budget,
+# Sec.4 LTI / linear_fir metrics, Sec.5 structural & mutation tests).
+# WMAS 48 <-> 96 kHz synchronous bridge (docs/11 Sec.5): 2x interpolator + 2x decimator,
+# latency budget ~11 samples @ 96 kHz. Single source of truth for
+# fpga/golden/halfband_fir/hb_model.py + test_tier2_hb.py.
+# NOTHING here is fitted to observed diff (AGENTS.md Sec.2.2): every Tier-2 threshold is
+# either a docs/13 block-class standard or derived bottom-up below. If Tier 2 fails,
+# add bits or change topology - never widen the gate.
+
+module: halfband_fir
+status: draft_pending_phase0_tier2_vetting
+block_class: linear_fir
+
+sample_rate_policy:
+  filter_core_rate_hz: 96000      # the 23-tap half-band always runs on the 96 kHz grid
+  bridge_rates_hz: [48000, 96000] # interp_2x: 48 -> 96 kHz; decim_2x: 96 -> 48 kHz
+  bringup_order_hz: [48000, 96000]
+  cross_rate_consistency: same_frozen_prototype_both_modes  # one coefficient set, two polyphase wirings
+
+interface:
+  modes: [interp_2x, decim_2x]
+  stream_protocol: axi_stream_valid_ready
+  data_in_format: Q1.23           # 24-bit signed, symmetric +/- (FS - 1 LSB)
+  data_out_format: Q1.23
+  block_length_samples: "parameterized (48 @ 48 kHz, 96 @ 96 kHz)"
+  folding_factor: "parameterized (sequencer cycles/sample)"
+  latency_samples_at_96k: 11      # EXACT group delay (23-1)/2; docs/11 ~11 samples @ 96 kHz
+  latency_us_at_96k: 114.583      # 11 / 96000 s; RTL pipeline registers are ADDITIVE and must be declared at Tier 1
+  decim_output_phase: "y[m] = sum_k h[k]*x[2m+11-k] (center-aligned odd 96 kHz phase); effective delay 5.5 output samples @ 48 kHz"
+  interp_odd_phase: "y[2m+1] == x_q[m-5] BIT-EXACT (center 0.5 x gain 2 = wire + delay, no MAC, no rounding)"
+  reset_state: "delay line = 0; model zero-pads outside the record (RTL streams continuously)"
+
+numerics:
+  topology: linear_phase_halfband_fir_type_I   # odd length 23 = 4*5+3, even symmetry
+  num_taps: 23
+  center_index: 11
+  halfband_structure: "h[11] = 0.5 exactly; h[11 +/- 2k] = 0 exactly (k >= 1); h[11-k] = h[11+k] exactly"
+  mac_folding: "even-offset taps structurally zero; 12 nonzero off-center taps fold into 6 pre-add pairs -> 6 MACs + 1 center shift per computed output (halved MACs); interp odd phase needs 0 MACs"
+  data_format: Q1.23
+  coeff_format: Q1.23             # 24-bit signed; width DERIVED below (18-bit B-port is insufficient)
+  coeff_frac_bits: 23
+  accumulator_format: Q1.46       # 48-bit signed == DSP48E1 P-port width; exact for all |x| <= FS (proof below)
+  accumulator_width_bits: 48
+  interp_gain: 2                  # exact power of two; folded into output shift (>>22 vs >>23), never a MAC
+  rounding_mode: round_to_nearest # ties toward +inf: floor(v + 1/2); SINGLE rounding site at the output
+  saturation_policy: symmetric_saturate_with_flag   # clamp to +/- (2^23 - 1), per-output sat_flag
+  coeff_split_dsp48e1: "24-bit coeff = 18-bit hi + 6-bit lo -> 2 DSP48E1 per pair; 25-bit pre-add on A port; 6 pairs -> 12 DSP48E1 per phase (PENDING synthesis)"
+  structural_asserts:             # independent assertions, no tolerance (docs/13 Sec.5)
+    - "quantized words: w[11-k] == w[11+k] exactly; w[11 +/- 2k] == 0 exactly; w[11] == 2^22 exactly"
+    - "sum(w) - sum((-1)^n * w) == 2*w[11] exactly (odd-index sum is the center alone; zero-phase A(0)+A(pi)=1)"
+    - "interp odd phase: y_q[2m+1] == x_q[m-5] bit-exact for ANY input (delay-matched passthrough)"
+    - "silence in => exact zero out AND exact zero delay line (FIR: no feedback, no limit-cycle mechanism)"
+    - "impulse ring-out: output exactly 0 beyond the 23-sample tap span; no persistent LSB toggling"
+    - "accumulator |acc| < 2^47 for ANY |x| <= FS (L1 bound, both modes) => accumulation order irrelevant"
+
+  error_budget_derivation: |
+    Bottom-up per docs/13 Sec.2, derived BEFORE running the suite. Worst corner: 96 kHz core,
+    transition 20 -> 28 kHz centered on fs/4 = 24 kHz (half-band amplitude symmetry).
+    (1) ORDER / TOPOLOGY BUDGET (dominant, and a genuine Phase-0 finding):
+        Kaiser estimate N ~ (A-8)/(2.285*2*pi*df/fs)+1 with df = 8 kHz: A = 90 dB => N ~ 69.5.
+        Harris estimate N ~ (fs/df)*(A/22): A = 90 dB => N ~ 49. Inverting at N = 23 gives
+        A ~ 34 dB (Kaiser) .. 42 dB (Harris); the frozen minimax (Parks-McClellan) 23-tap
+        prototype below is the BEST N=23 design and still lands near ~39 dB stopband and
+        ~0.1 dB passband ripple. The 0.01 dB / 90 dB magnitude gates are therefore
+        ORDER-limited, NOT bit-limited: predicted shortfall ~51 dB stopband, ~10x ripple.
+        Per docs/13 Sec.1/Sec.2 the remedy is "change topology" (more taps), never a wider
+        epsilon. Remedy candidate (Kaiser N=75, beta=9.51, group delay 37) is verified by
+        TestRemedyOrder but VIOLATES the ~11-sample latency budget (docs/11 Sec.5) => an ECO
+        decision (latency vs. rejection) is required before this contract can freeze.
+    (2) COEFFICIENT WIDTH (derived for the 90 dB gate, independent of the order finding):
+        Deterministic perturbation |dH(f)| <= sum|dh_i| <= N * 2^(-F-1) (docs/13 Sec.2:
+        compute directly, do not RSS-average). Allocate coeff-quant stopband floor <= -100 dB
+        (10 dB below the 90 dB gate): N=23 => F >= 21. The natural DSP48E1 B-port width
+        Q1.17 (18-bit) gives worst-case 23*2^-18 = -81 dB => INSUFFICIENT. Widen to Q1.23
+        (F=23): bound 23*2^-24 = 1.37e-6 = -117.3 dB (27 dB below gate; still -107 dB at the
+        remedy N=75). Passband: 0.01 dB => delta = 1.15e-3; coeff bound 1.37e-6 => <= 1.2e-5 dB,
+        >1000x below the 0.02 dB quant-vs-float mask (docs/13 Sec.4 LTI standard).
+        Cost: 24-bit coeff x 25-bit pre-add => 2 DSP48E1 per pair (18+6 split), 12 per phase.
+    (3) ACCUMULATOR (48-bit DSP48E1-aligned): pre-add of two Q1.23 samples is Q2.23 (25-bit,
+        |sum| < 2, fits the DSP48E1 pre-adder); x Q1.23 coeff => |product| < 2^47. Worst-case
+        |acc| <= L1*FS with L1(decim) = sum|h| = 1.5470, interp even-phase (pre-gain)
+        2*sum(pairs) = 1.0470, interp odd-phase 0.5 => all < 2 = 2^47/2^46. Hence Q1.46 in a
+        48-bit signed P-port NEVER overflows for |x| <= FS, even adversarial sign-aligned
+        inputs; there is exactly ONE rounding site (output), so accumulation order cannot
+        change the result (Tier-1 friendly).
+    (4) ROUNDING NOISE: one site, q = 2^-23, sigma^2 = q^2/12, noise gain ||h||_2^2 = 1
+        (feedforward to output). Decim rounds every output: -146.26 dBFS. Interp odd phase
+        is exact => half the outputs carry no error: -149.27 dBFS. Gate = worst + 6 dB
+        (k~5-6, docs/13 Sec.2) = -140 dBFS. Round-to-nearest ties+inf => zero mean bias on
+        broadband residues; residual-mean gate 0.1 LSB (~3*sigma/sqrt(N) at N=16k) catches
+        the truncate mutant, whose bias is -0.5 LSB (docs/13 Sec.2 truncation signature).
+    (5) TOTAL RESIDUAL (adds input quantization + coeff-quant tone): input quant noise
+        sigma^2 = q^2/12 * ||h||_2^2, ||h||_2^2 = 0.4766 => -149.5 dBFS (decim); interp
+        phase-averaged ~ -152 dBFS. Coeff-quant deterministic tone <= max|dH|*peak:
+        worst-case bound at rated peak 0.4467 => -121.2 dBFS; grid-measured |dH| ~ 2.7e-7
+        => ~ -135 dBFS. Gate = worst-case bound + 3 dB ~ -118 dBFS. Cross-check: measured
+        steady-state total must agree with the grid-|dH| prediction within 6 dB (docs/13
+        Sec.2: disagreement > ~2x means fix the bug or the noise model).
+    (6) THD+N / SNR / SPUR: a linear FIR generates no harmonics or IMD by construction;
+        residual = rounding noise. At rated -7 dBFS drive: THD+N ~ -146.3 + 7 = -139.3 dBc
+        => gate -135 dBc (4 dB margin); SNR ~ 139.3 dB => gate 135 dB. Discrete-spur gate
+        -125 dBFS (docs/13 Sec.3): per-bin rounding floor ~ -187 dBFS at N=16384, so any
+        line above -125 dBFS indicates correlated error / limit cycle / saturation.
+    (7) SATURATION / HEADROOM: worst-case |y| <= G_wc * peak with G_wc(interp) =
+        2*sum_even|h| = 2.0940 and G_wc(decim) = L1 = 1.5470. Rated peak -7 dBFS (0.4467):
+        interp 0.9353, decim 0.6910, both < 1 - 2^-23 => sat_flag == 0 for ARBITRARY signals
+        including sign-aligned worst case. Overdrive MUST raise sat_flag (flag-alive check).
+    (8) IDLE / DC / RING-OUT: FIR has no feedback => silence -> exact 0; DC -> constant tail
+        (0 LSB toggles); impulse ring-out -> exact 0 beyond the 23-sample span. No limit-cycle
+        mechanism exists; the truncate mutant cannot oscillate here but shifts DC by -0.5 LSB
+        and is caught by the (4) bias gate instead.
+    (9) GROUP DELAY / LATENCY: quantized words keep EXACT integer symmetry => H(e^jw) =
+        e^(-j*11*w) * A(w) with A real => group delay = 11.000... samples @ 96 kHz exactly
+        (gate error 0; eps 1e-9 only absorbs float phase-fit arithmetic). 11/96000 = 114.583 us
+        matches the docs/11 ~11-sample budget. Decim effective delay 5.5 output samples @ 48 kHz
+        (documented for PDC; never leaked into amplitude tolerance).
+
+coefficients:
+  design_provenance: >
+    Parks-McClellan equiripple, N=23, bands [0,20000] U [28000,48000] Hz @ 96 kHz,
+    desired [1,0], equal weights (symmetric edges about fs/4 => half-band solution).
+    Designed once with scipy.signal.remez (sandbox, scipy 1.15.3), then half-band structure
+    enforced EXACTLY (center=0.5, even offsets=0, pairs averaged). Frozen below as float64
+    decimal literals; the Tier-2 suite re-derives every response number from this table
+    (numpy only, no scipy at gate time). This is a design artifact, not a bench measurement.
+  prototype_pairs_float64:        # h[11+k] for odd offsets k = 1,3,5,7,9,11 (h[11-k] identical)
+    - 0.31568584655564008
+    - -0.098423284247526208
+    - 0.051474446619659595
+    - -0.029584817629830517
+    - 0.016820970557890117
+    - -0.011503179658732845
+  center_float64: 0.5
+  quantized_words_q1_23: [2648165, -825634, 431799, -248175, 141105, -96496]  # round-to-nearest ties+inf
+  center_word_q1_23: 4194304      # 0.5 * 2^23 exactly
+  order_limit_prediction_db: {kaiser: 34.3, harris: 42.2}   # analytic N=23 ceiling, NOT a measurement
+
+control:
+  coeff_update: static_frozen_prototype   # half-band taps are design constants frozen by this contract
+  constant_folding_forbidden: true        # no runtime parameter may be folded; prototype is contract-frozen
+  bypass_policy: delay_matched_direct_thru
+  headroom_rule: "rated_input_peak_dbfs = -7.0 guarantees sat_flag == 0 for arbitrary signals (L1 bounds, derivation (7))"
+
+tier1_gate:
+  comparison: rtl_vs_bit_accurate_model
+  tolerance: bit_exact_zero_mismatch
+
+tier2_gate_preliminary:
+  comparison: bit_accurate_model_vs_float64_intent
+  run_at_modes: [interp_2x, decim_2x]
+  passband_ripple_db_max: 0.01          # max |20log10|H|| over passband_hz, vs 0 dB (both modes, effective transfer)
+  passband_hz: [0.0, 20000.0]
+  stopband_atten_db_min: 90.0           # decim alias / interp image rejection, relative to passband gain
+  stopband_hz: [28000.0, 48000.0]
+  group_delay_samples_at_96k: 11
+  group_delay_error_samples_max: 0.0
+  group_delay_numerical_eps: 1.0e-9     # float phase-fit arithmetic only; structural symmetry is exact
+  arithmetic_residual_rms_dbfs_max: -140.0   # derivation (4): worst -146.26 + 6 dB
+  total_residual_rms_dbfs_max: -118.0        # derivation (5): worst-case bound -121.2 + 3 dB
+  magnitude_mask_db: 0.02               # quant-vs-float |H| mask, docs/13 Sec.4 LTI standard
+  discrete_spur_dbfs_max: -125.0        # docs/13 Sec.3 residual-spectrum mask
+  thdn_dbc_max: -135.0                  # derivation (6)
+  snr_db_min: 135.0                     # derivation (6)
+  residual_mean_lsb_max: 0.1            # derivation (4): rounding bias ~0; truncate mutant -0.5 LSB
+  rated_input_peak_dbfs: -7.0           # derivation (7)
+  sat_flag_events_max: 0
+  idle_tail_lsb_max: 1                  # silence/ring-out settle to EXACT 0 (FIR); < 1 LSB enforced as == 0
+  dc_limit_cycle_toggles_max: 0         # DC steady state bit-constant (decim: one level; interp: per polyphase phase)
+  interp_odd_phase_bit_exact: true
+
+vector_matrix:
+  levels_dbfs: [-7.0, -20.0, -60.0, -100.0]   # peak levels; -7.0 is rated headroom
+  grid_tones_hz: [997.0, 5000.0, 19000.0]
+  offgrid_tone_hz: 997.3
+  alias_tones_hz: [29000.0, 35000.0, 47000.0] # decim alias / interp image probes (stopband)
+  multitone_count: 32
+  noise_seeds: [7, 1234]
+  record_len: 16384
+  fast_record_len: 4096
+
+mutation_tests:                       # every mutant MUST be caught (docs/11 Sec.3 governance)
+  truncate:
+    description: "floor instead of round-to-nearest at the output site (classic truncation bug)"
+    must_fail: residual_mean_lsb_max  # -0.5 LSB DC bias on broadband residues (FIR cannot limit-cycle)
+  narrow_coeff:
+    description: "coefficients quantized to Q1.15 (16-bit) instead of Q1.23"
+    must_fail: total_residual_rms_dbfs_max   # coeff-quant tone ~ -88 dBFS >> -118 gate
+
+remedy_candidate:                     # verified by TestRemedyOrder; NOT frozen - needs an ECO
+  status: requires_eco_latency_budget
+  design: kaiser_windowed_sinc_closed_form   # numpy-only, reproducible at gate time
+  num_taps: 75                        # 4*18+3, half-band Type I
+  kaiser_beta: 9.51
+  group_delay_samples_at_96k: 37
+  note: >
+    Meets the 0.01 dB / 90 dB magnitude gates (bottom-up Kaiser N ~ 74.6 for A = 96 dB),
+    but group delay 37 samples @ 96 kHz (385.4 us) exceeds the ~11-sample latency budget
+    (docs/11 Sec.5). ECO decision required: relax latency, relax rejection/transition, or
+    re-architect the bridge. Gates are NOT weakened (AGENTS.md Sec.2.2).

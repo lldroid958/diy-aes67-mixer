@@ -249,6 +249,10 @@ module svf_tpt_band #(
     end
   end
 
+`ifdef FORMAL
+`include "svf_tpt_band_formal.sv"
+`endif
+
 endmodule
 
 `default_nettype wire

@@ -27,8 +27,8 @@ cover: depth 64
 smtbmc --nomem z3
 
 [script]
-read -formal svf_tpt_band_formal.sv svf_tpt_band.sv
-prep -top svf_tpt_band_formal
+read -formal svf_tpt_band.sv
+prep -top svf_tpt_band
 
 [files]
 fpga/sim/svf_tpt_band_formal.sv

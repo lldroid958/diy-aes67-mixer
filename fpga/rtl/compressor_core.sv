@@ -132,11 +132,11 @@ module compressor_core #(
   // ---- exact signed helpers (match comp_model rounding/saturation) ----------
   function automatic wide_t rnd_sh(input wide_t prod, input int sh);
     // round-to-nearest, ties toward +inf; arithmetic (floor) shift == Python >>
-    return (prod + (W_ONE <<< (sh - 1))) >>> sh;
+    rnd_sh = (prod + (W_ONE <<< (sh - 1))) >>> sh;
   endfunction
 
   function automatic wide_t wint(input int v);
-    return {{(W-32){v[31]}}, v};
+    wint = {{(W-32){v[31]}}, v};
   endfunction
 
   // ---- 64-segment PWL LUT case-ROMs -----------------------------------------
@@ -252,6 +252,7 @@ module compressor_core #(
   wide_t gdbw, zw, gpre, gw, ypre, ycl;
   logic  sat_comb;
 
+`ifndef FORMAL
   always_comb begin
     // detector: peak |x| or RMS one-pole on x^2 (fraction-saving, target clamp)
     Pn   = Pw;
@@ -323,6 +324,23 @@ module compressor_core #(
     ycl  = (ypre > DMAX_W) ? DMAX_W : (ypre < DMIN_W) ? DMIN_W : ypre;
     sat_comb = (ypre > DMAX_W) || (ypre < DMIN_W);
   end
+`else
+  // Control-plane formal abstracts the 88-bit arithmetic datapath (owned by
+  // Tier-1 bit-exact scoreboard) so SMT proves control for ALL math outputs.
+  (* anyseq *) logic signed [DW-1:0] f_ycl_sym;
+  (* anyseq *) logic signed [EW-1:0] f_grn_sym;
+  (* anyseq *) logic signed [CW-1:0] f_rgrn_sym, f_rpn_sym;
+  (* anyseq *) logic signed [PW-1:0] f_pn_sym;
+  (* anyseq *) logic                 f_sat_sym;
+  always_comb begin
+    ycl      = {{(W-DW){f_ycl_sym[DW-1]}}, f_ycl_sym};
+    grn      = {{(W-EW){f_grn_sym[EW-1]}}, f_grn_sym};
+    r_grn    = {{(W-CW){f_rgrn_sym[CW-1]}}, f_rgrn_sym};
+    Pn       = {{(W-PW){f_pn_sym[PW-1]}}, f_pn_sym};
+    r_pn     = {{(W-CW){f_rpn_sym[CW-1]}}, f_rpn_sym};
+    sat_comb = f_sat_sym;
+  end
+`endif
 
   // ---- stream register + state update (latency = 1 accepted sample) ---------
   always_ff @(posedge clk) begin
@@ -380,6 +398,10 @@ module compressor_core #(
         pend <= 1'b0;
     end
   end
+
+`ifdef FORMAL
+`include "compressor_core_formal.sv"
+`endif
 
 endmodule
 

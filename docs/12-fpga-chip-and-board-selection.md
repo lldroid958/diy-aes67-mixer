@@ -82,10 +82,31 @@ Smaller packages (`FTG256`, `CSG324`) only expose `3` I/O banks (`~72` different
 | **Bank 15** | PHY 2 (`RX + TX` LVDS or RGMII) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
 | **Bank 16** | FPGA-to-FPGA / WMAS Link 1 (`RX + TX`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
 | **Bank 34** | FPGA-to-FPGA / Co-Located Stacking Link 2 (`RX + TX`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 35** | System Control, Codecs & `CH32H417` (`SPI`, `TDM8`/`I2S`, resets, LEDs, UART, ref clocks) | `1.8 V` or `3.3 V` | Global / `MMCM` clock inputs |
+| **Bank 35** | System Control, Codecs & `CH32H417` `32×32` USB (`SPI`, `TDM8`/`I2S`, resets, LEDs, UART, ref clocks) | `3.3 V` *(match `CH32H417`/codecs)* | Global / `MMCM` clock inputs |
+
+#### Bank 35 `CH32H417` `32×32` USB + Codec Pin Budget (`50` I/Os)
+Even with Banks `14`, `15`, `16`, and `34` dedicated to `2×` PHYs and `2×` FPGA-to-FPGA links, **Bank `35`** (`50` single-ended I/Os at `3.3 V` to match `CH32H417` and `TLV320ADC5140`/`PCM3168A` `IOVDD`) accommodates the full audio/control interface:
+- **`CH32H417` `32×32` USB `SAI` TDM8 Link:** `TDM_CH32_TO_FPGA_D[0..3]` (`4`) + `TDM_FPGA_TO_CH32_D[0..3]` (`4`) + `AUDIO_BCLK` + `AUDIO_FSYNC` = **`10` pins**
+- **`CH32H417` `SPI2` Bridge + IRQ:** `SCK`, `MOSI`, `MISO`, `CS_N`, `FPGA_IRQ` = **`5` pins**
+- **Local Codecs (`4× TLV320ADC5140`, `2× PCM3168A`, `PCM5102A`):** `2` ADC TDM8 + `2` DAC TDM8 + `1` Cue I2S (sharing `BCLK`/`FSYNC`) = **`5` pins**
+- **Clocks, PHY Mgmt & Misc:** `MCLK_FPGA` (`MRCC`/`SRCC`), VCXO DAC `SPI`/`I2C`, `PHY_MDIO`/`MDC`/`RST`, resets, UART, LEDs = **`~12–16` pins**
+- **Total on Bank 35:** `~32–36` of `50` I/Os (`~14–18` spare). Moving the `2×` FPGA-to-FPGA links onto `GTP` transceivers frees Banks `16` and `34` completely if additional `3.3 V` or `2.5 V` I/O is needed.
 
 ### C. Clocking Architecture for 4 RX Buses & `GTP` Alternative
 - **Localized RX Capture (`BUFIO` + `BUFR`):** Each HR bank has `4` clock-capable pairs (`2` MRCC, `2` SRCC) and `4` `BUFIO`/`BUFR` regional buffers. Routing each `RX_CLK` to an MRCC/SRCC pair in its assigned bank (`BUFIO` for high-speed `ISERDESE2` serial bit clock + `BUFR` for divided word clock / async FIFO write) keeps all 4 RX capture clocks localized without consuming global `BUFG` or `MMCM` resources.
 - **Shared TX Clocking:** All 4 TX buses share a single `MMCM + BUFG` generating parallel TX data clocks and forwarded `TX_CLK` (`OSERDESE2`).
 - **Bonus (`GTP` High-Speed Serial Transceivers):** Artix-7 `T` variants (`XC7A35T`–`XC7A200T`) include `4` to `16` dedicated `GTP` transceivers (up to `6.25–6.6 Gbps` per lane). Using `1` `GTP` lane per FPGA-to-FPGA link (`Aurora 8B/10B` or `64B/66B`) uses only `4` pins per link instead of `~10–12` LVDS pairs, freeing entire I/O banks if needed.
 - **Pending Pin-Budget Check:** Once the exact PHY part numbers (LVDS vs. RGMII), Artix-7 density/speed grade (`-1`/`-2`/`-3`), and on-board vs. cabled FPGA-to-FPGA topology are locked, verify `ISERDESE2` max bit rate, pin budget, and termination.
+
+---
+
+## 6. AES67 Implementation Alternatives (Artix-7 vs. `Zynq-7000` vs. Bridge / IP)
+
+AMD/Xilinx does not provide a free, out-of-the-box AES67 IP core in Vivado, and running a full `PTPv2 + SAP/SDP + IGMP` stack inside a MicroBlaze or `VexRiscv` soft-core consumes substantial BRAM/logic alongside `4×` high-speed interfaces and mixer DSP. Evaluating the four paths:
+
+| Approach | Examples | Fit for This Project | Tradeoffs |
+|---|---|---|---|
+| **Open-Source Gateware + `CH32H417` Control** *(Recommended if staying on Artix-7)* | `alexforencich/verilog-ethernet` + `malarisch/AES67` RTL data-plane, `CH32H417` control plane | **Strong open-source fit.** | Keeps MAC, hardware `PTPv2` timestamping, and `L24` RTP in Artix-7 RTL while offloading `SAP/SDP`, Mixing Station, USB UAC2, and relays to `CH32H417` over `SPI2`—avoiding soft-core BRAM/logic bloat. |
+| **External AES67 Bridge (`CH32H417` over TDM8)** | `CH32H417` `1 Gbps` RGMII (`Option A`) or Dante Brooklyn 3 / UltimoX | **Lowest FPGA complexity.** | Uses only `10` single-ended pins (`4×` TDM8 + `BCLK`/`FSYNC`) on Bank 35; keeps `PTPv2`/lwIP on `CH32H417` (or a turnkey module), trading FPGA integration for simpler gateware. |
+| **Upgrade to `Zynq-7000` (`XC7Z020` in `CLG484`)** | Dual ARM Cortex-A9 PS + Artix-7 PL fabric | **Strong single-chip alternative.** | Same Artix-7 DSP fabric and `2.5 V` HR banks (`4` PL banks / `200` I/Os in `CLG484` vs. `5` in `FGG484`), plus PS hardware `1 Gbps` GEM MACs with native `IEEE 1588` timestamping for Linux `ptp4l` + `aes67-linux-daemon` (no soft-core needed). |
+| **Commercial FPGA IP Cores** | `Audinate Dante IP Core`, `Intona AVALOT`, `Archwave` | **Commercial derivatives only.** | Turnkey certified compliance, but OEM licensing, activation, and NDAs conflict with an open-source hardware/firmware repo. |

@@ -1,0 +1,159 @@
+# Rate-Parameterized DSP Module Contract (Frozen — Gate A1 Tier-2 Passed)
+# Reference: docs/13-fpga-dsp-rtl-acceptance-standards.md (Section 4: Dynamic Nonlinear)
+# Single source of truth for fpga/golden/compressor/comp_model.py + test_tier2_comp.py.
+# NOTHING here is fitted to observed diff (AGENTS.md §2.2): every Tier-2 threshold is
+# either a docs/13 §4 block-class standard or derived bottom-up below.
+
+module: compressor
+status: frozen_gate_a1_passed
+block_class: dynamic_nonlinear
+
+sample_rate_policy:
+  dimensioned_at_hz: 96000        # Longest release in samples (2 s @ 96k -> beta = 5.21e-6):
+                                  # smallest ballistics coefficient = worst precision corner.
+  timing_verified_at_hz: 48000    # Fastest attack in samples (0.1 ms @ 48k = 4.8 samples):
+                                  # worst sample-quantization corner for timing gates.
+  bringup_order_hz: [48000, 96000]  # Phase 1 RTL @ 48 kHz (AES67 Level A), Phase 2 flip to 96 kHz
+  cross_rate_consistency: analog_time_constants_preserved
+  # alpha = exp(-1/(tau*fs)) recomputed per rate; the discrete one-pole samples the analog
+  # exponential EXACTLY at its own sample instants, so GR(t) matches in SECONDS across fs.
+  # Do not treat per-sample trajectory differences across rates as a bug.
+
+interface:
+  sample_rates_hz: [48000, 96000]
+  stream_protocol: axi_stream_valid_ready
+  data_in_format: Q1.23           # 24-bit signed, symmetric +/- (FS - 1 LSB)
+  data_out_format: Q1.23
+  gr_meter_format: Q9.15          # per-sample gain-reduction telemetry (dB), aligned with data_out
+  block_length_samples: "parameterized (48 @ 48 kHz, 96 @ 96 kHz)"
+  folding_factor: "parameterized (sequencer cycles/sample)"
+  latency_samples: 1              # declared exact integer pipeline latency; bypass must match
+  reset_state: "GR envelope = 0, residues = 0, RMS power = 0 (unity on reset)"
+
+numerics:
+  topology: feedforward_log_domain
+  # detector -> log2 -> static gain computer -> branching ballistics on GR_dB -> exp2 -> gain multiply
+  detector_modes: [peak, rms]     # RMS = one-pole on x^2 (tau_rms analog-preserving), then 10*log10
+  gain_computer: soft_knee_quadratic   # GMR-style; knee_db = 0 selects hard knee
+  ballistics: smooth_branching_on_gr_db  # attack one-pole when GR rises, release one-pole when GR falls
+  time_constant_mapping: alpha_eq_exp_minus_one_over_tau_fs
+  silence_floor_db: -160.0        # log-domain floor for digital silence (exact zero state, not a dither)
+
+  data_format: Q1.23
+  envelope_format: Q9.15          # GR / level / threshold / makeup in dB; LSB = 3.05e-5 dB, range +/-256 dB
+  envelope_residue_format: Q0.31  # fraction-saving error feedback residue (docs/13 §5 clean-gate technique)
+  rms_power_format: Q2.46         # 48-bit signed; exact x^2 of Q1.23, + Q0.31 residue
+  coeff_format: Q0.31             # beta = 1-alpha (NEVER alpha), slope = 1-1/R, knee_coef = slope/(2W)
+  log2_lut: {segments: 64, value_format: Q0.15, slope_format: Q0.15, mantissa_input: Q1.23}
+  exp2_lut: {segments: 64, value_format: Q2.30, slope_format: Q2.30, fraction_input: Q0.15}
+  db_scale_constants: {k_db: Q3.28, k_exp: Q0.31}   # 20*log10(2), log2(10)/20
+  gain_format: Q5.27              # 33-bit signed linear gain, 0 .. <16 (makeup <= +24 dB)
+  output_product: "Q1.23 x Q5.27 -> Q6.50, round-to-nearest -> Q1.23"
+
+  rounding_mode: round_to_nearest   # ties toward +inf, at EVERY quantization site (never truncate)
+  saturation_policy: symmetric_saturate_with_flag
+  error_feedback: first_order_fraction_saving  # on BOTH recursive states (GR envelope, RMS power)
+  ballistics_target_clamp: true     # GR_s may never cross the static target in one update (zero overshoot)
+
+  structural_asserts:               # independent assertions, no tolerance (docs/13 §5)
+    - "GR == 0 and makeup == 0 => gain word exactly unity => y bit-exact x (below-threshold unity)"
+    - "ratio == 1 => slope == 0 => GR == 0 for any input => bit-exact unity"
+    - "silence in => exact zero out AND exact zero state (no residue toggling, no stale GR)"
+    - "release tail decays to EXACT zero in finite time (error feedback defeats the 1-LSB stall)"
+    - "bypass => y_q[n+1] == x_q[n] (delay-matched direct thru, GR meter 0)"
+
+  error_budget_derivation: |
+    Bottom-up (docs/13 §2), worst corner 96 kHz / tau_R = 2 s / GR up to 60 dB:
+    (1) log2 LUT (64 seg PWL on [1,2)): curvature <= f''*D^2/8 = 1.4427/(8*64^2) = 4.4e-5 log2
+        -> 2.65e-4 dB; endpoint+slope quant (Q0.15) <= 2^-14 log2 -> 3.7e-4 dB. Total < 6.4e-4 dB.
+        Dense-sweep gate 0.001 dB (measured max ~3.7e-4 dB, margin > 2.5x).
+    (2) exp2 LUT (64 seg PWL on [0,1)): curvature <= (ln2)^2*2/(8*64^2) = 2.93e-5 relative
+        -> 2.54e-4 dB; Q2.30 endpoint quant negligible. Exhaustive mantissa gate 0.001 dB.
+    (3) Coefficient quant Q0.31: beta rel err <= 0.5*2^-31/beta; worst beta = 1.04e-5
+        (2 s @ 48k) -> 2.2e-5 = 0.0022% time-constant error. slope/knee quant -> < 1e-7 dB GR.
+    (4) Threshold/makeup Q9.15 quant: <= 1.53e-5 dB deterministic bias.
+    (5) Envelope rounding + error feedback: trajectory error <= 1 envelope LSB = 3.05e-5 dB
+        (residue carries the fraction; no truncation bias, no limit cycle).
+    (6) Gain word Q5.27 quant: worst at GR = 120 dB -> g = 1e-6 -> 134 LSB -> 0.5/134 = 3.7e-3
+        relative = 0.032 dB; plus exp2 LUT 2.5e-4 dB -> gain-curve gate 0.05 dB over [0,120] dB
+        (below -120 dBFS output the gain quantization is immaterial: output < 1 LSB).
+    Steady GR budget: (1)+(3)+(4)+(5) < 7e-4 dB << 0.2 dB docs/13 §4 mask (> 280x margin).
+    Transient GR budget: same sources, no accumulation (branching convex update) << 0.5 dB.
+    Timing budget: coefficient quant 0.0022% + crossing interpolation < 0.5% + sample
+    quantization +/-1 sample -> gate max(5%, 1 sample). Overshoot: target clamp => 0 dB
+    analytically; gate 0.5 dB covers residue blips (< 1 LSB). Cross-rate: one-pole samples
+    the analog exponential exactly; common-grid interpolation error <= G*(dt/tau)^2/8; worst
+    tau_A = 0.1 ms @ 48k, G = 20 dB -> 0.11 dB < 0.5 dB gate.
+    Timing-gate scope: nominal-tau attack/release timing is measured with the PEAK detector
+    (instantaneous level -> clean step into the ballistics one-pole). With the RMS detector
+    the detected level is itself smoothed by tau_rms, so the GR crossing is a tau_rms/tau
+    cascade; there the gate is bit-vs-float crossing agreement (identical cascade in intent).
+
+control:
+  param_update: double_buffered_atomic_frame_boundary
+  atomic_packet: [threshold_q, knee_q, slope_q, knee_coef_q, beta_attack_q, beta_release_q,
+                  beta_rms_q, makeup_q, detector_mode]
+  interpolation_domain: "threshold_ratio_knee_tau_makeup_never_raw_alpha_or_raw_gain"
+  # Host generates the packet (divisions 1/R, 1/(2W) happen at coeff-gen time, never in datapath).
+  bypass_policy: delay_matched_direct_thru
+  constant_folding_forbidden: true
+  headroom_rule: "input_peak_dbfs <= -makeup_db guarantees sat_flag == 0 (GR >= 0 always)"
+
+parameter_ranges:
+  threshold_db: [-60.0, 0.0]
+  ratio: [1.0, 64.0]              # 1.0 = no compression (structural unity)
+  knee_db: [0.0, 24.0]            # 0 = hard knee; soft knee >= 1.0 dB (keeps knee_coef < 1 in Q0.31)
+  attack_ms: [0.1, 100.0]
+  release_ms: [1.0, 2000.0]
+  makeup_db: [0.0, 24.0]
+  rms_ms: [1.0, 100.0]
+
+tier1_gate:
+  comparison: rtl_vs_bit_accurate_model
+  tolerance: bit_exact_zero_mismatch
+
+tier2_gate_preliminary:
+  comparison: bit_accurate_model_vs_float64_intent
+  run_at_sample_rates_hz: [48000, 96000]   # both rates verified in Phase 0 before RTL
+  # --- docs/13 §4 Dynamic Nonlinear required metrics (NOT sample-wise waveform diff) ---
+  gr_steady_mask_db: 0.2            # gain-reduction trajectory, settled windows
+  gr_transient_mask_db: 0.5         # gain-reduction trajectory, attack/release transients
+  attack_time_error_pct_max: 5.0    # 63.2% crossing vs nominal tau_A (peak det; interp samples)
+  release_time_error_pct_max: 5.0   # 36.8% crossing vs nominal tau_R (peak det)
+  timing_error_floor_samples: 1.0   # allowance = max(pct*tau, floor_samples/fs)
+  gr_overshoot_db_max: 0.5          # GR may not exceed the settled static target by more than this
+  unity_below_threshold_bit_exact: true
+  sat_flag_events_max: 0
+  idle_tail_lsb_max: 1              # silence settles to exact 0; no persistent LSB toggling
+  release_tail_monotonic: true      # long-tau release never increases
+  release_tail_no_stall: true       # long-tau release keeps decaying (error feedback, no 1-LSB freeze)
+  cross_rate_gr_time_mask_db: 0.5   # GR(t) agreement on a common TIME grid across 48k/96k
+  # --- nested Approximated Math (docs/13 §4) + gain-path coverage ---
+  log2_lut_max_err_db: 0.001        # dense sweep over full integer domain
+  exp2_lut_max_err_db: 0.001        # exhaustive over all 2^15 mantissa fraction codes
+  gain_curve_error_db_max: 0.05     # end-to-end applied gain vs intent, GR in [0,120] dB
+  gain_curve_domain_db: [0.0, 120.0]
+  output_level_steady_mask_db: 0.2  # steady output RMS level (covers exp2/gain/multiply path)
+  sweep_zipper_dbc_max: -90.0       # residual sidebands around carrier during live atomic sweep
+
+vector_matrix:
+  threshold_db: [-60.0, -40.0, -20.0, -6.0, 0.0]
+  ratio: [1.0, 2.0, 4.0, 20.0, 64.0]
+  knee_db: [0.0, 1.0, 6.0, 24.0]
+  attack_ms: [0.1, 1.0, 10.0, 100.0]
+  release_ms: [1.0, 10.0, 100.0, 2000.0]
+  makeup_db: [0.0, 12.0]
+  detector: [peak, rms]
+  levels_dbfs: [-100.0, -60.0, -40.0, -20.0, -6.0, -1.0]
+  burst_tone_hz: 997.0
+  sweep_carrier_hz: 1000.0
+  long_release_ms: 2000.0
+  tail_window_tau: 6                # observe 6*tau_R of release tail (4*tau in TIER2_FAST)
+
+mutation_tests:                     # every mutant MUST be caught (docs/11 §3 governance)
+  truncate:
+    description: "floor instead of round-to-nearest + residue discarded (classic truncation bug)"
+    must_fail: gr_transient_mask_db   # release tail collapses linearly at 1 LSB/sample
+  narrow_env:
+    description: "GR envelope rounded to Q9.7 (16-bit) each update, residue discarded"
+    must_fail: gr_steady_mask_db      # envelope stalls far above 1 LSB for long time constants

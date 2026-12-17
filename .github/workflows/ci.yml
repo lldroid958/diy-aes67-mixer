@@ -81,3 +81,17 @@ jobs:
             VERILOG_SOURCES="$PWD/fpga/rtl/compressor_core.sv" \
             MODULE=test_tier1_comp PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_comp EXTRA_ARGS="+incdir+$PWD/fpga/rtl -Wno-fatal"
+
+  rtl-formal-comp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Yosys, Z3, and SymbiYosys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys z3 git make python3
+          git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
+          sudo make -C /tmp/sby install
+      - name: Run SymbiYosys formal (compressor_core)
+        run: sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover

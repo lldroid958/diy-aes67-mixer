@@ -1,0 +1,38 @@
+# -----------------------------------------------------------------------------
+# compressor_core — SymbiYosys formal harness (prove + cover), smtbmc z3.
+#
+# Properties: fpga/sim/compressor_core_formal.sv (`included under `ifdef FORMAL).
+# Numeric bit-exact equivalence is Gate A2 / Tier-1 (test_tier1_comp.py).
+#
+# Run (repo root):
+#     python3 fpga/sim/gen_comp_luts.py
+#     sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
+# -----------------------------------------------------------------------------
+
+[tasks]
+prove
+cover
+
+[options]
+prove:
+mode prove
+depth 4
+timeout 300
+--
+cover:
+mode cover
+depth 20
+timeout 300
+--
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -Ifpga/rtl fpga/rtl/compressor_core.sv
+prep -top compressor_core
+
+[files]
+fpga/rtl/compressor_core.sv        fpga/rtl/compressor_core.sv
+fpga/rtl/comp_luts.svh             fpga/rtl/comp_luts.svh
+fpga/sim/compressor_core_formal.sv fpga/sim/compressor_core_formal.sv

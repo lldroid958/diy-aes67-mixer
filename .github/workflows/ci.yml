@@ -1,0 +1,42 @@
+name: spec-and-bench-ci
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python deps
+        run: pip install pyyaml
+      - name: Validate params & export JSON
+        run: |
+          python3 tools/check_params.py
+          python3 tools/export_json.py
+      - name: Run archived STM32H723 host coverage self-test
+        run: |
+          mkdir -p build
+          gcc -O2 -DBENCH_HOST -DBENCH_COVERAGE \
+            benchmarks/stm32h723-dsp/dsp_bench.c \
+            benchmarks/stm32h723-dsp/host_test.c \
+            -o build/host_test -lm
+          ./build/host_test
+
+  pdf:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pandoc & weasyprint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc weasyprint
+      - name: Build specification PDF
+        run: make pdf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diy-aes67-mixer-spec-pdf
+          path: build/diy-aes67-mixer-spec.pdf

@@ -1,0 +1,8 @@
+build/
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.disasm
+host_test
+host_test.exe

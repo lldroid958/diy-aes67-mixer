@@ -1,0 +1,16 @@
+# Single source of truth: Clocking & synchronization parameters
+clocking:
+  mclk_master_hz: 24576000
+  fpga_dsp_clk_48k_hz: 98304000
+  fpga_dsp_clk_96k_hz: 147456000
+  audio_bclk_48k_hz: 12288000
+  audio_fsync_48k_hz: 48000
+  audio_fsync_96k_hz: 96000
+  superframe_hz: 2000
+  superframe_us: 500
+  wmas_rf_clk_hz: 40000000
+  vcxo_pull_ppm: 50
+  vcxo_dac_bits: 16
+  cs2100_fallback_i2c_addr: "0x4E"
+  ptp_offset_target_us: 1.0
+  ptp_drift_target_ppm: 1.0

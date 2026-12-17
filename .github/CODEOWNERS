@@ -1,0 +1,7 @@
+# Default code owners for PR review
+* @lldroid958 @millenniavc-a11y
+
+# Frozen golden oracle & acceptance standards require explicit owner sign-off
+/fpga/golden/ @lldroid958 @millenniavc-a11y
+/params/ @lldroid958 @millenniavc-a11y
+/docs/13-fpga-dsp-rtl-acceptance-standards.md @lldroid958 @millenniavc-a11y

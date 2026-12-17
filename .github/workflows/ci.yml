@@ -96,11 +96,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Yosys, Z3, and SymbiYosys
+      - name: Install OSS CAD Suite (Yosys, SymbiYosys, Z3)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys z3 git make python3
-          git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
-          sudo make -C /tmp/sby install
+          URL=$(curl -sL https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest \
+            | grep -o 'https://[^"]*linux-x64-[^"]*\.tgz' | head -n1)
+          curl -sL "$URL" | tar -xz -C /tmp
+          echo "/tmp/oss-cad-suite/bin" >> "$GITHUB_PATH"
       - name: Run SymbiYosys formal (svf_tpt_band)
         run: sby -f fpga/sim/svf_tpt_band.sby

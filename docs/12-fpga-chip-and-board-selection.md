@@ -110,3 +110,33 @@ AMD/Xilinx does not provide a free, out-of-the-box AES67 IP core in Vivado, and 
 | **External AES67 Bridge (`CH32H417` over TDM8)** | `CH32H417` `1 Gbps` RGMII (`Option A`) or Dante Brooklyn 3 / UltimoX | **Lowest FPGA complexity.** | Uses only `10` single-ended pins (`4×` TDM8 + `BCLK`/`FSYNC`) on Bank 35; keeps `PTPv2`/lwIP on `CH32H417` (or a turnkey module), trading FPGA integration for simpler gateware. |
 | **Upgrade to `Zynq-7000` (`XC7Z020` in `CLG484`)** | Dual ARM Cortex-A9 PS + Artix-7 PL fabric | **Strong single-chip alternative.** | Same Artix-7 DSP fabric and `2.5 V` HR banks (`4` PL banks / `200` I/Os in `CLG484` vs. `5` in `FGG484`), plus PS hardware `1 Gbps` GEM MACs with native `IEEE 1588` timestamping for Linux `ptp4l` + `aes67-linux-daemon` (no soft-core needed). |
 | **Commercial FPGA IP Cores** | `Audinate Dante IP Core`, `Intona AVALOT`, `Archwave` | **Commercial derivatives only.** | Turnkey certified compliance, but OEM licensing, activation, and NDAs conflict with an open-source hardware/firmware repo. |
+
+---
+
+## 7. Resource Budget & `XC7A100T` vs. `XC7A200T` Decision Consideration (`96 kHz` / `116`-Ch Example)
+
+To size Gap 2 (`XC7A100T-FGG484` vs. `XC7A200T-FGG484`), assume a **`116`-channel** unified routing/DSP target (spanning `USB`, `1 Gbps` Ethernet, `WMAS` LVDS, and `Unit A + Unit B`) running at **`96 kHz`** (`10.4 µs/sample`) with a **`147.456 MHz`** (`1,536 × 96 kHz`) time-multiplexed DSP fabric clock and `500 µs` (`48`-sample @ `96 kHz`, `24`-sample @ `48 kHz`) AES67 framing:
+
+### A. Estimated `XC7A100T-FGG484` Resource Budget
+
+| Subsystem | `DSP48E1` Slices | `36 Kb` BRAMs | LUTs (Approx.) | Notes |
+|---|---|---|---|---|
+| **116-Ch Strip DSP** (`Trim + HPF + 4-band PEQ + Dynamics`) | `~16–24` | `4` | `~6,000` | Time-multiplexed TDM pipeline @ `147.456 MHz` (`12–13` cycles/ch; `1,392` active + `144` shadow-update cycles) |
+| **116×116 Crosspoint Matrix** | `4` | `2` | `~1,500` | Non-blocking full matrix + gain/mute |
+| **2× Synchronous Half-Band FIRs** (`20×20` WMAS `48↔96 kHz`) | `4` | `1` | `~1,200` | `23`-tap linear-phase FIR for `20` RX + `20` TX |
+| **Dual-GigE 3-Port Switch + 64×64 AES67 RTP/PTP** | `2` | `16` | `~12,000` | SGMII PCS/PMA, ST 2022-7 packet merge, jitter buffers |
+| **LVDS SERDES & Async FIFOs** (`WMAS + 32×32` Link) | `0` | `4` | `~2,500` | `ISERDESE2`/`OSERDESE2` + clock-domain FIFOs |
+| **Total Estimated Usage** | **`~26–34`** | **`~27`** | **`~23,200`** | — |
+| **`XC7A100T-FGG484` Available** | `240` (`~14%`) | `135` (`~20%`) | `63,400` (`~37%`) | Leaves **`> 60%`** headroom |
+
+### B. Deterministic Latency (`96 kHz` Coherent Clock Domain)
+- **Channel Strip DSP** (`Trim + HPF + 4-band PEQ + Comp`): **`1` sample (`10.4 µs`)**
+- **`116×116` Crosspoint Matrix:** **`1` sample (`10.4 µs`)**
+- **WMAS `48 ↔ 96 kHz` Half-Band FIR:** `11` samples @ `96 kHz` (`~115 µs`/direction if WMAS runs at `48 kHz`; `0 µs` if `96 kHz`)
+- **AES67 Packetization (`48` samples @ `96 kHz`):** `500 µs` (`0.50 ms`) framing + `~125–250 µs` (`12–24` samples) playout jitter buffer = **`~625–750 µs`** one-way Ethernet latency
+- **Total Bridge + DSP Latency:** **`~21 µs`** (`32×32` FPGA link ↔ DSP ↔ WMAS @ `96 kHz`), **`~136 µs`** (with `48 kHz` half-band FIR), or **`~0.65–0.88 ms`** (AES67 Network ↔ DSP ↔ WMAS)
+
+### C. Implementation Rules & `100T` vs. `200T` Selection Rule
+- **Clock Ratio & Precision:** Derive `147.456 MHz` (`1536 × 96 kHz`) from the same `MMCM` generating `24.576 MHz` / `49.152 MHz` I/O clocks. Use `32`-bit fixed-point audio with `48`/`56`-bit `DSP48E1` accumulators (Direct Form I with first-order noise shaping) so low-frequency EQ boosts at `96 kHz` avoid limit-cycle noise.
+- **ST 2022-7 / MTU Framing:** Split `64` ch (`48` samples × `3 B` = `9,216 B`) into **`8×` 8-channel AES67 streams (`1,152 B` payload each)** to stay below the `1,500 B` standard Ethernet MTU without jumbo frames; allocate `4` packets (`2 ms`) of BRAM ring buffer per stream.
+- **Decision Rule (`XC7A100T` vs. `XC7A200T`):** `XC7A100T-FGG484` comfortably fits the `116`-channel `96 kHz` strip/crosspoint/AES67 engine (`~14–37%` utilization). Step up to **`XC7A200T-FGG484`** (`740` DSP48E1, `365` BRAM36 / `~1.6 MB` BRAM) only if you want **multi-second `FDN` reverbs (`~1 s` tails) entirely inside on-chip BRAM** without external DDR3, or heavy `32`-bus + `8`-matrix FX expansion.

@@ -42,3 +42,30 @@ jobs:
         with:
           name: diy-aes67-mixer-spec-pdf
           path: build/diy-aes67-mixer-spec.pdf
+
+  rtl-tier1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Verilator, Icarus Verilog, and cocotb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator iverilog
+          pip install pyyaml numpy "cocotb>=1.8,<2.0"
+      - name: Run 4-state Icarus reset/X-propagation test
+        run: |
+          mkdir -p build
+          iverilog -g2012 -o build/tb_svf_reset.vvp \
+            fpga/rtl/svf_tpt_band.sv fpga/sim/tb_svf_reset.sv
+          vvp build/tb_svf_reset.vvp | tee build/tb_svf_reset.log
+          grep -q "TB_SVF_RESET: PASS" build/tb_svf_reset.log
+      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboard
+        run: |
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=svf_tpt_band \
+            VERILOG_SOURCES="$PWD/fpga/rtl/svf_tpt_band.sv" \
+            MODULE=test_tier1_svf PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_svf EXTRA_ARGS="-Wno-fatal"

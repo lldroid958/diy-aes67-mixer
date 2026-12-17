@@ -96,7 +96,7 @@ module svf_tpt_band #(
   // ---- exact signed helpers (match svf_model rounding/saturation) -----------
   function automatic wide_t rnd(input wide_t prod);
     // round-to-nearest, ties toward +inf; arithmetic (floor) shift == Python >>
-    return (prod + HALF) >>> COEFF_FRAC;
+    rnd = (prod + HALF) >>> COEFF_FRAC;
   endfunction
 
   function automatic wide_t sat_s(input wide_t v);

@@ -54,7 +54,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y verilator iverilog
-          pip install pyyaml numpy cocotb
+          pip install pyyaml numpy "cocotb>=1.8,<2.0"
       - name: Run 4-state Icarus reset/X-propagation test
         run: |
           mkdir -p build

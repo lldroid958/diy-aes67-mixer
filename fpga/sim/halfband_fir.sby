@@ -1,0 +1,41 @@
+# -----------------------------------------------------------------------------
+# halfband_fir — SymbiYosys formal harness (bmc + prove + cover), smtbmc z3.
+#
+# Properties: fpga/sim/halfband_fir_formal.sv (`included under `ifdef FORMAL).
+# Numeric bit-exact equivalence is Gate A2/B1 / Tier-1 (test_tier1_hb.py).
+# Elaborated at NUM_CHANNELS=1, SEQ_CYCLES_PER_PAIR=1 (defaults).
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby          # all tasks
+#   sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby prove    # induction
+# Results: PENDING CI — not executed in the authoring environment (AGENTS §2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 20
+bmc: timeout 300
+prove: mode prove
+prove: depth 4
+prove: timeout 300
+cover: mode cover
+cover: depth 20
+cover: timeout 300
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/halfband_fir.sv
+prep -top halfband_fir
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/halfband_fir.sv        fpga/rtl/halfband_fir.sv
+fpga/sim/halfband_fir_formal.sv fpga/sim/halfband_fir_formal.sv

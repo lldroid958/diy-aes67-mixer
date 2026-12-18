@@ -28,7 +28,7 @@ cover: depth 64
 cover: timeout 300
 
 [engines]
-smtbmc --nomem z3
+smtbmc z3
 
 [script]
 read -formal -Ifpga/sim fpga/rtl/halfband_fir.sv

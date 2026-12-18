@@ -351,6 +351,8 @@ module tb_hb_reset;
           y_ready = (($random % 3) != 0);
           chk_known;
         end
+        @(negedge clk);
+        y_ready = 1'b1;
       end
     join
     y_ready = 1'b1;

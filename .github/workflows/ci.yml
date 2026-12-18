@@ -24,6 +24,8 @@ jobs:
         run: python3 -m unittest fpga/golden/halfband_fir/test_tier2_hb.py
       - name: Run Gate A1 (Tier-2 TDM Crossbar) verification
         run: python3 -m unittest fpga/golden/tdm_crossbar/test_tier2_crossbar.py
+      - name: Run Gate A1 (Tier-2 PCIe Insert Wrapper) verification
+        run: python3 -m unittest fpga/golden/pcie_insert/test_tier2_pcie_insert.py
       - name: Run archived STM32H723 host coverage self-test
         run: |
           mkdir -p build

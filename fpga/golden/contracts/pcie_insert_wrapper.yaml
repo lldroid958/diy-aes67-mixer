@@ -1,0 +1,279 @@
+# Rate-Parameterized DSP Module Contract (FROZEN - Gate A1 Tier-2 PASSED)
+# Reference: docs/13-fpga-dsp-rtl-acceptance-standards.md (Sec.2 bottom-up error budget,
+# Sec.4 LTI + Time-Varying Control metrics, Sec.5 structural & mutation tests).
+# GAP-11 (docs/14-m4-mac-thunderbolt-pcie-vst3-host.md, params/fpga_and_latency.yaml
+# pcie_gtp_stream): PCIe Gen2 x1 32x32 @ 96 kHz VST3 Insert Wrapper.
+# Single source of truth for fpga/golden/pcie_insert/pcie_insert_model.py + test_tier2_pcie_insert.py.
+# NOTHING here is fitted to observed diff (AGENTS.md Sec.2.2): every Tier-2 threshold is
+# either a docs/13 block-class standard or derived bottom-up below.
+# Flip status to frozen_gate_a1_passed ONLY after the recorded Tier-2 run passes at BOTH rates
+# (reports/GATE-A1-pcie-insert.md). NO RTL is written before that (AGENTS.md Sec.2, docs/13 Sec.1).
+
+module: pcie_insert_wrapper
+status: frozen_gate_a1_passed
+block_class: delay_matched_wire_time_varying_control
+# Steady state = exact Q1.23 wire (LTI unity, ZERO added arithmetic); failover/recovery =
+# time-varying control (docs/13 Sec.4 sideband/zipper mask applies to the crossfade mixer).
+
+sample_rate_policy:
+  dimensioned_at_hz: 96000        # tightest deadline corner: 12-sample return window = 125 us
+                                  # vs docs/14 Sec.2.1 worst 115 us; 4-sample fade = 41.7 us.
+  timing_verified_at_hz: 48000    # compatibility mode: identical sample-index semantics, the
+                                  # 12-sample window doubles to 250 us (2x deadline margin).
+  bringup_order_hz: [48000, 96000]  # Phase 1 RTL @ 48 kHz (AES67 Level A), Phase 2 flip to 96 kHz
+  cross_rate_consistency: sample_index_semantics_identical
+  # All framing/delay/fade/deadline logic is in SAMPLE indices. For the identical input sequence
+  # and identical host-return schedule (in samples) the Q1.23 output sequence is IDENTICAL at
+  # both rates. Only the TIME annotations scale (20 samples = 208.3 us @ 96k / 416.7 us @ 48k;
+  # 4 samples = 41.7 us @ 96k / 83.3 us @ 48k). Do not treat cross-rate time differences as a bug.
+
+interface:
+  sample_rates_hz: [48000, 96000]
+  stream_protocol: axi_stream_valid_ready   # fabric side; host side = PCIe Gen2 x1 DMA blocks
+  channels_in: 32                 # params pcie_gtp_stream.channels_in (GAP-11)
+  channels_out: 32                # params pcie_gtp_stream.channels_out
+  data_in_format: Q1.23           # 24-bit signed, symmetric +/- (FS - 1 LSB)
+  data_out_format: Q1.23
+  dma_word_bits: 32               # 24-bit audio packed in 32-bit PCIe DMA words
+  dma_word_pack: "24-bit two's complement LEFT-justified in bits [31:8]; bits [7:0] == 0 on TX
+                  (same slot-word convention as the frozen tdm_crossbar_router TDM8 pack)"
+  dma_block_samples: 8            # params pcie_gtp_stream.dma_block_samples; docs/14 Sec.4.1
+                                  # ring slot float32[32][8] -> 8-sample blocks at BOTH rates
+  latency_samples: 20             # EXACT wet input->output latency (paced playout), both rates;
+                                  # == dry_align_delay_samples so dry/wet are phase-aligned.
+  dry_align_delay_samples: 20     # params pcie_gtp_stream.dry_align_delay_samples; docs/14 Sec.3
+                                  # 20-sample BRAM dry line (~208.3 us @ 96k), 0-sample comb offset
+  reset_state: "dry BRAM line all-zero, TX/RX async FIFOs empty, watchdog state WET (a_q = 0),
+                wet-hold register 0, sat_flag 0; output samples n < 20 are exact zero"
+
+pcie_geometry:                    # docs/14 repo-alignment note + params pcie_gtp_stream
+  gtp_bank: 216
+  lanes: 1
+  gen: 2
+  payload_bytes_per_s_per_dir: 12288000   # 32 ch x 96000 x 4 B = 12.288 MB/s (docs/14)
+  gen2_x1_payload_bytes_per_s: 500000000  # 5 GT/s x 8b/10b = 500 MB/s raw payload ceiling
+  lane_utilization_pct: 2.46              # 12.288 / 500 = 2.46% < 3% (docs/14); TLP overhead
+                                          # at MPS >= 256 B keeps wire rate < 3% (PENDING_MEASUREMENT)
+  ring_slots: 16                  # docs/14 Sec.4.1 tx_ring[16] / rx_ring[16]
+  block_period_us: {48000: 166.667, 96000: 83.333}   # 8 / fs; docs/14 Sec.4.3 period 83333 ns @ 96k
+  status: PENDING_DECISION        # GAP-11 reserved on Bank 216 (ECO-001 / PR #33); dimensioning only
+
+numerics:
+  topology: complementary_crossfade_mix   # y = (1-a)*wet + a*dry, a = watchdog fade coefficient
+  data_format: Q1.23
+  fade_format: Q2.30              # a_q in [0, 2^30]; 0 = pure wet, 2^30 = pure dry (unity EXACT)
+  fade_word_unity: 1073741824     # 2^30
+  wet_gain_word: "UNITY_Q - a_q (EXACT integer complement; NO independent wet-gain quantization)"
+  dry_gain_word: "a_q"
+  product: "Q1.23 x Q2.30 -> Q3.53 exact (56-bit), round-to-nearest -> Q9.38 (per-product site)"
+  product_shift: 15               # 23 + 30 - 38
+  accumulator_format: Q9.38       # 48-bit signed == DSP48E1 P-port width; exact 2-term sum
+  accumulator_width_bits: 48
+  output_shift: 15                # 38 - 23, SINGLE output rounding site
+  rounding_mode: round_to_nearest # ties toward +inf: floor(v + 1/2), at EVERY quantization site
+  saturation_policy: symmetric_saturate_with_flag
+  # sat_flag sites: (a) RX word formation clamp (host float return -> Q1.23, host overdrive),
+  # (b) defensive output clamp. The output clamp is PROVABLY unreachable for in-range words
+  # (convex combination, structural_asserts below); only (a) can fire under host overdrive.
+  accumulation_order: "exact integer addition of the two Q9.38 products, order-independent
+                       (|acc| < 2^39 << 2^47); no intermediate saturation"
+  rx_word_quantization: "host float return -> Q1.23 round-to-nearest + symmetric clamp with flag;
+                         this is the HOST fixed<->float interface (one q = 2^-23 site), shared
+                         IDENTICALLY by the bit and intent models (error_budget_derivation (6))"
+
+  structural_asserts:             # independent assertions, no tolerance (docs/13 Sec.5)
+    - "a_q == 0 (WET) => wet gain == 2^30 EXACT, dry gain == 0 => y_q == wet_q bit-exact (wire)"
+    - "a_q == 2^30 (DRY) => dry gain == 2^30 EXACT, wet gain == 0 => y_q == dry_q bit-exact (wire)"
+    - "unity host (wet_q == dry_q AT THE MIXER INPUTS) => y_q == x_q[n-20] bit-exact: the healthy
+       bypass AND the TO_WET recovery fade are exact wires (complementary gains sum EXACTLY to
+       2^30; per-product rounding residue e in {0,1} at Q9.38 << 2^14 half-LSB) => 0 LSB error,
+       no comb, no zipper on unity bypass. TO_DRY fades from the HELD last-good sample are a
+       genuine bounded crossfade (held wet != live dry), NOT a wire -- that is the failover."
+    - "dry path: DRY steady output == x_q[n-20] EXACTLY (20-sample BRAM line, 0-sample phase offset)"
+    - "wet path: healthy paced output == host Q1.23 words delayed EXACTLY 20 samples (0 LSB)"
+    - "silence in => exact zero out AND zero state (no LSB toggling, no limit cycle, feedforward)"
+    - "DC in + unity host => constant out through recovery, zero LSB toggling (complementary mix)"
+    - "(UNITY_Q - a_q) + a_q == UNITY_Q EXACTLY at every sample (integer complement, no droop)"
+    - "fade endpoint EXACT: a_q == target after R samples; monotonic; per-sample |da_q| <= ceil(U/R)"
+    - "R <= B (4 <= 8) => every fade completes inside one block window => watchdog events only
+       ever see steady states (WET/DRY) at playout boundaries; no mid-fade table flap"
+    - "convex mix: |y_exact| <= max(|wet|,|dry|) <= FS - 1 LSB => output clamp never fires for
+       in-range words; sat_flag can ONLY fire at RX word formation (host overdrive)"
+    - "DMA word pack/unpack round-trip is bit-exact; low 8 bits of every TX word are 0"
+    - "block b playout starts at sample 8b+20 EXACTLY; host TX block b == x_q[8b:8b+8] EXACTLY"
+
+  error_budget_derivation: |
+    Bottom-up per docs/13 Sec.2, derived BEFORE running the suite. Worst corner: 96 kHz,
+    32x32, back-to-back watchdog fades (every output sample passes the mixer), rated peaks
+    <= FS - 1 LSB. Steady state (WET/DRY) is an EXACT wire: the wrapper adds ZERO arithmetic
+    there, so all residual gates are measured on MIXER-ACTIVE samples (0 < a_q < 2^30) only.
+    (1) OUTPUT ROUNDING (single site): q = 2^-23, sigma^2 = q^2/12, noise gain ||h||_2^2 = 1
+        (feedforward convex mix) -> uniform-site sigma = 3.44e-8 = -146.26 dBFS (AES17 FS-sine).
+        The default fade fractions a = k/4 make the output acc a multiple of 2^13/2^14, so the
+        ties+inf output round acts at an effective 1-2 bit shift: residual is {0,+0.5} LSB at
+        a=1/2 (RMS 0.354 LSB = -144.5 dBFS, worst per-position) and {0,-0.25,+0.5,+0.25} at
+        a=1/4,3/4 (-145.7 dBFS). ABSOLUTE single-site bound |round err| <= 0.5 LSB -> RMS
+        <= 0.5 LSB = -141.5 dBFS. Gate -140 covers the absolute bound (+1.5 dB) and matches the
+        crossbar/halfband +6 dB precedent on the uniform site; realistic fade worst -144.5.
+    (2) PRODUCT ROUNDING (2 sites, q = 2^-38): sigma^2 = 2*q^2/12 -> -233.5 dBFS. Negligible
+        vs (1); kept at Q9.38 so the 48-bit DSP48E1 P-port never overflows (bound (8)).
+    (3) FADE-WORD QUANTIZATION (deterministic, do NOT sqrt-average): |da| <= 0.5*2^-30; the wet
+        gain is the EXACT integer complement (no independent quant site) -> output bias
+        <= 0.5*2^-30 * |dry-wet| <= 2^-30 FS = -180.6 dBFS peak worst (|dry-wet| <= 2 FS).
+        For the default R = 4 full-range fades k*2^30/4 is EXACT (2^30 divisible by 4) -> ZERO
+        ramp quant on the default path; level error <= 20*log10(1+2^-30) = 8.1e-9 dB << 0.02 dB.
+    (4) TOTAL: (1)+(2)+(3) ~ -144.5 dBFS worst per-position. Gate = -140 dBFS for BOTH
+        arithmetic-only (dequantized fade words) and total (exact float k/R ramp) residual:
+        absolute single-site bound -141.5 + 1.5 dB, crossbar/halfband +6 dB precedent on the
+        uniform site. They COINCIDE by derivation (default ramp exact; general ramp quant
+        -180.6 << -144.5), not by loosening.
+    (5) MEAN BIAS (two-sided, derived): round-to-nearest ties+inf at the coarse fade shifts has a
+        POSITIVE deterministic ties bias +0.5*P(tie): a=1/2 -> +0.25 LSB (P(tie)=1/2), a=1/4,3/4
+        -> +0.125 LSB (P(tie)=1/4); averaged over the 3 active fade positions = +1/6 = +0.167 LSB.
+        Clean-model gate residual_mean_lsb_max = 0.3 (max ties bias 0.25 + 0.05 margin, derived
+        BEFORE running). TRUNCATION (floor) instead gives -0.25 LSB (a=1/2) / -0.375 (a=1/4,3/4),
+        avg -0.333 LSB, plus product-floor bias -> caught by residual_mean_lsb_min = -0.1
+        (halfband precedent). Measuring over mixer-active samples only avoids diluting either
+        bias by fade density (steady-state wire samples have EXACTLY zero residual).
+    (6) INTERFACE QUANT FLOORS (NOT wrapper error): the Q1.23 input quantization (source/ADC) and
+        the host-return Q1.23 word formation each carry one q = 2^-23 site (-146.26 dBFS). Tier-2
+        feeds BOTH models the IDENTICAL Q1.23 dry words AND the IDENTICAL Q1.23 host-return words
+        (tdm_crossbar_router derivation (6) precedent); the wrapper's own added residual is
+        (1)+(2)+(3) only. The host float->word clamp is still flagged (sat_flag) as telemetry.
+    (7) TOP-DOWN CROSS-CHECK (docs/13 Sec.2): mixer bus residual target -130 dBFS across K blocks;
+        wrapper adds <= -144.5 dBFS << -130 dBFS allocation (and EXACTLY 0 in steady state) ->
+        passes without adding bits.
+    (8) ACCUMULATOR HEADROOM: |acc| <= 2*(2^23-1)*2^30/2^15 < 2^39 << 2^47 (Q9.38 limit 512 FS).
+        Exact 2-term integer sum, order-independent. Convex combination => |y_exact| <= FS - 1 LSB
+        => output clamp structurally unreachable for in-range words; sat_flag only at RX formation.
+        Headroom rule: host return peak <= FS - 1 LSB => sat_flag == 0 (rated test drives the host
+        at gain <= 1 on inputs <= FS - 1 LSB, or gain > 1 with input backed off by the same gain).
+    (9) FAILOVER TRANSIENT: linear fade-word ramp over R = 4 samples; per-sample gain step
+        <= ceil(|a_target - a_start| / R) <= ceil(2^30/4) = 2^28 (proved for rounded linear
+        interpolation, exact endpoint). Output step bound (LSB):
+        |dy| <= max(|dw|,|dd|) + ceil(2*(FS-1)*ceil(U/R)/U) + 2 rounding LSB. During TO_DRY the
+        wet side is HELD (dw = 0) so the worst-case anti-phase DC swap (+FS dry / -FS wet-hold)
+        steps EXACTLY FS/2 per sample with NO instantaneous jump. The bound is input-edge-aware:
+        |dy| <= max(|dw|,|dd|) + fade_term, so the reset onset at n=20 (0 -> first wet sample) is
+        the delayed input's OWN edge (present in the dry wire) and is excluded from the
+        discontinuity count; discontinuity_events_max = 0 counts crossfade/steady steps above the
+        fade bound only. Zipper/sideband gate -90 dBc is the docs/13 Sec.4 Time-Varying Control
+        standard applied to the bit-vs-float residual during defined-rate miss/recovery toggling.
+    (10) LATENCY & DEADLINE: wet latency EXACTLY 20 samples by construction (BRAM dry line +
+         paced wet playout), both rates; never leaked into amplitude tolerance (docs/13 Sec.3).
+         Block b completes at sample 8b+8 and plays out at 8b+20 => host return deadline window
+         = L - B = 12 samples = 125.0 us @ 96k. Cross-check docs/14 Sec.2.1 + Sec.4.3: TB bridge
+         25-40 us + wakeup 10-25 us + computation 50 us = 85-115 us <= 125 us (>= 10 us margin);
+         Mach RT constraint 80 us < 83.33 us period keeps steady-state rate match. On-time iff
+         arrival_sample < 8b+20 (strict); late blocks are DISCARDED (never played, never trigger
+         recovery). At 48k the window is 250 us (2x margin).
+    (11) PHASE / COMB: dry and wet both delayed EXACTLY 20 samples => unity-wet bypass has
+         0-sample comb/phase offset; complementary gains sum EXACTLY to unity => through-fade
+         output is bit-exact x_q[n-20] when wet == dry at the mixer (structural_asserts) => no
+         comb, no zipper on unity bypass and on the recovery fade.
+
+control:
+  watchdog_states: [WET, TO_DRY, DRY, TO_WET]
+  deadline_rule: "block b is on-time iff its RX words land at sample arr[b] < 8b+20 (strictly
+                  before first consumption); arr[b] >= 8b+20 => MISS, block discarded"
+  deadline_window_samples: 12     # derived L - B = 20 - 8 (error_budget_derivation (10))
+  host_latency_nominal_samples: 10  # modeled nominal healthy return latency (104 us @ 96k,
+                                    # inside docs/14 85-115 us); default arr[b] = 8b+8+10
+  miss_policy: "WET + MISS at playout boundary -> TO_DRY: a_q ramps 0 -> 2^30 over R samples
+                starting AT the boundary sample; wet side HOLDS the last good wet sample
+                (per channel) during TO_DRY/DRY; DRY + MISS -> stay DRY"
+  recovery_policy: "DRY + first on-time block at its playout boundary -> TO_WET: a_q ramps
+                    2^30 -> 0 over R samples (wet side = live returned words); complete -> WET.
+                    Deterministic per-block hysteresis; R <= B prevents mid-fade flapping."
+  watchdog_crossfade_samples: 4   # params pcie_gtp_stream.watchdog_crossfade_samples;
+                                  # docs/14 Sec.3 'within 4 samples (~41.7 us @ 96k)'
+  crossfade: linear_fade_word_ramp
+  ramp_endpoint: exact            # a_q == target at k = R
+  interpolation_domain: fade_word_linear_never_dB_never_raw_swap
+  hard_swap: explicit_emergency_mode_only   # immediate a jump is the no_crossfade MUTANT, not default
+  bypass_policy: delay_matched_direct_thru  # dry line == wet latency (20), 0-sample offset
+  constant_folding_forbidden: true   # host returns + arrival schedule are RUNTIME streams
+  headroom_rule: "host return peak <= FS - 1 LSB guarantees sat_flag == 0 (convex mix cannot
+                  exceed the larger input); overdrive (host return > FS) MUST clamp AND flag"
+
+parameter_ranges:
+  channels: "parameterized (GAP-11 pilot 32x32)"
+  dma_block_samples: 8            # fixed ring-slot geometry at both rates (docs/14 Sec.4.1)
+  dry_align_delay_samples: 20
+  watchdog_crossfade_samples: ">= 1 and <= dma_block_samples (default 4)"
+  host_latency_samples: ">= 0; on-time requires < deadline_window_samples (12)"
+
+tier1_gate:
+  comparison: rtl_vs_bit_accurate_model
+  tolerance: bit_exact_zero_mismatch
+
+tier2_gate:
+  comparison: bit_accurate_model_vs_float64_intent
+  run_at_sample_rates_hz: [48000, 96000]   # both rates verified in Phase 0 before RTL
+  # --- structural / bit-exact (0 tolerance) ---
+  unity_passthrough_bit_exact: true   # healthy unity host: y_q[n] == x_q[n-20], 0 LSB
+  dry_align_phase_match_bit_exact: true  # DRY steady: y_q[n] == x_q[n-20]; unity recovery fade exact
+  latency_samples: 20
+  latency_error_samples_max: 0
+  dma_block_framing_exact: true       # TX block b == x_q[8b:8b+8]; playout boundary 8b+20 exact
+  deadline_boundary_exact: true       # T=11 on-time / T=12 miss; late blocks discarded
+  watchdog_trigger_exact: true        # miss/recovery events at the exact scheduled boundaries
+  crossfade_endpoint_exact: true
+  crossfade_monotonic: true
+  crossfade_max_step_bound: true      # per-sample |da_q| <= ceil(U/R); output step <= derived LSB bound
+  discontinuity_events_max: 0         # crossfade/steady steps above fade bound (reset onset excluded)
+  unity_through_fade_bit_exact: true  # wet==dry at mixer => exact wire: healthy bypass + TO_WET recovery
+  dma_word_roundtrip_bit_exact: true
+  cross_rate_output_identical: true   # identical input+schedule => identical Q1.23 out at both rates
+  # --- derived numeric gates (error_budget_derivation above), mixer-active samples ---
+  arithmetic_residual_rms_dbfs_max: -140.0   # (1)+(2): absolute single-site bound -141.5 + 1.5 dB
+  total_residual_rms_dbfs_max: -140.0        # (1)+(2)+(3): default ramp exact, coincides by derivation
+  residual_mean_lsb_max: 0.3                 # (5): clean ties+inf bias <= +0.25 LSB (a=1/2) + margin
+  residual_mean_lsb_min: -0.1                # (5): catches the -0.33 LSB truncate bias (halfband precedent)
+  discrete_spur_dbfs_max: -125.0             # docs/13 Sec.3 residual spur standard
+  crossfade_zipper_dbc_max: -90.0            # docs/13 Sec.4 Time-Varying Control standard
+  sat_flag_events_max: 0                     # under headroom_rule (independent assert)
+  overdrive_must_flag: true                  # host return > FS MUST raise sat_flag AND clamp
+  idle_tail_lsb_max: 1                       # silence -> exact 0, no persistent LSB toggling
+  dc_limit_cycle_toggles_max: 0
+
+vector_matrix:
+  channels: 32
+  levels_dbfs: [0.0, -6.0, -20.0, -60.0, -100.0]
+  grid_tone_hz: 997.0
+  offgrid_tone_hz: 997.3
+  multitone_count: 32
+  sweep_carrier_hz: 1000.0
+  host_gains: [1.0, 0.5, 1.6, -1.0]   # unity / attenuate / boost / polarity-invert (worst DC swap)
+  host_latency_jitter_samples: [4, 11]  # on-time jitter sweep (deadline 12; T=11 last on-time)
+  miss_patterns: [single, periodic, burst, random]
+  noise_seeds: [7, 1234]
+  holdout_seed_policy: "generated at gate time (os.urandom) unless PCIE_INSERT_SEED is set;
+                        the drawn seed is printed in the run summary and MUST be recorded in
+                        reports/GATE-A1-pcie-insert.md (docs/11 Sec.3 hold-out governance)"
+  record_len: 8192
+  fast_record_len: 2048
+  fade_region_pad: 64               # observe >= 64 samples around each fade for step/endpoint checks
+
+mutation_tests:                     # every mutant MUST be caught (docs/11 Sec.3 governance)
+  off_by_one_channel:
+    description: "DMA lane misalignment: channel c plays word (c+1) mod 32 (off-by-one wiring)"
+    must_fail: unity_passthrough_bit_exact
+  truncate:
+    description: "floor instead of round-to-nearest at product + output sites (classic truncation)"
+    must_fail: residual_mean_lsb_min        # -0.33 LSB deterministic bias on mixer-active samples
+  dry_align_off_by_one:
+    description: "dry BRAM line reads delay 19 instead of 20 (address off-by-one)"
+    must_fail: dry_align_phase_match_bit_exact   # 1-sample comb offset dry vs wet
+  no_crossfade:
+    description: "instant a_q jump 0 -> 2^30 on miss (raw swap, no watchdog fade)"
+    must_fail: crossfade_max_step_bound
+  missing_sat:
+    description: "24-bit wrap-around instead of symmetric clamp at RX word formation, flag never raised"
+    must_fail: overdrive_must_flag
+  wrong_q:
+    description: "fade words interpreted as Q2.28 instead of Q2.30 (fade gain x4 Q-format bug)"
+    must_fail: crossfade_endpoint_exact     # endpoint gain 4*U != U => DRY output != dry wire
+  deadline_off_by_one_block:
+    description: "deadline comparator uses arr < 8b+20+8 (a full block of slack) -> misses undetected"
+    must_fail: watchdog_trigger_exact       # late blocks played, no fade triggered

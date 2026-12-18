@@ -78,11 +78,12 @@ Smaller packages (`FTG256`, `CSG324`) only expose `3` I/O banks (`~72` different
 
 | Artix-7 Bank | Assigned Interface | $V_{CCO}$ | Clocking Resources Used |
 |---|---|---|---|
-| **Bank 14** | PHY 1 (`RX + TX` LVDS or RGMII) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 15** | PHY 2 (`RX + TX` LVDS or RGMII) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 16** | FPGA-to-FPGA / WMAS Link 1 (`RX + TX`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 34** | FPGA-to-FPGA / Co-Located Stacking Link 2 (`RX + TX`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 35** | System Control, Codecs & `CH32H417` `32×32` USB (`SPI`, `TDM8`/`I2S`, resets, LEDs, UART, ref clocks) | `3.3 V` *(match `CH32H417`/codecs)* | Global / `MMCM` clock inputs |
+| **Bank 216 (GTP)** | **PCIe Gen2 ×1 (`GAP-11`)** via TB4 to M4 Mac mini VST3 Host (`32×32` @ `96 kHz`, [docs/14](14-m4-mac-thunderbolt-pcie-vst3-host.md)) + `3` spare GTP lanes | `1.0 V` / `1.2 V` (`MGTAVCC`/`MGTAVTT`) | `MGTREFCLK0_216` (`100 MHz` HCSL, `F6/E6`) |
+| **Bank 14** | PHY 1 (`RGMII` recommended, or `SGMII`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
+| **Bank 15** | PHY 2 (`RGMII` recommended, or spare `2.5 V` if Linux forwards control) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
+| **Bank 16** | Spare / Co-Located Stacking Link 2 (`LVDS_25`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
+| **Bank 34** | **Retained WMAS Baseband LVDS** (`4×` TX + `4×` RX + `TX/RX_CLK` = `10/24` pairs) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
+| **Bank 35** | System Control, Codecs, `PCIE_PERST_N` & `CH32H417` `32×32` USB (`SPI`, `TDM8`/`I2S`, resets, LEDs, UART, ref clocks) | `3.3 V` *(match `CH32H417`/codecs)* | Global / `MMCM` clock inputs |
 
 #### Bank 35 `CH32H417` `32×32` USB + Codec Pin Budget (`50` I/Os)
 Even with Banks `14`, `15`, `16`, and `34` dedicated to `2×` PHYs and `2×` FPGA-to-FPGA links, **Bank `35`** (`50` single-ended I/Os at `3.3 V` to match `CH32H417` and `TLV320ADC5140`/`PCM3168A` `IOVDD`) accommodates the full audio/control interface:

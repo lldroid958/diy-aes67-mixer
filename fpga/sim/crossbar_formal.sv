@@ -119,7 +119,7 @@
     end else begin
       f_cnt_in  <= f_cnt_in  + (in_fire  ? 8'd1 : 8'd0);
       f_cnt_out <= f_cnt_out + (out_fire ? 8'd1 : 8'd0);
-      f_owed    <= (y_valid ? 8'd1 : 8'd0) + ((state == S_RUN) ? 8'd1 : 8'd0);
+      f_owed    <= f_owed + (in_fire ? 8'd1 : 8'd0) - (out_fire ? 8'd1 : 8'd0);
       if (in_fire && pend && f_swaps < 8'd3) f_swaps <= f_swaps + 8'd1;
     end
   end

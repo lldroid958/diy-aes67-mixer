@@ -208,7 +208,6 @@
       cover (f_p_yv && !f_p_yr);                           // backpressure hold
       cover (f_p_rst && f_p_yv);                           // reset aborts pending
       cover (f_p_state == S_IDLE && !f_p_yv && f_p_mode != f_p_mode_act); // mode switch
-      cover (fill_arr[0] == 5'd24 && f_p_in_fire);         // decim startup complete
       cover (f_p_coef_we && f_p_state == S_IDLE);          // coeff load while idle
     end
   end

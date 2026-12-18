@@ -119,3 +119,12 @@ Rather than routing audio through macOS `coreaudiod` (which adds CoreAudio HAL b
 | **5. Native ARM64 Neural DSP** | In-Process VST3 (`2×` OS) | `0.65 – 0.95 ms` | `3.41 ms` | `0 ms` for zero-LA FX |
 | **6. Artix-7 Sum → WMAS FPGA** | Matrix + `96→48 kHz` FIR + LVDS | `0.26 ms` | `3.67 ms` | `20`-smp delay aligned |
 | **7. WMAS RF Downlink + IEM DAC** | `48 kHz` TDD/OFDM + RX DAC | `1.25 – 2.00 ms` | **`5.67 ms`** | **`> 3.3 ms` headroom** |
+
+---
+
+## 6. Floating-Point Co-Processor Redundancy (`FUTURE` — `GAP-12`)
+
+Although `XC7A100T-FGG484` `Bank 216` physically has `4` GTP lanes and `2` `MGTREFCLK` pairs, Artix-7 (`XC7A100T` / `XC7A200T`) contains **only `1×` integrated PCIe Gen2 Hard IP block (`PCIE_2_1`)** and cannot bifurcate to terminate two independent hosts directly. Redundancy is tracked as a future architectural decision (`GAP-12`):
+
+- **Preferred — Active-Active `Unit A + Unit B` Pair:** Run two `XC7A100T` units, each paired with its own M4 Mac mini over `Bank 216` `PCIe Gen2 ×1` + TB4, and cross-link `Unit A ↔ Unit B` audio over `Bank 16` (`2.5 V` `LVDS_25`) or a spare `Bank 216` GTP lane (`SFP+`). Survives both host and FPGA/PSU failures with hitless failover.
+- **Alternative — Single-FPGA `2:1` PCIe Mux / Switch IC:** Switch `Host A` / `Host B` into the single `Bank 216` port externally (requires PCIe link re-training on failover, bridged by the `4`-sample hardware watchdog dry crossfade).

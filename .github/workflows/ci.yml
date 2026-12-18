@@ -71,6 +71,10 @@ jobs:
             fpga/rtl/compressor_core.sv fpga/sim/tb_comp_reset.sv
           vvp build/tb_comp_reset.vvp | tee build/tb_comp_reset.log
           grep -q "TB_COMP_RESET: PASS" build/tb_comp_reset.log
+          iverilog -g2012 -o build/tb_hb_reset.vvp \
+            fpga/rtl/halfband_fir.sv fpga/sim/tb_hb_reset.sv
+          vvp build/tb_hb_reset.vvp | tee build/tb_hb_reset.log
+          grep -q "TB_HB_RESET: PASS" build/tb_hb_reset.log
       - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards
         run: |
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
@@ -93,6 +97,21 @@ jobs:
             VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv" \
             MODULE=test_tier1_cascade PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_cascade_tdm EXTRA_ARGS="-GNUM_CHANNELS=2 -Wno-fatal"
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=halfband_fir \
+            VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
+            MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_hb EXTRA_ARGS="-Wno-fatal"
+          NUM_CHANNELS=2 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=halfband_fir \
+            VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
+            MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_hb_tdm EXTRA_ARGS="-GNUM_CHANNELS=2 -Wno-fatal"
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=halfband_fir \
+            VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
+            MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_hb_fold EXTRA_ARGS="-GSEQ_CYCLES_PER_PAIR=3 -Wno-fatal"
 
   rtl-formal:
     runs-on: ubuntu-latest
@@ -105,7 +124,8 @@ jobs:
           sudo apt-get install -y yosys z3 git make python3
           git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
           sudo make -C /tmp/sby install
-      - name: Run SymbiYosys formal (svf_tpt_band & compressor_core)
+      - name: Run SymbiYosys formal (svf_tpt_band, compressor_core & halfband_fir)
         run: |
           sby -f fpga/sim/svf_tpt_band.sby
           sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
+          sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby

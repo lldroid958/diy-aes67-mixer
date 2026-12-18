@@ -1,0 +1,45 @@
+# -----------------------------------------------------------------------------
+# tdm_crossbar_router — SymbiYosys formal harness (bmc + prove + cover),
+#                       smtbmc z3, memory_map + opt -fast (halfband precedent:
+#                       arrays lower cleanly, no --nomem crashes).
+#
+# Properties: fpga/sim/crossbar_formal.sv (`included under `ifdef FORMAL).
+# Numeric bit-exact equivalence is Gate A2/B1 / Tier-1 (test_tier1_crossbar.py).
+# Elaborated at N_SRC=2, N_DST=2, RAMP_SAMPLES=4, SEQ_CYCLES_PER_MAC=1 via
+# chparam (formal-friendly; 32x32 numeric coverage is Tier-1).
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby
+#   sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby prove
+# Results: PENDING CI — not executed in the authoring environment (AGENTS §2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 20
+bmc: timeout 300
+prove: mode prove
+prove: depth 4
+prove: timeout 300
+cover: mode cover
+cover: depth 20
+cover: timeout 300
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/tdm_crossbar_router.sv
+chparam -set N_SRC 2 -set N_DST 2 -set RAMP_SAMPLES 4 -set SEQ_CYCLES_PER_MAC 1 tdm_crossbar_router
+prep -top tdm_crossbar_router
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/tdm_crossbar_router.sv fpga/rtl/tdm_crossbar_router.sv
+fpga/sim/crossbar_formal.sv     fpga/sim/crossbar_formal.sv

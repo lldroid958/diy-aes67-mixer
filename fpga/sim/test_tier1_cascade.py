@@ -470,7 +470,7 @@ async def test_silence_dc_nyquist(dut):
         await _run_case(dut, _strip(), np.full(n_dc, amp), tail_zero=256, seed=71 + i)
     lpf_strip = _strip()
     lpf_strip[4] = (18000.0, 0.7071, 0.0, "lpf")     # datapath coverage: LPF in a slot
-    await _run_case(dut, lpf_strip, _nyquist(1024), tail_zero=256, seed=90)
+    await _run_case(dut, lpf_strip, _nyquist(n_dc), tail_zero=256, seed=90)
 
 
 @cocotb.test()

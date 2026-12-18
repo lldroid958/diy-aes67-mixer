@@ -202,12 +202,15 @@ module m3a_pilot_top #(
     wire logic cp_we     = cfg_we     & (cfg_block == BLK_COMP) & (cfg_chan == CID);
     wire logic cp_commit = cp_commit_r[c];
 
+    wire logic signed [DW-1:0] x_ch_raw = $signed(x_in[c*DW +: DW]);
+    wire logic signed [DW-1:0] x_ch     = (x_ch_raw == 24'sh800000) ? 24'sh800001 : x_ch_raw;
+
     biquad_cascade_5band #(
         .FS_HZ(FS_HZ), .COEFF_FRAC(COEFF_FRAC), .NUM_CHANNELS(1),
         .SEQ_CYCLES_PER_BAND(SEQ_CYCLES_PER_BAND)
     ) u_eq (
         .clk(clk), .rst(rst),
-        .x_in($signed(x_in[c*DW +: DW])), .x_chan(1'b0),
+        .x_in(x_ch), .x_chan(1'b0),
         .x_valid(in_fire), .x_ready(eq_xr[c]),
         .y_out(eq_y[c]), .y_chan(), .y_valid(eq_yv[c]), .y_ready(cp_xr[c]),
         .sat_flag(eq_sat[c]), .sat_sticky(), .sat_clear(1'b0),

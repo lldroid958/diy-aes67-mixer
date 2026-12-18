@@ -691,7 +691,8 @@ async def test_impulse_ringout_latency(dut):
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [dict(default_comp(), threshold_db=-40.0, ratio=4.0, release_ms=10.0)
              for _ in range(NUM_CHANNELS)]
-    n = _nn(1024)
+    # 40 Hz HPF + 10 ms release decays to exact 0 by ~4894 (48k) / ~9164 (96k)
+    n = 5200 if FS <= 48000 else 9600
     _, h = await _run_case(dut, strips, comps, {0: identity_table()},
                            stim("impulse", n, m.OUT_LIM), stall_p=0.0, gap_p=0.0,
                            seed=20, tail_zero=256, gr_tail_zero=256)
@@ -751,11 +752,13 @@ async def test_grid_sine_levels(dut):
     comps = [default_comp() for _ in range(NUM_CHANNELS)]
     n = 1024
     fg = round(1000.0 / FS * n) * FS / n
-    for i, lvl in enumerate((0.0, -6.0, -20.0, -60.0, -100.0)):
+    # Combined default_strip + 6 dB @ 1 kHz bell has +6.12 dB gain at 1 kHz,
+    # so -6.0 dBFS legitimately clips (+0.12 dBFS); headroom holds for <= -9 dBFS.
+    for i, lvl in enumerate((0.0, -6.0, -9.0, -20.0, -60.0, -100.0)):
         t = np.arange(n) / FS
         sig = (10.0 ** (lvl / 20.0)) * np.sin(2 * np.pi * fg * t)[:, None] * np.ones((1, NUM_CHANNELS))
         await _run_case(dut, strips, comps, {0: identity_table()}, sig,
-                        headroom=(lvl <= -6.0), seed=50 + i)
+                        headroom=(lvl <= -9.0), seed=50 + i)
 
 
 @cocotb.test()

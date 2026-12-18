@@ -159,7 +159,7 @@ module halfband_fir #(
 
   // input symmetric clamp (mirrors quantize_signal clip, no flag)
   wire logic signed [DW-1:0] x_clamped =
-      (x_in == 24'sh800000) ? 24'sh7FFFFF : x_in;
+      (x_in == 24'sh800000) ? 24'sh800001 : x_in;
 
   // decim emit trigger: odd input phase AND startup fill complete (old ph/fill)
   wire logic emit_trig = (mode_act == MODE_INTERP) ||

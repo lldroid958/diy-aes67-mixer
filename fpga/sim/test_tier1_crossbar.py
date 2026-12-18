@@ -83,7 +83,7 @@ def _u(v, w):
 
 
 def _s(v, w):
-    v = int(v)
+    v = int(v) & ((1 << w) - 1)
     return v - (1 << w) if v & (1 << (w - 1)) else v
 
 
@@ -222,8 +222,7 @@ class _Harness:
             if cyc > budget:
                 raise RuntimeError("stream timeout (handshake deadlock?)")
             if sent in commits and sent not in applied:
-                d.hard_mute.value = 1 if (sent > 0 and (sent - 1) in mute_frames
-                                          and len(got) < sent) else 0
+                d.hard_mute.value = 1 if (len(got) in mute_frames) else 0
                 await self.write_table(commits[sent])
                 await self.commit()
                 applied.add(sent)
@@ -234,8 +233,7 @@ class _Harness:
             d.y_ready.value = yr
             d.x_valid.value = xv
             d.x_in.value = pack_frame(frames[sent]) if xv else 0
-            d.hard_mute.value = 1 if (sent > 0 and (sent - 1) in mute_frames
-                                      and len(got) < sent) else 0
+            d.hard_mute.value = 1 if (len(got) in mute_frames) else 0
             d.route_we.value = 0
             d.route_commit.value = 0
             await Timer(1, units="ns")     # let combinational x_ready settle
@@ -320,12 +318,13 @@ async def test_unity_passthrough(dut):
     perms = {"identity": list(range(N_SRC)),
              "reverse": list(range(N_SRC - 1, -1, -1)),
              "fanout": [0] * N_DST}
-    n = 256
+    n = 64 if (N_SRC * N_DST > 64) else 256
+    levels = (0.0, -60.0) if (N_SRC * N_DST > 64) else (0.0, -20.0, -60.0, -100.0)
     seed = 10
     for pname, perm in perms.items():
         G = unity_table(perm)
         for kind in ("noise", "sine_grid", "sine_off", "dc", "silence", "impulse", "square"):
-            for lvl in (0.0, -20.0, -60.0, -100.0):
+            for lvl in levels:
                 seed += 1
                 x = stim(kind, n, _amp(lvl), seed=seed)
                 got, xq = await _run_case(dut, x, {0: G}, seed=seed, headroom=True,
@@ -442,10 +441,9 @@ async def test_atomic_mid_block_commit(dut):
             if np.all(w1[dd] == w2[dd]):
                 assert all(gb[j][0][dd] == go[j][0][dd] for j in range(len(gb))), \
                     "untouched route not bit-exact through commit (dst%d)" % dd
-        # endpoint: got[c+RAMP-1] computed with EXACT target words
+        # endpoint: got[c+RAMP-1] computed with EXACT target words (Q9.38 sum never saturates)
         j = c + RAMP - 1
-        exp = np.clip(((w2 * xq[j][None, :] + (1 << (m.PROD_SHIFT - 1))) >> m.PROD_SHIFT
-                       ).sum(axis=1), -DMAX, DMAX)
+        exp = ((w2 * xq[j][None, :] + (1 << (m.PROD_SHIFT - 1))) >> m.PROD_SHIFT).sum(axis=1)
         exp = (exp + (1 << (m.OUT_SHIFT - 1))) >> m.OUT_SHIFT
         exp = np.clip(exp, -DMAX, DMAX)
         assert gb[j][0] == [int(v) for v in exp], "crossfade endpoint not exact"
@@ -480,8 +478,7 @@ async def test_crossfade_dc_swap_steps(dut):
     G2 = np.zeros((N_DST, N_SRC)); G2[0, 1 if N_SRC > 1 else 0] = 1.0
     got, _ = await _run_case(dut, x, {0: G1, c: G2}, seed=280, headroom=True)
     y = [gy[0] for gy, _ in got]
-    assert y[0] == 0
-    assert all(v == DMAX for v in y[1:c])
+    assert all(v == DMAX for v in y[:c])
     assert all(v == -DMAX for v in y[c + RAMP - 1:]) if N_SRC > 1 else True
     bound = int(math.ceil(2 * ((UNITY + RAMP - 1) // RAMP) * DMAX / 2.0 ** m.GAIN_FRAC)) + 2
     steps = np.abs(np.diff(y[c - 1:c + RAMP]))

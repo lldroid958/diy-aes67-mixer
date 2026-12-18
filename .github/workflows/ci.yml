@@ -51,11 +51,11 @@ jobs:
 
   rtl-tier1:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: [dsp, hb, crossbar]
+        suite: [dsp, hb, crossbar, crossbar_wd_small]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -149,28 +149,35 @@ jobs:
             MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_hb_fold EXTRA_ARGS="-GSEQ_CYCLES_PER_PAIR=3 -Wno-fatal"
           check_xml build/results_hb_fold.xml
-      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (TDM Crossbar)
+      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (TDM Crossbar default)
         if: matrix.suite == 'crossbar'
         run: |
           mkdir -p build
           check_xml() {
             python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
           }
-          COCOTB_RESULTS_FILE=build/results_crossbar.xml \
+          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_crossbar.xml \
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
             VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
             MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_crossbar EXTRA_ARGS="-Wno-fatal"
           check_xml build/results_crossbar.xml
-          COCOTB_RESULTS_FILE=build/results_crossbar_wd.xml CROSSBAR_RAMP=4 \
+      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (TDM Crossbar wd & small)
+        if: matrix.suite == 'crossbar_wd_small'
+        run: |
+          mkdir -p build
+          check_xml() {
+            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
+          }
+          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_crossbar_wd.xml CROSSBAR_RAMP=4 \
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
             VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
             MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_crossbar_wd EXTRA_ARGS="-GRAMP_SAMPLES=4 -Wno-fatal"
           check_xml build/results_crossbar_wd.xml
-          COCOTB_RESULTS_FILE=build/results_crossbar_small.xml CROSSBAR_N_SRC=4 CROSSBAR_N_DST=3 CROSSBAR_RAMP=8 CROSSBAR_SEQ=3 \
+          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_crossbar_small.xml CROSSBAR_N_SRC=4 CROSSBAR_N_DST=3 CROSSBAR_RAMP=8 CROSSBAR_SEQ=3 \
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
             VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \

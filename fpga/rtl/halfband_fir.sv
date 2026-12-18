@@ -131,10 +131,10 @@ module halfband_fir #(
 
   // ---- exact signed helpers -------------------------------------------------
   function automatic wide_t cx24(input logic signed [DW-1:0] v);
-    return {{(W-DW){v[DW-1]}}, v};
+    cx24 = {{(W-DW){v[DW-1]}}, v};
   endfunction
   function automatic wide_t sx48(input logic signed [AW-1:0] v);
-    return {{(W-AW){v[AW-1]}}, v};
+    sx48 = {{(W-AW){v[AW-1]}}, v};
   endfunction
 
   // ---- per-channel delay line + phase/fill; shared coefficient bank ---------

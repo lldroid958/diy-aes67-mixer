@@ -184,7 +184,7 @@ module tb_hb_reset;
       if (y_out !== 24'sd0)       begin errors=errors+1; $display("FAIL: y_out not cleared @%0t", $time); end
       if (y_valid !== 1'b0)       begin errors=errors+1; $display("FAIL: y_valid not cleared @%0t", $time); end
       if (sat_flag !== 1'b0)      begin errors=errors+1; $display("FAIL: sat_flag not cleared @%0t", $time); end
-      if (x_ready !== 1'b1)       begin errors=errors+1; $display("FAIL: x_ready not 1 after reset @%0t", $time); end
+      if (mode !== 1'bx && x_ready !== 1'b1) begin errors=errors+1; $display("FAIL: x_ready not 1 after reset @%0t", $time); end
       if (dut.ph_arr[0] !== 1'b0) begin errors=errors+1; $display("FAIL: ph not cleared @%0t", $time); end
       if (dut.fill_arr[0] !== 5'd0) begin errors=errors+1; $display("FAIL: fill not cleared @%0t", $time); end
       if (dut.dl[0][0] !== 24'sd0 || dut.dl[0][46] !== 24'sd0) begin
@@ -225,9 +225,11 @@ module tb_hb_reset;
   endtask
 
   task automatic flush;   // flush delay line via mode toggle, keep coeff bank
+    logic orig_mode;
     begin
-      set_mode(~cur_mode);
-      set_mode(cur_mode);
+      orig_mode = cur_mode;
+      set_mode(~orig_mode);
+      set_mode(orig_mode);
     end
   endtask
 
@@ -270,6 +272,8 @@ module tb_hb_reset;
     @(negedge clk);
     rst = 1'b0; x_valid = 1'b0; x_in = 24'sd0; x_chan = 1'b0; y_ready = 1'b1;
     mode = 1'b0; coef_we = 1'b0; coef_addr = 4'd0; coef_wdata = 24'sd0;
+    #1;
+    if (x_ready !== 1'b1) begin errors=errors+1; $display("FAIL: x_ready not 1 after reset+mode @%0t", $time); end
     repeat (4) begin
       @(negedge clk);
       chk_known;

@@ -44,7 +44,7 @@ fpga:
     channels_out: 32
     sample_rate_hz: 96000
     dma_block_samples: 8
-    dry_align_delay_samples: 18
+    dry_align_delay_samples: 20
     watchdog_crossfade_samples: 4
 
 latency_budget_ms:
@@ -53,6 +53,6 @@ latency_budget_ms:
   aes67_wire_out_48k: [1.27, 1.52]
   aes67_e2e_dante_48k: [3.3, 3.5]
   direct_lvds_wmas_roundtrip_48k: [0.06, 0.085]
-  pcie_gen2_rtlinux_roundtrip_96k: 0.19
+  pcie_tb4_m4_mac_roundtrip_96k: 0.22
   aes67_ptime_48k_ms: 1.0
   aes67_ptime_96k_ms: 0.5

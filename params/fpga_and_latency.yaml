@@ -2,13 +2,47 @@
 # Allowed status values: LOCKED | PENDING_DECISION | PENDING_MEASUREMENT | VALIDATED
 
 fpga:
-  status: PENDING_DECISION
-  gap: GAP-02
-  dev_board_recommended: "Digilent Nexys Video (XC7A200T)"
+  status: LOCKED
+  resolved_by: ECO-001
+  production_device: "XC7A100T-FGG484"
+  production_upgrade_device: "XC7A200T-FBG484"
+  speed_grade_initial: "-2"
+  dev_board: "Digilent Nexys Video (XC7A200T-1SBG484C) + Pmod I2S2"
+  openfpgaloader_board_id: "nexysVideo"
   production_package: "FGG484 / FBG484"
   hr_banks_available: 5
   ios_per_bank: 50
   bank35_voltage_v: 3.3
+
+  aes67_dataplane:
+    status: LOCKED
+    resolved_by: ECO-001
+    owner: fpga
+    mac: verilog-ethernet
+    aes67_layer: malarisch-AES67-port
+    control_plane: ch32h417-internal-10-100-port
+    ptp_timestamp_point: mac_hw
+
+  ethernet_topology:
+    status: LOCKED
+    resolved_by: ECO-001
+    phy_count: 2
+    phy_pn: RTL8211F-CG
+    phy_alt: DP83867IR
+    iface: RGMII
+    banks: [14, 15]
+    switch: fpga_3port_rtl
+    st2022_7: capable
+
+  bank_allocation:
+    status: LOCKED
+    resolved_by: ECO-001
+    b216: "PCIE Gen2 x1 TX0/RX0 + 3 spare lanes (GAP-11 reserve)"
+    b14: "PHY1 RGMII 2.5V"
+    b15: "PHY2 RGMII 2.5V"
+    b16: "spare LVDS_25"
+    b34: "WMAS LVDS_25 10/24 pairs"
+    b35: "3.3V control/codecs/PERST_N"
 
   bank35_budget:
     status: PENDING_MEASUREMENT
@@ -37,6 +71,7 @@ fpga:
   pcie_gtp_stream:
     status: PENDING_DECISION
     gap: GAP-11
+    banks_reserved_by: ECO-001
     gtp_bank: 216
     lanes: 1
     gen: 2

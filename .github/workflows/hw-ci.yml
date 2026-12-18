@@ -1,0 +1,25 @@
+name: hw-gate-b1-ci
+
+# Draft hardware-in-the-loop Gate B1 workflow (ECO-001 / GAP-04).
+# Runs on a self-hosted runner attached to Digilent Nexys Video via USB-JTAG/UART.
+# Manual dispatch only until the self-hosted runner is online and registered.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gate-b1:
+    runs-on: [self-hosted, nexys-video]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect Nexys Video via openFPGALoader
+        run: openFPGALoader -b nexysVideo --detect
+      - name: Load Gate B1 bitstream to SRAM
+        run: openFPGALoader -b nexysVideo build/gate_b1.bit
+      - name: Run Gate B1 pattern-RAM capture vs frozen golden
+        run: python3 tools/hw/run_gate_b1.py --module svf_tpt_band --fs 48000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate-b1-capture
+          path: reports/GATE-B1-*.md

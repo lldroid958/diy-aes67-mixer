@@ -22,6 +22,6 @@ system:
   dimensioning_sample_rate_hz: 96000
 
 routing_scale_96k_example:
-  status: PENDING_DECISION
-  gap: GAP-02
+  status: LOCKED
+  resolved_by: ECO-001
   total_routing_channels_96k_example: 116

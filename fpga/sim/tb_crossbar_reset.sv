@@ -525,12 +525,13 @@ module tb_crossbar_reset;
 
     // ---- reset aborts a pending (stalled) output --------------------------------
     oc = 0;
+    @(negedge clk); y_ready = 1'b0;
     send_rec_a(1);
     begin : abort_wait
       integer guard; guard = 0;
       while (y_valid !== 1'b1 && guard < 2000) begin @(negedge clk); guard = guard + 1; end
     end
-    @(negedge clk); y_ready = 1'b0; #1;
+    #1;
     if (y_valid !== 1'b1) begin errors = errors + 1; $display("FAIL: expected pending output @%0t", $time); end
     if (x_ready !== 1'b0) begin errors = errors + 1; $display("FAIL: backpressure missing @%0t", $time); end
     rst = 1'b1;

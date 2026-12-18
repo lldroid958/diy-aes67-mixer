@@ -66,6 +66,8 @@
   reg [31:0]     f_p_rw;
   reg [N_DST*DW-1:0] f_p_yo;
   reg [N_DST-1:0]    f_p_sf;
+  reg signed [DW-1:0] f_p_ys;
+  reg                 f_p_ss;
   reg signed [DW-1:0] f_p_yw  [0:N_DST-1];
   reg                 f_p_sw  [0:N_DST-1];
   reg signed [DW-1:0] f_p_xf  [0:N_SRC-1];
@@ -98,6 +100,8 @@
     f_p_rw    <= route_wdata[31] ? 32'd0 : route_wdata;
     f_p_yo    <= y_out;
     f_p_sf    <= sat_flag;
+    f_p_ys    <= y_final;
+    f_p_ss    <= sat_final;
     for (int dd = 0; dd < N_DST; dd++) begin
       f_p_yw[dd] <= y_work[dd];
       f_p_sw[dd] <= sat_work[dd];
@@ -243,8 +247,8 @@
             assert (sat_flag == {N_DST{1'b0}});
           end else begin
             for (int dd = 0; dd < N_DST; dd++) begin
-              assert (y_out[dd*DW +: DW] == ((dd == N_DST-1) ? f_y_sym : f_p_yw[dd]));
-              assert (sat_flag[dd] == ((dd == N_DST-1) ? f_sat_sym : f_p_sw[dd]));
+              assert (y_out[dd*DW +: DW] == ((dd == N_DST-1) ? f_p_ys : f_p_yw[dd]));
+              assert (sat_flag[dd] == ((dd == N_DST-1) ? f_p_ss : f_p_sw[dd]));
             end
           end
         end

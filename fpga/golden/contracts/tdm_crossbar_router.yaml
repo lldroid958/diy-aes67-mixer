@@ -1,0 +1,244 @@
+# Rate-Parameterized DSP Module Contract (Frozen - Gate A1 Tier-2 Passed)
+# Reference: docs/13-fpga-dsp-rtl-acceptance-standards.md (Sec.2 bottom-up error budget,
+# Sec.4 LTI + Time-Varying Control metrics, Sec.5 structural & mutation tests).
+# Pilot Module 3 (fpga/README): TDM8/I2S framing + non-blocking crossbar + atomic route commit.
+# Single source of truth for fpga/golden/tdm_crossbar/crossbar_model.py + test_tier2_crossbar.py.
+# NOTHING here is fitted to observed diff (AGENTS.md Sec.2.2): every Tier-2 threshold is
+# either a docs/13 block-class standard or derived bottom-up below.
+# Flip status to frozen_gate_a1_passed ONLY after the recorded Tier-2 run passes at BOTH rates.
+
+module: tdm_crossbar_router
+status: frozen_gate_a1_passed
+block_class: routing_summing_lti   # LTI gain/summing datapath + time-varying control at route commits
+
+sample_rate_policy:
+  dimensioned_at_hz: 96000        # tightest sequencer corner: 1536 cycles/sample (clocking.yaml),
+                                  # 116-ch fan-in K_max, longest ramp (192 samples), docs/12 Sec.7.
+  timing_verified_at_hz: 48000    # finest commit-boundary granularity in TIME (20.8 us AUDIO_FSYNC),
+                                  # 24-sample superframe / 48-sample block, AES67 Level A bring-up.
+  bringup_order_hz: [48000, 96000]  # Phase 1 RTL @ 48 kHz (AES67 Level A), Phase 2 flip to 96 kHz
+  cross_rate_consistency: sample_index_semantics_identical
+  # The crossbar is rate-agnostic integer wiring: for a STATIC table the Q1.23 output sequence is
+  # IDENTICAL at both rates for the identical input sequence. Only the crossfade LENGTH scales
+  # with fs (constant 2.0 ms); do not treat per-sample ramp differences across rates as a bug.
+
+interface:
+  sample_rates_hz: [48000, 96000]
+  stream_protocol: axi_stream_valid_ready
+  data_in_format: Q1.23           # 24-bit signed, symmetric +/- (FS - 1 LSB)
+  data_out_format: Q1.23
+  gain_word_format: Q2.30         # crosspoint gain, 0 = mute/unrouted, 2^30 = unity EXACT
+  block_length_samples: "parameterized (48 @ 48 kHz, 96 @ 96 kHz)"
+  folding_factor: "parameterized (sequencer cycles/sample; pilot 32ch: 64 @ 48k / 48 @ 96k;
+                   production 116ch: 17 @ 48k (1972 active + 76 shadow) / 12 @ 96k (1392 + 144))"
+  latency_samples: 1              # docs/12 Sec.7B: crosspoint matrix = 1 sample (10.4 us @ 96k);
+                                  # exact integer, identical at both rates; bypass delay-matched.
+  reset_state: "active + shadow route tables all-zero (mute), output register 0, ramp counters idle;
+                initial table loaded at frame 0 WITHOUT ramp (reset load), outputs enabled after"
+
+tdm_geometry:
+  tdm8:
+    slots_per_frame: 8
+    slot_width_bits: 32
+    audio_bits: 24                # Q1.23 left-justified in bits [31:8]; bits [7:0] == 0 on TX
+    bits_per_frame: 256           # 8 x 32 (TDM8 frame invariant)
+    bclk_hz: {48000: 12288000, 96000: 24576000}   # 256 x fs; 12.288 MHz LOCKED in params/clocking.yaml
+  physical_lines:                 # params/system.yaml + docs/03 layer map + docs/12 Sec.5B
+    adc_tdm8_lines: 2             # 4x TLV320ADC5140 -> 2x TDM8 = 16 analog inputs (LOCKED)
+    dac_tdm8_lines: 2             # 2x PCM3168A -> 2x TDM8 = 16 analog outputs (LOCKED)
+    ch32_tdm8_lines_per_dir: 4    # FPGA <-> CH32H417 SAI: 32 slots/direction (docs/01 constraint 1;
+                                  # USB 32x32 + AES67/insert traffic share these slots, host allocates)
+    cue_i2s_lines: 1              # PCM5102A stereo cue (shares BCLK/FSYNC)
+  fabric_cycles_per_sample: {48000: 2048, 96000: 1536}
+  # 98.304 MHz = 2048 x 48 kHz; 147.456 MHz = 1536 x 96 kHz (params/clocking.yaml LOCKED;
+  # tools/check_params.py asserts 147456000 == 1536 * 96000).
+  pilot_geometry: {n_src: 32, n_dst: 32}   # fpga/README pilot 3; params mix_strips/mix_buses = 32
+  production_dimensioning:        # docs/12 Sec.7 116-ch example, GAP-02 (PENDING_DECISION).
+    status: PENDING_DECISION      # dimensioning envelope, NOT a locked port map; Tier-2 verifies
+    gap: GAP-02                   # the model at this geometry so the contract scales bottom-up.
+    n_src: 116
+    n_dst: 116
+    src_domains: {local_adc: 16, usb_rx: 32, aes67_rx: 32, unit_b_rx: 16, wmas_rx: 20}
+    dst_domains: {local_dac: 16, usb_tx: 32, aes67_tx: 32, unit_b_tx: 16, wmas_tx: 20}
+    # 16+32+32+16+20 = 116 per direction. AES67 network engine is 64x64 (docs/12 Sec.7A) but only
+    # 32 slots/direction cross the CH32 SAI link in Option A (docs/01). PCIe 32x32 insert (GAP-11)
+    # and WMAS/PCIe Insert Send/Return are ROLES over standard src_id/dst_id (docs/01 unified
+    # insert patch), not extra crossbar ports: every Insert Send is a dst_id, every Insert Return
+    # a src_id. The 20-sample dry-align BRAM delay + 8-sample DMA block (params pcie_gtp_stream)
+    # belong to the PCIe insert WRAPPER, not the crossbar core (core latency stays 1 sample).
+  slot_rules:
+    - "each physical TX TDM8 slot is driven by exactly ONE dst_id (bijection; 0 collisions)"
+    - "source fan-out is unlimited; any src may feed any number of dsts simultaneously"
+    - "non-blocking: any src->any dst crosspoint is available regardless of other active routes"
+    - "a dst may sum up to fanin_k_max sources; bus/main/matrix summing uses the same crosspoints"
+
+numerics:
+  topology: crosspoint_gain_sum   # per-dst sparse MAC over routed sources + exact integer accumulate
+  data_format: Q1.23
+  gain_format: Q2.30              # 32-bit signed, 0 .. <2 (mute .. +6.02 dB); unity = 2^30 exact
+  gain_range: [0.0, 1.9999999990686774]   # (2^31 - 1) / 2^30
+  gain_split_dsp48e1: "32-bit gain = 18-bit hi + 14-bit lo -> 2x DSP48E1 per active crosspoint
+                       (same hi-18/lo-14 split as the frozen Q2.30 SVF coefficients)"
+  product: "Q1.23 x Q2.30 -> Q3.53 exact (56-bit), round-to-nearest -> Q9.38 (per-product site)"
+  product_shift: 15               # 23 + 30 - 38
+  accumulator_format: Q9.38       # 48-bit signed == DSP48E1 P-port width
+  accumulator_width_bits: 48
+  output_shift: 15                # 38 - 23, SINGLE per-dst output rounding site
+  rounding_mode: round_to_nearest # ties toward +inf: floor(v + 1/2), at EVERY quantization site
+  saturation_policy: symmetric_saturate_with_flag   # clamp +/- (2^23 - 1), per-output sat_flag
+  accumulation_order: "exact integer addition, order-independent (L1 bound below < 2^47);
+                       RTL may accumulate in any TDM slot order; no intermediate saturation"
+  structural_asserts:             # independent assertions, no tolerance (docs/13 Sec.5)
+    - "g_q == 2^30 (unity) => product/accumulate/output shifts are EXACT => y_q == sum(x_q) bit-exact"
+    - "single unity crosspoint => y_q[f+1] == x_q[f] bit-exact (delay-matched wire, no rounding)"
+    - "unrouted/muted dst => exact zero out; silence in => exact zero out (no state, no limit cycle)"
+    - "DC in => constant out, zero LSB toggling (feedforward, no feedback mechanism)"
+    - "|acc| <= K_max * g_max * FS = 116 * 2 * (1 - 2^-23) = 232 < 512 = 2^47/2^38 => never overflows"
+    - "ramp endpoint EXACT: gain word == target after R frames; removed crosspoints reach exact 0"
+    - "crosspoints with identical old/new gain are CONSTANT through a commit (bit-exact untouched)"
+    - "commit is atomic: ALL dsts switch table version at the SAME frame boundary (AUDIO_FSYNC)"
+    - "TDM8 TX pack/unpack round-trip is bit-exact; low 8 bits of every TX slot word are 0"
+
+  error_budget_derivation: |
+    Bottom-up per docs/13 Sec.2, derived BEFORE running the suite. Worst corner: 96 kHz,
+    production 116x116 geometry, K_max = 116 fan-in, rated bus peak <= 1.0 FS.
+    (1) OUTPUT ROUNDING (single per-dst site): q = 2^-23, sigma^2 = q^2/12, noise gain ||h||_2^2 = 1
+        (feedforward wire+sum) -> sigma = 3.44e-8 = -146.26 dBFS (AES17 FS-sine reference).
+    (2) PRODUCT ROUNDING (K sites, q = 2^-38): sigma^2 = K*q^2/12, K = 116 -> -215.9 dBFS.
+        Negligible vs (1); kept at Q9.38 so the 48-bit DSP48E1 P-port never overflows (bound below).
+    (3) GAIN QUANTIZATION (deterministic, do NOT sqrt-average): |dg| <= 0.5*2^-30 per crosspoint;
+        output bias <= sum_s 0.5*2^-30 * peak_s <= 2^-31 at rated bus peak <= 1 -> -186.6 dBFS;
+        level error <= 20*log10(1 + 2^-31) = 4.05e-9 dB << 0.02 dB docs/13 LTI mask.
+    (4) TOTAL: (1)+(2)+(3) = -146.2 dBFS. Gate = worst + 6 dB (halfband_fir precedent, k ~ 2 in
+        RMS, conservative vs docs/13 k = 5-6) -> -140 dBFS for BOTH arithmetic-only (dequantized
+        gain words) and total (exact gains) residual. Unlike the SVF, Q2.30 crosspoint gain quant
+        is negligible vs output rounding, so the two gates COINCIDE by derivation, not by loosening.
+    (5) TRUNCATION BIAS: floor instead of round at the output site -> mean -0.5 LSB deterministic
+        DC bias (docs/13 Sec.2.2). Gate residual_mean_lsb_max = 0.1 (halfband precedent) catches it;
+        truncation RMS alone (-140.2 dBFS) is too close to the -140 gate to be the primary catcher.
+    (6) FAN-IN INPUT QUANT FLOOR (interface property, NOT crossbar error): K independent Q1.23
+        sources carry sqrt(K/12)*2^-23 input quant noise = -131.2 dBFS @ K=32, -125.6 dBFS @ K=116.
+        The crossbar passes it with unity noise gain (adds nothing). Tier-2 therefore feeds BOTH
+        models the IDENTICAL Q1.23-quantized input (ADC quantization belongs to the interface
+        contract); the crossbar's own added residual is (1)+(2)+(3) only.
+    (7) TOP-DOWN CROSS-CHECK (docs/13 Sec.2): mixer bus residual target -130 dBFS across K blocks;
+        crossbar adds -146.2 dBFS << -130 dBFS allocation -> passes without adding bits.
+    (8) ACCUMULATOR HEADROOM: |acc| <= K_max * g_max * FS = 232 FS units < 512 (Q9.38 limit).
+        Exact integer sum, order-independent; sat_flag can ONLY fire at the output clamp.
+        Headroom rule: sum_s g[d][s]*peak_s <= FS - 1 LSB => sat_flag == 0 (triangle inequality).
+    (9) ROUTE-CHANGE TRANSIENT: linear gain-word ramp over R samples; per-sample gain step
+        <= ceil(|g_new - g_old| / R) (proved for rounded linear interpolation, exact endpoint).
+        No instantaneous gain jump on the default path; untouched crosspoints have step 0.
+        Zipper/sideband gate -90 dBc is the docs/13 Sec.4 Time-Varying Control standard applied
+        to the bit-vs-float residual during a defined-rate live gain/route sweep.
+    (10) LATENCY: exact 1 sample by construction (single output register), both rates; never
+         leaked into amplitude tolerance (docs/13 Sec.3 time axis). Commit adds 0 extra samples.
+
+control:
+  route_update: double_buffered_atomic_frame_boundary   # AUDIO_FSYNC; shadow writable any cycle;
+                                                        # commit swaps ALL dsts in ONE cycle
+  commit_latency_frames_max: 1    # shadow write completing during frame f is active for frame f+1
+  min_commit_spacing_frames: "ramp_samples (host coalesces faster updates; model asserts spacing)"
+  crossfade: linear_gain_word_ramp
+  ramp_ms: 2.0                    # LOCKED design choice: fits inside the docs/01 10-20 ms analog
+                                  # relay fade with >= 5x margin; integer multiple of the 48/96
+                                  # block length; constant TIME across rates (96 / 192 samples).
+  ramp_samples: {48000: 96, 96000: 192}
+  watchdog_ramp_samples_96k: 4    # params/fpga_and_latency.yaml pcie_gtp_stream.watchdog_crossfade_samples
+                                  # (4 samples = 41.7 us @ 96k insert-failover crossfade to dry)
+  ramp_endpoint: exact            # gain word == target at k = R; removed crosspoints exactly 0
+  interpolation_domain: gain_word_linear_never_dB_never_raw_pointer_swap
+  hard_mute: explicit_emergency_mode_only   # immediate zero, deterministic; NOT the default path
+  feedback_loop_guard: "reject Insert Send -> own Insert Return and zero-delay digital cycles
+                        (docs/01 routing constraint 2); validation happens BEFORE shadow commit;
+                        a rejected table is never partially applied"
+  bypass_policy: delay_matched_direct_thru
+  constant_folding_forbidden: true   # route table + gains are RUNTIME streams, never folded
+  headroom_rule: "sum_s g[d][s]*peak_s <= FS - 1 LSB guarantees sat_flag == 0; rated fan-in test
+                  drives K sources each at -20*log10(K) - 3 dBFS (bus peak <= -3 dBFS)"
+
+parameter_ranges:
+  crosspoint_gain: [0.0, 1.9999999990686774]   # mute .. +6.02 dB; unity = 1.0 exact
+  n_src: "parameterized (pilot 32, production dimensioning 116)"
+  n_dst: "parameterized (pilot 32, production dimensioning 116)"
+  ramp_samples: ">= 1 (default 96 @ 48k / 192 @ 96k; watchdog mode 4 @ 96k)"
+  fanin_k_max: 116
+
+tier1_gate:
+  comparison: rtl_vs_bit_accurate_model
+  tolerance: bit_exact_zero_mismatch
+
+tier2_gate:
+  comparison: bit_accurate_model_vs_float64_intent
+  run_at_sample_rates_hz: [48000, 96000]   # both rates verified in Phase 0 before RTL
+  run_at_geometries: ["32x32", "116x116"]  # pilot + production dimensioning corner
+  # --- structural / bit-exact (0 tolerance) ---
+  unity_passthrough_bit_exact: true
+  unity_sum_bit_exact: true          # all-unity bus sum == exact integer sum of Q1.23 sources
+  latency_samples: 1
+  latency_error_samples_max: 0
+  commit_latency_frames_max: 1
+  commit_atomic: true                # all dsts switch at the same frame; no mixed-table frame
+  crossfade_endpoint_exact: true
+  crossfade_monotonic: true
+  crossfade_max_step_bound: true     # per-sample |dg_q| <= ceil(|g_new_q - g_old_q| / R)
+  untouched_routes_bit_exact: true
+  tdm_slot_collisions_max: 0
+  # --- derived numeric gates (error_budget_derivation above) ---
+  arithmetic_residual_rms_dbfs_max: -140.0   # (1)+(2): -146.26 + 6 dB
+  total_residual_rms_dbfs_max: -140.0        # (1)+(2)+(3): -146.2 + 6 dB (gain quant negligible)
+  residual_mean_lsb_max: 0.1                 # (5): catches the -0.5 LSB truncate bias
+  magnitude_mask_db: 0.02                    # docs/13 Sec.4 LTI standard; bound 4.05e-9 dB at unity
+  magnitude_mask_gain_min: 2.384185791015625e-07   # 2^-22: rel gain-quant err <= 0.5*2^-30/g;
+                                           # below this a FS input yields <= 2 LSB output (immaterial,
+                                           # same scoping rationale as compressor gain_curve < -120 dBFS)
+  discrete_spur_dbfs_max: -125.0             # docs/13 Sec.3 residual spur standard
+  sweep_zipper_dbc_max: -90.0                # docs/13 Sec.4 Time-Varying Control standard
+  sat_flag_events_max: 0                     # under headroom_rule (independent assert)
+  overdrive_must_flag: true                  # exceeding headroom MUST raise sat_flag AND clamp
+  idle_tail_lsb_max: 1                       # silence -> exact 0, no persistent LSB toggling
+  dc_limit_cycle_toggles_max: 0
+
+vector_matrix:
+  geometries: ["32x32", "116x116"]
+  route_patterns: [identity, reverse_permutation, fanout, fanin, random_sparse, holdout_random]
+  fanin_k: [2, 8, 32, 116]
+  random_density: [0.05, 0.25]
+  levels_dbfs: [0.0, -6.0, -20.0, -60.0, -100.0]
+  grid_tone_hz: 997.0
+  offgrid_tone_hz: 997.3
+  multitone_count: 32
+  sweep_carrier_hz: 1000.0
+  noise_seeds: [7, 1234]
+  holdout_seed_policy: "generated at gate time (os.urandom) unless CROSSBAR_SEED is set;
+                        the drawn seed is printed in the run summary and MUST be recorded in
+                        reports/GATE-A1-tdm-crossbar.md (docs/11 Sec.3 hold-out governance)"
+  record_len: 8192
+  fast_record_len: 2048
+  production_record_len: 2048
+  fast_production_record_len: 1024
+  commit_mid_block_offset: 13      # mid-block (non frame-aligned) swap: frame = 2*block + 13
+  chain_stages: [input_patch, strip_to_bus, bus_to_main, main_to_matrix]
+
+mutation_tests:                    # every mutant MUST be caught (docs/11 Sec.3 governance)
+  off_by_one_slot:
+    description: "TDM slot misalignment: source s reads slot (s+1) mod N_SRC (off-by-one wiring)"
+    must_fail: unity_passthrough_bit_exact
+  truncate:
+    description: "floor instead of round-to-nearest at product + output sites (classic truncation)"
+    must_fail: residual_mean_lsb_max        # -0.5 LSB deterministic DC bias
+  narrow_acc:
+    description: "products rounded to Q1.23 and summed in a 24-bit saturating accumulator"
+    must_fail: arithmetic_residual_rms_dbfs_max   # K rounding sites at q = 2^-23
+  non_atomic_commit:
+    description: "per-dst staggered commit (dst d commits at frame c + d mod 4)"
+    must_fail: commit_atomic
+  no_crossfade:
+    description: "instant gain step at commit (raw table pointer swap, no mute-fade ramp)"
+    must_fail: crossfade_max_step_bound
+  missing_sat:
+    description: "24-bit wrap-around instead of symmetric saturation, sat_flag never raised"
+    must_fail: overdrive_must_flag
+  wrong_q:
+    description: "gain words interpreted as Q2.28 instead of Q2.30 (gain x4 Q-format bug)"
+    must_fail: unity_passthrough_bit_exact

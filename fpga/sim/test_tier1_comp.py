@@ -496,11 +496,11 @@ async def test_detector_swap_zero_state(dut):
         n_real = len(xq_e) - 1
         assert not any(gy[:m]) and not any(ggr[:m]) and not any(gf[:m]), \
             "silence prefix not exact zero"
-        ref = cm.comp_bit_accurate(np.asarray(sig[m:]) / 2.0 ** cm.DATA_FRAC,
+        ref = cm.comp_bit_accurate(np.asarray(xq_e[m:], dtype=np.float64) / 2.0 ** cm.DATA_FRAC,
                                    dict(fs=FS, detector=db))
         mism = 0
         for k in range(m, n_real):
-            j = k - m
+            j = k - m + 1
             if gy[k] != int(ref.y_q[j]) or ggr[k] != int(ref.gr_q[j]) \
                     or gf[k] != int(ref.sat_flag[j]):
                 mism += 1

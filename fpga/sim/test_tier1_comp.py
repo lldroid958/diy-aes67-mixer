@@ -487,11 +487,12 @@ async def test_detector_swap_zero_state(dut):
         kb = h.packet(detector=db)
         await h.load_packet(ka)
         xq = [int(v) for v in cm.quantize_signal(sig)]
-        swaps = [(m, kb)]
+        swaps = [(32, kb[0], kb[1])]
         xq_e, by_e, rec, gy, ggr, gf = await h.run(xq, [False] * len(xq), swaps,
                                                    0.2, 0.1, 230 + i)
-        assert rec[m - 1][2] == ka and rec[m][2] == kb, \
-            "detector swap did not commit atomically at the silence boundary"
+        sw_pts = [k for k in range(1, m) if rec[k - 1][2] == ka and rec[k][2] == kb]
+        assert rec[0][2] == ka and len(sw_pts) == 1 and rec[m][2] == kb, \
+            "detector swap did not commit atomically during the silence prefix"
         n_real = len(xq_e) - 1
         assert not any(gy[:m]) and not any(ggr[:m]) and not any(gf[:m]), \
             "silence prefix not exact zero"

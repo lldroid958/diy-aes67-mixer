@@ -218,6 +218,30 @@ module tb_m3a_reset;
   end
 
   // ---- X / reset checks ----
+  wire logic               strip_eq_busy   [0:NC0-1];
+  wire logic               strip_eq_yv     [0:NC0-1];
+  wire logic               strip_comp_yv   [0:NC0-1];
+  wire logic signed [24:0] strip_comp_gr   [0:NC0-1];
+  wire logic signed [47:0] strip_comp_prms [0:NC0-1];
+  wire logic               strip_comp_pend [0:NC0-1];
+  wire logic signed [47:0] strip_eq_s1     [0:NC0-1][0:4];
+  wire logic signed [47:0] strip_eq_s2     [0:NC0-1][0:4];
+  wire logic               strip_eq_pend   [0:NC0-1][0:4];
+
+  for (genvar gc = 0; gc < NC0; gc++) begin : g_chk_strip
+    assign strip_eq_busy[gc]   = dut.g_strip[gc].u_eq.busy;
+    assign strip_eq_yv[gc]     = dut.g_strip[gc].u_eq.y_valid;
+    assign strip_comp_yv[gc]   = dut.g_strip[gc].u_comp.y_valid;
+    assign strip_comp_gr[gc]   = dut.g_strip[gc].u_comp.gr_env;
+    assign strip_comp_prms[gc] = dut.g_strip[gc].u_comp.p_rms;
+    assign strip_comp_pend[gc] = dut.g_strip[gc].u_comp.pend;
+    for (genvar gb = 0; gb < 5; gb++) begin : g_chk_band
+      assign strip_eq_s1[gc][gb]   = dut.g_strip[gc].u_eq.s1_mem[0][gb];
+      assign strip_eq_s2[gc][gb]   = dut.g_strip[gc].u_eq.s2_mem[0][gb];
+      assign strip_eq_pend[gc][gb] = dut.g_strip[gc].u_eq.pend[0][gb];
+    end
+  end
+
   task automatic chk_known;
     begin
       if ((^{y_out, sat_flag, sat_strip, sat_any, sat_sticky, gr_meter, y_valid, x_ready,
@@ -260,15 +284,15 @@ module tb_m3a_reset;
         errors = errors + 1; $display("FAIL: DUT0 top reset state @%0t", $time);
       end
       for (c = 0; c < NC0; c = c + 1) begin
-        if (dut.g_strip[c].u_eq.busy !== 1'b0 || dut.g_strip[c].u_eq.y_valid !== 1'b0
-            || dut.g_strip[c].u_comp.y_valid !== 1'b0 || dut.g_strip[c].u_comp.gr_env !== 25'sd0
-            || dut.g_strip[c].u_comp.p_rms !== 48'sd0 || dut.g_strip[c].u_comp.pend !== 1'b0) begin
+        if (strip_eq_busy[c] !== 1'b0 || strip_eq_yv[c] !== 1'b0
+            || strip_comp_yv[c] !== 1'b0 || strip_comp_gr[c] !== 25'sd0
+            || strip_comp_prms[c] !== 48'sd0 || strip_comp_pend[c] !== 1'b0) begin
           errors = errors + 1; $display("FAIL: DUT0 strip%0d reset @%0t", c, $time);
         end
         for (b = 0; b < 5; b = b + 1)
-          if (dut.g_strip[c].u_eq.s1_mem[0][b] !== 48'sd0
-              || dut.g_strip[c].u_eq.s2_mem[0][b] !== 48'sd0
-              || dut.g_strip[c].u_eq.pend[0][b] !== 1'b0) begin
+          if (strip_eq_s1[c][b] !== 48'sd0
+              || strip_eq_s2[c][b] !== 48'sd0
+              || strip_eq_pend[c][b] !== 1'b0) begin
             errors = errors + 1; $display("FAIL: DUT0 strip%0d band%0d reset @%0t", c, b, $time);
           end
       end

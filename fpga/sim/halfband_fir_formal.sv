@@ -102,9 +102,13 @@
 
     // (b) combinational ready equation — holds every cycle (pure assign).
     assert (x_ready == ((state == S_IDLE) & ((~y_valid) | y_ready) & (mode == mode_act)));
+    assert (f_pv || f_init_cnt == 2'd0);
 
     // (d) counter / index bounds + (b) occupancy invariant (post-reset).
     if (f_pv && !rst) begin
+      assert (state != 2'd3);
+      assert (!(state == S_RUN && y_valid));
+      assert (!(state == S_ODD && (!y_valid || mode_act != MODE_INTERP)));
       assert (p <= 4'd11);
       assert (ccnt <= CC_LAST);
       assert (fill_arr[0] <= 5'd24);

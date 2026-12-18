@@ -33,6 +33,8 @@ smtbmc z3
 [script]
 read -formal -Ifpga/sim fpga/rtl/halfband_fir.sv
 prep -top halfband_fir
+memory_map
+opt -fast
 
 [files]
 fpga/rtl/halfband_fir.sv        fpga/rtl/halfband_fir.sv

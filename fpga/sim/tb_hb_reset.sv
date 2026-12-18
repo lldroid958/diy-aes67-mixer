@@ -198,8 +198,13 @@ module tb_hb_reset;
     integer guard;
     begin
       @(negedge clk); x_valid = 1'b1; x_in = v; x_chan = 1'b0;
+      #1; // let concurrent negedge drivers (e.g. y_ready) settle combinational x_ready
       guard = 0;
-      while (x_ready !== 1'b1 && guard < 10000) begin @(negedge clk); guard = guard + 1; end
+      while (x_ready !== 1'b1 && guard < 10000) begin
+        @(negedge clk);
+        #1;
+        guard = guard + 1;
+      end
       if (x_ready !== 1'b1) begin
         errors = errors + 1;
         $display("FAIL: send x_ready timeout @%0t (state=%0d y_valid=%0b y_ready=%0b mode=%0b mode_act=%0b)",
@@ -346,7 +351,6 @@ module tb_hb_reset;
     set_cmp_dy_r; cmp(24);
     chk_known;
 
-    $display("STAGE: backpressure");
     // ---- backpressure / valid-ready stalls (interp random) -----------------
     set_mode(1'b0);
     oc = 0;
@@ -368,7 +372,6 @@ module tb_hb_reset;
     wait_out(48);
     set_cmp_iy_r; cmp(48);
 
-    $display("STAGE: mid_reset");
     // ---- mid-stream synchronous reset (async-acting check) -----------------
     set_mode(1'b1);
     oc = 0;
@@ -393,7 +396,6 @@ module tb_hb_reset;
     set_cmp_iy_r; cmp(48);
     chk_known;
 
-    $display("STAGE: abort_wait");
     // ---- reset aborts a pending (stalled) output ---------------------------
     flush;
     oc = 0;

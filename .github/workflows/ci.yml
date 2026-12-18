@@ -77,6 +77,10 @@ jobs:
             fpga/rtl/halfband_fir.sv fpga/sim/tb_hb_reset.sv
           vvp build/tb_hb_reset.vvp | tee build/tb_hb_reset.log
           grep -q "TB_HB_RESET: PASS" build/tb_hb_reset.log
+          iverilog -g2012 -o build/tb_crossbar_reset.vvp \
+            fpga/rtl/tdm_crossbar_router.sv fpga/sim/tb_crossbar_reset.sv
+          vvp build/tb_crossbar_reset.vvp | tee build/tb_crossbar_reset.log
+          grep -q "TB_CROSSBAR_RESET: PASS" build/tb_crossbar_reset.log
       - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards
         run: |
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
@@ -114,6 +118,23 @@ jobs:
             VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
             MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_hb_fold EXTRA_ARGS="-GSEQ_CYCLES_PER_PAIR=3 -Wno-fatal"
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
+            VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
+            MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_crossbar EXTRA_ARGS="-Wno-fatal"
+          CROSSBAR_RAMP=4 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
+            VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
+            MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_crossbar_wd EXTRA_ARGS="-GRAMP_SAMPLES=4 -Wno-fatal"
+          CROSSBAR_N_SRC=4 CROSSBAR_N_DST=3 CROSSBAR_RAMP=8 CROSSBAR_SEQ=3 \
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
+            VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
+            MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_crossbar_small \
+            EXTRA_ARGS="-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal"
 
   rtl-formal:
     runs-on: ubuntu-latest
@@ -126,8 +147,9 @@ jobs:
           sudo apt-get install -y yosys z3 git make python3
           git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
           sudo make -C /tmp/sby install
-      - name: Run SymbiYosys formal (svf_tpt_band, compressor_core & halfband_fir)
+      - name: Run SymbiYosys formal (svf_tpt_band, compressor_core, halfband_fir & tdm_crossbar_router)
         run: |
           sby -f fpga/sim/svf_tpt_band.sby
           sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
           sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby
+          sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby

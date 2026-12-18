@@ -175,11 +175,11 @@ module tb_m3a_reset;
     g_yB[64]=-24'sd1983049; g_yB[65]=-24'sd3534650; g_yB[66]=-24'sd2067119; g_yB[67]=24'sd825373;
     g_yB[68]=-24'sd3968286; g_yB[69]=24'sd2559666; g_yB[70]=24'sd1279833; g_yB[71]=-24'sd2599042;
     g_yB[72]=-24'sd4043628; g_yB[73]=-24'sd1736651; g_yB[74]=-24'sd868325; g_yB[75]=24'sd1905151;
-    g_yB[76]=24'sd2960507; g_yB[77]=-24'sd2372204; g_yB[78]=-24'sd1186102; g_yB[79]=-24'sd1550359;
+    g_yB[76]=24'sd2960507; g_yB[77]=24'sd2372204; g_yB[78]=24'sd1186102; g_yB[79]=-24'sd1550359;
     g_yB[80]=24'sd4012281; g_yB[81]=24'sd3699426; g_yB[82]=24'sd1849713; g_yB[83]=-24'sd1336421;
     g_yB[84]=-24'sd1557600; g_yB[85]=24'sd2067867; g_yB[86]=24'sd1033934; g_yB[87]=-24'sd3858650;
     g_yB[88]=-24'sd804991; g_yB[89]=-24'sd2138306; g_yB[90]=-24'sd1069153; g_yB[91]=24'sd2895957;
-    g_yB[92]=24'sd384148; g_yB[93]=24'sd677278; g_yB[94]=24'sd677278; g_yB[95]=24'sd1612954;
+    g_yB[92]=24'sd384148; g_yB[93]=24'sd1354555; g_yB[94]=24'sd677278; g_yB[95]=24'sd1612954;
     g_yB[96]=24'sd3586152; g_yB[97]=-24'sd2938234; g_yB[98]=-24'sd1469117; g_yB[99]=24'sd1058056;
     g_yB[100]=-24'sd477052; g_yB[101]=24'sd2401531; g_yB[102]=24'sd1200766; g_yB[103]=24'sd3310965;
 
@@ -634,7 +634,7 @@ module tb_m3a_reset;
     // ---- reset aborts a pending (stalled) output ----
     oc = 0;
     @(negedge clk); y_ready = 1'b0;
-    send_rec_a(1);
+    send_rec_a(4);
     begin : abort_wait
       integer guard; guard = 0;
       while (y_valid !== 1'b1 && guard < 20000) begin @(negedge clk); guard = guard + 1; end

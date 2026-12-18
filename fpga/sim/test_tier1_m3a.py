@@ -691,8 +691,8 @@ async def test_impulse_ringout_latency(dut):
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [dict(default_comp(), threshold_db=-40.0, ratio=4.0, release_ms=10.0)
              for _ in range(NUM_CHANNELS)]
-    # 40 Hz HPF + 10 ms release decays to exact 0 by ~4894 (48k) / ~9164 (96k)
-    n = 5200 if FS <= 48000 else 9600
+    # 40 Hz HPF + 1 ms attack / 10 ms release decays to exact 0 by 5037 (48k) / 9413 (96k)
+    n = 5500 if FS <= 48000 else 10000
     _, h = await _run_case(dut, strips, comps, {0: identity_table()},
                            stim("impulse", n, m.OUT_LIM), stall_p=0.0, gap_p=0.0,
                            seed=20, tail_zero=256, gr_tail_zero=256)

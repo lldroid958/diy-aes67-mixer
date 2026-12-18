@@ -81,6 +81,12 @@ jobs:
             fpga/rtl/tdm_crossbar_router.sv fpga/sim/tb_crossbar_reset.sv
           vvp build/tb_crossbar_reset.vvp | tee build/tb_crossbar_reset.log
           grep -q "TB_CROSSBAR_RESET: PASS" build/tb_crossbar_reset.log
+          iverilog -g2012 -I fpga/rtl -o build/tb_m3a_reset.vvp \
+            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
+            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
+            fpga/sim/tb_m3a_reset.sv
+          vvp build/tb_m3a_reset.vvp | tee build/tb_m3a_reset.log
+          grep -q "TB_M3A_RESET: PASS" build/tb_m3a_reset.log
       - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards
         run: |
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
@@ -135,6 +141,26 @@ jobs:
             MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_crossbar_small \
             EXTRA_ARGS="-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal"
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
+            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
+            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_m3a EXTRA_ARGS="+incdir+$PWD/fpga/rtl -Wno-fatal"
+          M3A_FS=96000 M3A_RAMP=192 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
+            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
+            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_m3a_96k EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GFS_HZ=96000 -GRAMP_SAMPLES=192 -Wno-fatal"
+          M3A_NUM_CHANNELS=32 M3A_N_SRC=32 M3A_N_DST=32 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
+            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
+            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_m3a_32ch EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GNUM_CHANNELS=32 -GN_SRC=32 -GN_DST=32 -Wno-fatal"
+          M3A_RAMP=4 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
+            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
+            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_m3a_wd EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GRAMP_SAMPLES=4 -Wno-fatal"
 
   rtl-formal:
     runs-on: ubuntu-latest

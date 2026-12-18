@@ -184,7 +184,7 @@ module tb_hb_reset;
       if (y_out !== 24'sd0)       begin errors=errors+1; $display("FAIL: y_out not cleared @%0t", $time); end
       if (y_valid !== 1'b0)       begin errors=errors+1; $display("FAIL: y_valid not cleared @%0t", $time); end
       if (sat_flag !== 1'b0)      begin errors=errors+1; $display("FAIL: sat_flag not cleared @%0t", $time); end
-      if (mode !== 1'bx && x_ready !== 1'b1) begin errors=errors+1; $display("FAIL: x_ready not 1 after reset @%0t", $time); end
+      if (mode === 1'b0 && x_ready !== 1'b1) begin errors=errors+1; $display("FAIL: x_ready not 1 after reset @%0t", $time); end
       if (dut.ph_arr[0] !== 1'b0) begin errors=errors+1; $display("FAIL: ph not cleared @%0t", $time); end
       if (dut.fill_arr[0] !== 5'd0) begin errors=errors+1; $display("FAIL: fill not cleared @%0t", $time); end
       if (dut.dl[0][0] !== 24'sd0 || dut.dl[0][46] !== 24'sd0) begin

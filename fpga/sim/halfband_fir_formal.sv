@@ -106,6 +106,7 @@
 
     // (d) counter / index bounds + (b) occupancy invariant (post-reset).
     if (f_pv && !rst) begin
+      assert (chan_work == {CHW{1'b0}});
       assert (state != 2'd3);
       assert (!(state == S_RUN && y_valid));
       assert (!(state == S_ODD && (!y_valid || mode_act != MODE_INTERP)));

@@ -248,7 +248,7 @@ module tb_m3a_reset;
              dut.hold_valid, dut.hold_frame, dut.hold_sat, dut.hold_gr,
              dut.sat_stage, dut.gr_stage, dut.in_count, dut.xb_count,
              dut.rt_pend, dut.rt_target, dut.route_commit_r,
-             dut.cp_pend, dut.cp_chan_d, dut.cp_commit_r, dut.eq_sat_d, dut.byp_comp_d,
+             dut.cp_pend, dut.cp_commit_r, dut.eq_sat_d, dut.byp_comp_d,
              dut.g_strip[0].u_eq.busy, dut.g_strip[0].u_eq.y_valid,
              dut.g_strip[0].u_eq.s1_mem[0][0], dut.g_strip[0].u_eq.pend[0][0],
              dut.g_strip[0].u_comp.gr_env, dut.g_strip[0].u_comp.p_rms,
@@ -276,8 +276,8 @@ module tb_m3a_reset;
       if (dut.hold_valid !== 1'b0 || dut.hold_frame !== 96'sd0 || dut.hold_sat !== 4'sd0
           || dut.hold_gr !== 100'sd0 || dut.sat_stage !== 4'sd0 || dut.gr_stage !== 100'sd0
           || dut.in_count !== 32'd0 || dut.xb_count !== 32'd0 || dut.rt_pend !== 1'b0
-          || dut.rt_target !== 32'd0 || dut.route_commit_r !== 1'b0 || dut.cp_pend !== 1'b0
-          || dut.cp_chan_d !== 2'd0 || dut.cp_commit_r !== 1'b0 || dut.eq_sat_d !== 4'sd0
+          || dut.rt_target !== 32'd0 || dut.route_commit_r !== 1'b0 || dut.cp_pend !== 4'b0
+          || dut.cp_commit_r !== 4'b0 || dut.eq_sat_d !== 4'sd0
           || dut.byp_comp_d !== 4'sd0 || dut.sat_sticky !== 1'b0
           || y_out !== 96'sd0 || y_valid !== 1'b0 || sat_flag !== 4'b0
           || sat_strip !== 4'b0 || gr_meter !== 100'sd0 || x_ready !== 1'b1) begin

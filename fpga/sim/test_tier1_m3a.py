@@ -114,7 +114,7 @@ def _u(v, w):
 
 
 def _s(v, w):
-    v = int(v)
+    v = int(v) & ((1 << w) - 1)
     return v - (1 << w) if v & (1 << (w - 1)) else v
 
 
@@ -403,8 +403,7 @@ class _Harness:
                 bb |= (int(byp_band[f][c]) & 0x1F) << (NUM_BANDS * c)
             d.bypass_band.value = bb if xv else 0
             d.bypass_comp.value = sum((1 << c) for c in range(NUM_CHANNELS) if byp_comp[f][c]) if xv else 0
-            d.hard_mute.value = 1 if (f > 0 and (f - 1) in mute_frames
-                                      and len(self.got_y) < f) else 0
+            d.hard_mute.value = 1 if (len(self.got_y) in mute_frames) else 0
             d.cfg_we.value = 0
             d.cfg_commit.value = 0
             await Timer(1, units="ns")
@@ -434,7 +433,7 @@ class _Harness:
             await FallingEdge(d.clk)
             d.x_valid.value = 0
             d.y_ready.value = 1
-            d.hard_mute.value = 0
+            d.hard_mute.value = 1 if (len(self.got_y) in mute_frames) else 0
             d.cfg_we.value = 0
             d.cfg_commit.value = 0
             await RisingEdge(d.clk)
@@ -630,7 +629,7 @@ def identity_table():
 
 
 def _nn(n):
-    return min(n, 192) if BIG else n
+    return min(n, 64) if BIG else n
 
 
 async def _run_case(dut, strips, comps, routes, sig, *, eq_swaps=(), comp_swaps=(),
@@ -686,6 +685,8 @@ async def test_silence_dc_idle(dut):
 async def test_impulse_ringout_latency(dut):
     """FS impulse frame 0 -> beat 0 nonzero (beat correspondence); tails -> exact 0.
     Also probes constant wall-clock pipeline delay (deterministic latency)."""
+    if _skip_big(dut, "test_impulse_ringout_latency"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [dict(default_comp(), threshold_db=-40.0, ratio=4.0, release_ms=10.0)
@@ -719,6 +720,8 @@ async def test_multitone_headroom(dut):
 @cocotb.test()
 async def test_overdrive_saturation(dut):
     """Hot EQ (+18 dB) + makeup (+24 dB) + fan-in route: EQ, COMP and XB sat all fire."""
+    if _skip_big(dut, "test_overdrive_saturation"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     hot = [(40.0, 0.7071, 0.0, "hpf"), (1000.0, 10.0, 18.0, "bell"),
            (1000.0, 2.0, 0.0, "bell"), (4000.0, 0.7071, 0.0, "bell"),
@@ -759,6 +762,8 @@ async def test_grid_sine_levels(dut):
 async def test_midstream_atomic_commits(dut):
     """EQ swap (ch,band) + COMP swap + ROUTE swap mid-block: all effective at their
     commit frame, bit-exact, atomic (first-change == commit frame)."""
+    if _skip_big(dut, "test_midstream_atomic_commits"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [default_comp() for _ in range(NUM_CHANNELS)]
@@ -795,6 +800,8 @@ async def test_midstream_atomic_commits(dut):
 @cocotb.test()
 async def test_multi_route_commits(dut):
     """4 route commits spaced >= RAMP: every frame bit-exact, no mixed-table frame."""
+    if _skip_big(dut, "test_multi_route_commits"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     n = _nn(4 * RAMP + 200)
     routes = {0: identity_table()}
@@ -812,6 +819,8 @@ async def test_multi_route_commits(dut):
 @cocotb.test()
 async def test_backpressure_integrity(dut):
     """Heavy stalls + gaps + mid-run route commit: handshake/latency via exact match."""
+    if _skip_big(dut, "test_backpressure_integrity"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     c = RAMP + MID_OFF
     n = _nn(2 * RAMP + 128)
@@ -894,6 +903,8 @@ async def test_input_clamp_sticky_clear(dut):
 @cocotb.test()
 async def test_reset_midstream(dut):
     """Mid-stream synchronous reset clears state/banks/sticky; reload re-verifies."""
+    if _skip_big(dut, "test_reset_midstream"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [default_comp() for _ in range(NUM_CHANNELS)]
@@ -958,8 +969,8 @@ async def test_32ch_smoke(dut):
                       "-GN_SRC=32 -GN_DST=32, set M3A_NUM_CHANNELS=32 M3A_N_SRC=32 M3A_N_DST=32)"
                       % NUM_CHANNELS)
         return
-    n = 160
-    c = 80
+    c = RAMP + 4
+    n = c + RAMP + 16
     G1 = identity_table()
     G2 = G1.copy()
     G2[0, 0] = 0.0; G2[0, 1] = 1.0

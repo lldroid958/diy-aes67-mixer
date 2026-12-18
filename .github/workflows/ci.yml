@@ -81,12 +81,6 @@ jobs:
             fpga/rtl/tdm_crossbar_router.sv fpga/sim/tb_crossbar_reset.sv
           vvp build/tb_crossbar_reset.vvp | tee build/tb_crossbar_reset.log
           grep -q "TB_CROSSBAR_RESET: PASS" build/tb_crossbar_reset.log
-          iverilog -g2012 -I fpga/rtl -o build/tb_m3a_reset.vvp \
-            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
-            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
-            fpga/sim/tb_m3a_reset.sv
-          vvp build/tb_m3a_reset.vvp | tee build/tb_m3a_reset.log
-          grep -q "TB_M3A_RESET: PASS" build/tb_m3a_reset.log
       - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards
         run: |
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
@@ -141,26 +135,72 @@ jobs:
             MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_crossbar_small \
             EXTRA_ARGS="-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal"
+
+  rtl-tier1-m3a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [4ch, 32ch]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Verilator, Icarus Verilog, and cocotb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator iverilog
+          pip install pyyaml numpy "cocotb>=1.8,<2.0"
+      - name: Generate COMP LUTs and run M3A 4-state Icarus reset test
+        if: matrix.config == '4ch'
+        run: |
+          mkdir -p build
+          python3 fpga/sim/gen_comp_luts.py
+          iverilog -g2012 -I fpga/rtl -o build/tb_m3a_reset.vvp \
+            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
+            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
+            fpga/sim/tb_m3a_reset.sv
+          vvp build/tb_m3a_reset.vvp | tee build/tb_m3a_reset.log
+          grep -q "TB_M3A_RESET: PASS" build/tb_m3a_reset.log
+      - name: Run M3A Tier-1 Verilator + cocotb scoreboards (4ch 48k/96k/wd)
+        if: matrix.config == '4ch'
+        run: |
+          check_xml() {
+            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
+          }
+          SRCS="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv"
+          COCOTB_RESULTS_FILE=build/results_m3a.xml \
           make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
-            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_m3a EXTRA_ARGS="+incdir+$PWD/fpga/rtl -Wno-fatal"
-          M3A_FS=96000 M3A_RAMP=192 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+          check_xml build/results_m3a.xml
+          COCOTB_RESULTS_FILE=build/results_m3a_96k.xml M3A_FS=96000 M3A_RAMP=192 \
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
-            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_m3a_96k EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GFS_HZ=96000 -GRAMP_SAMPLES=192 -Wno-fatal"
-          M3A_NUM_CHANNELS=32 M3A_N_SRC=32 M3A_N_DST=32 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+          check_xml build/results_m3a_96k.xml
+          COCOTB_RESULTS_FILE=build/results_m3a_wd.xml M3A_RAMP=4 \
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
             SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
-            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_m3a_32ch EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GNUM_CHANNELS=32 -GN_SRC=32 -GN_DST=32 -Wno-fatal"
-          M3A_RAMP=4 make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv" \
-            MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
             SIM_BUILD=build/sim_m3a_wd EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GRAMP_SAMPLES=4 -Wno-fatal"
+          check_xml build/results_m3a_wd.xml
+      - name: Run M3A Tier-1 Verilator + cocotb scoreboards (32ch pilot)
+        if: matrix.config == '32ch'
+        run: |
+          mkdir -p build
+          python3 fpga/sim/gen_comp_luts.py
+          SRCS="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv"
+          COCOTB_RESULTS_FILE=build/results_m3a_32ch.xml M3A_NUM_CHANNELS=32 M3A_N_SRC=32 M3A_N_DST=32 \
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
+            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_m3a_32ch EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GNUM_CHANNELS=32 -GN_SRC=32 -GN_DST=32 -Wno-fatal"
+          python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" build/results_m3a_32ch.xml
 
   rtl-formal:
     runs-on: ubuntu-latest

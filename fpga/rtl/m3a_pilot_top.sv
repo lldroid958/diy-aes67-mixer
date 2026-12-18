@@ -178,6 +178,11 @@ module m3a_pilot_top #(
   // ---- per-frame bypass latch (COMP) + EQ sat capture -------------------------
   logic [NUM_CHANNELS-1:0] byp_comp_d;
   logic [NUM_CHANNELS-1:0] eq_sat_d;
+  logic [NUM_CHANNELS-1:0] cp_pend;
+  logic [NUM_CHANNELS-1:0] cp_commit_r;
+  logic                    route_commit_r;
+  logic                    rt_pend;
+  logic [31:0]             rt_target, in_count, xb_count;
   always_ff @(posedge clk) begin
     if (rst) begin
       byp_comp_d <= '0;
@@ -195,7 +200,7 @@ module m3a_pilot_top #(
     wire logic eq_we     = cfg_we     & (cfg_block == BLK_EQ)   & (cfg_chan == CID);
     wire logic eq_commit = cfg_commit & (cfg_block == BLK_EQ)   & (cfg_chan == CID);
     wire logic cp_we     = cfg_we     & (cfg_block == BLK_COMP) & (cfg_chan == CID);
-    wire logic cp_commit = cp_commit_r & (cp_chan_d == CID);
+    wire logic cp_commit = cp_commit_r[c];
 
     biquad_cascade_5band #(
         .FS_HZ(FS_HZ), .COEFF_FRAC(COEFF_FRAC), .NUM_CHANNELS(1),
@@ -289,39 +294,30 @@ module m3a_pilot_top #(
 
   // ---- unified commit scheduler ----------------------------------------------
   // in_count: top frames accepted; xb_count: crossbar frames accepted.
-  // COMP: pend -> single-cycle pulse at the next top in_fire (effective frame j).
+  // COMP: per-channel pend -> single-cycle pulse at the next top in_fire (effective frame j).
   // ROUTE: pend + target -> pulse once xb_count reaches target (lands in (A_{j-1},A_j)).
-  logic        cp_pend;
-  logic [CFGW-1:0] cp_chan_d;
-  logic        cp_commit_r;
-  logic        route_commit_r;
-  logic        rt_pend;
-  logic [31:0] rt_target, in_count, xb_count;
-
   always_ff @(posedge clk) begin
     if (rst) begin
-      cp_pend        <= 1'b0;
-      cp_chan_d      <= '0;
-      cp_commit_r    <= 1'b0;
+      cp_pend        <= '0;
+      cp_commit_r    <= '0;
       route_commit_r <= 1'b0;
       rt_pend        <= 1'b0;
       rt_target      <= 32'd0;
       in_count       <= 32'd0;
       xb_count       <= 32'd0;
     end else begin
-      cp_commit_r    <= 1'b0;
+      cp_commit_r    <= '0;
       route_commit_r <= 1'b0;
       if (in_fire)    in_count <= in_count + 32'd1;
       if (xb_in_fire) xb_count <= xb_count + 32'd1;
 
-      // COMP commit: drain at next acceptance, then latch a new pending commit.
-      if (in_fire && cp_pend) begin
-        cp_commit_r <= 1'b1;
-        cp_pend     <= 1'b0;
+      // COMP commit: drain all pending channels at next acceptance, then latch new commit.
+      if (in_fire) begin
+        cp_commit_r <= cp_pend;
+        cp_pend     <= '0;
       end
-      if (cfg_commit && (cfg_block == BLK_COMP)) begin
-        cp_pend   <= 1'b1;
-        cp_chan_d <= cfg_chan;
+      if (cfg_commit && (cfg_block == BLK_COMP) && (int'(cfg_chan) < NUM_CHANNELS)) begin
+        cp_pend[cfg_chan] <= 1'b1;
       end
 
       // ROUTE commit: target = first top frame acceptance STRICTLY AFTER this edge.

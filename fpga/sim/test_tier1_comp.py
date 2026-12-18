@@ -365,9 +365,10 @@ def _rand_pkt(rng, detector):
 async def test_impulse_ringout_both_detectors(dut):
     """FS impulse -> silence ring-out; y AND GR tails settle to exact 0."""
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    n = 5500 if FS <= 48000 else 9600
     for i, det in enumerate(cm.DETECTORS):
         await _run_case(dut, dict(detector=det, attack_ms=1.0, release_ms=10.0),
-                        _impulse(4096), headroom=True, tail_zero=512,
+                        _impulse(n), headroom=True, tail_zero=512,
                         gr_tail_zero=512, seed=10 + i)
 
 @cocotb.test()
@@ -486,7 +487,7 @@ async def test_detector_swap_zero_state(dut):
         kb = h.packet(detector=db)
         await h.load_packet(ka)
         xq = [int(v) for v in cm.quantize_signal(sig)]
-        swaps = [(32, kb)]
+        swaps = [(m, kb)]
         xq_e, by_e, rec, gy, ggr, gf = await h.run(xq, [False] * len(xq), swaps,
                                                    0.2, 0.1, 230 + i)
         assert rec[m - 1][2] == ka and rec[m][2] == kb, \

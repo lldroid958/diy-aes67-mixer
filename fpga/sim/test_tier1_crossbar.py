@@ -83,7 +83,7 @@ def _u(v, w):
 
 
 def _s(v, w):
-    v = int(v)
+    v = int(v) & ((1 << w) - 1)
     return v - (1 << w) if v & (1 << (w - 1)) else v
 
 
@@ -222,8 +222,7 @@ class _Harness:
             if cyc > budget:
                 raise RuntimeError("stream timeout (handshake deadlock?)")
             if sent in commits and sent not in applied:
-                d.hard_mute.value = 1 if (sent > 0 and (sent - 1) in mute_frames
-                                          and len(got) < sent) else 0
+                d.hard_mute.value = 1 if (len(got) in mute_frames) else 0
                 await self.write_table(commits[sent])
                 await self.commit()
                 applied.add(sent)
@@ -234,8 +233,7 @@ class _Harness:
             d.y_ready.value = yr
             d.x_valid.value = xv
             d.x_in.value = pack_frame(frames[sent]) if xv else 0
-            d.hard_mute.value = 1 if (sent > 0 and (sent - 1) in mute_frames
-                                      and len(got) < sent) else 0
+            d.hard_mute.value = 1 if (len(got) in mute_frames) else 0
             d.route_we.value = 0
             d.route_commit.value = 0
             await Timer(1, units="ns")     # let combinational x_ready settle

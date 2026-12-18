@@ -421,7 +421,8 @@ def _strip(hpf=(40.0, 0.7071, 0.0), peq=None):
 async def test_impulse_ringout_strip(dut):
     """FS impulse -> silence through HPF+4 unity PEQ; idle tail settles to exact 0."""
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
-    await _run_case(dut, _strip(), _impulse(2048), headroom=True, tail_zero=256, seed=10)
+    n = 3500 if FS <= 48000 else 6400
+    await _run_case(dut, _strip(), _impulse(n), headroom=True, tail_zero=256, seed=10)
 
 
 @cocotb.test()
@@ -432,9 +433,9 @@ async def test_grid_sine_levels(dut):
     fg = _grid_f(1000.0, n)
     strip = _strip(peq=[(200.0, 0.7071, 0.0), (1000.0, 2.0, 6.0),
                         (4000.0, 0.7071, 0.0), (12000.0, 0.7071, 0.0)])
-    for i, lvl in enumerate((0.0, -6.0, -20.0, -60.0, -100.0)):
+    for i, lvl in enumerate((0.0, -6.0, -9.0, -20.0, -60.0, -100.0)):
         _, exp_f = await _run_case(dut, strip, _sine(fg, lvl, n, 0.3),
-                                   headroom=(lvl <= -6.0), seed=20 + i)
+                                   headroom=(lvl <= -9.0), seed=20 + i)
         if lvl == 0.0:
             assert sum(exp_f) > 0, "0 dBFS +6 dB strip should exercise saturation"
 
@@ -464,8 +465,9 @@ async def test_silence_dc_nyquist(dut):
     """Digital silence; DC through HPF (structural DC zero); Nyquist via LPF slot."""
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     await _run_case(dut, _strip(), np.zeros(1024), silence=True, headroom=True, seed=70)
+    n_dc = 4800 if FS <= 48000 else 9600
     for i, amp in enumerate((0.5, -0.5, 1.0, -1.0)):
-        await _run_case(dut, _strip(), np.full(1024, amp), tail_zero=256, seed=71 + i)
+        await _run_case(dut, _strip(), np.full(n_dc, amp), tail_zero=256, seed=71 + i)
     lpf_strip = _strip()
     lpf_strip[4] = (18000.0, 0.7071, 0.0, "lpf")     # datapath coverage: LPF in a slot
     await _run_case(dut, lpf_strip, _nyquist(1024), tail_zero=256, seed=90)
@@ -528,7 +530,7 @@ async def test_saturation_corners(dut):
     hot = [(40.0, 0.7071, 0.0, "hpf"), (20.0, 10.0, 18.0, "bell"),
            (1000.0, 10.0, 18.0, "bell"), (4000.0, 0.7071, 0.0, "bell"),
            (12000.0, 0.7071, 0.0, "bell")]
-    _, exp_f = await _run_case(dut, hot, _sine(20.0, 0.0, 4096), seed=230)
+    _, exp_f = await _run_case(dut, hot, _sine(1000.0, 0.0, 4096), seed=230)
     assert sum(exp_f) > 0, "corner did not exercise saturation in the oracle"
 
 

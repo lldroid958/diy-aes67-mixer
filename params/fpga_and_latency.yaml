@@ -82,6 +82,20 @@ fpga:
     dry_align_delay_samples: 20
     watchdog_crossfade_samples: 4
 
+  lvds_expansion:
+    status: PENDING_DECISION
+    gap: GAP-13
+    banks_reserved_by: ECO-001
+    banks: [34, 16]
+    ports_available: 2
+    third_party_accessible: true
+    devkit_planned: true
+    connector_buffers_required: true
+    connector_esd_required: true
+    protocol_published: true
+    device_id_and_versioning_required: true
+    connector_standard: "TBD (SYZYGY vs 26-pin MDR vs Mini-SAS HD)"
+
 latency_budget_ms:
   status: PENDING_MEASUREMENT
   analog_to_analog_fpga_48k: [0.35, 0.65]

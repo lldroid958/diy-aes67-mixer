@@ -1,0 +1,45 @@
+# -----------------------------------------------------------------------------
+# m3a_pilot_top — SymbiYosys formal harness (bmc + cover), smtbmc z3.
+#
+# Properties: fpga/sim/m3a_pilot_top_formal.sv (top wrapper + control-faithful
+#             biquad abstraction).  Numeric bit-exactness is Tier-1 / Gate B1
+#             (test_tier1_m3a.py).  Elaborated at NUM_CHANNELS=2, N_SRC=2, N_DST=2,
+#             RAMP_SAMPLES=4, SEQ_BAND=1, SEQ_MAC=1 via chparam (formal-friendly).
+#
+# Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
+#   python3 fpga/sim/gen_comp_luts.py        # writes fpga/rtl/comp_luts.svh
+#   sby --prefix build/m3a_formal -f fpga/sim/m3a_pilot_top.sby bmc cover
+# Results: NOT RUN — PENDING LOCAL VERIFICATION (AGENTS.md Sec.2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 36
+bmc: timeout 300
+cover: mode cover
+cover: depth 48
+cover: timeout 300
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -sv -I fpga/rtl fpga/rtl/compressor_core.sv fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv
+read_verilog -sv -formal -I fpga/rtl -I fpga/sim fpga/sim/m3a_pilot_top_formal.sv
+chparam -set NUM_CHANNELS 2 -set N_SRC 2 -set N_DST 2 -set RAMP_SAMPLES 4 -set SEQ_CYCLES_PER_BAND 1 -set SEQ_CYCLES_PER_MAC 1 m3a_pilot_top
+expose m3a_pilot_top/w:hold_valid m3a_pilot_top/w:cp_pend m3a_pilot_top/w:cp_commit_r m3a_pilot_top/w:route_commit_r m3a_pilot_top/w:rt_pend m3a_pilot_top/w:rt_target m3a_pilot_top/w:in_count m3a_pilot_top/w:xb_count m3a_pilot_top/w:xb_in_fire
+prep -top m3a_pilot_top_formal
+cutpoint compressor_core/w:ycl compressor_core/w:grn compressor_core/w:r_grn compressor_core/w:Pn compressor_core/w:r_pn compressor_core/w:sat_comb
+cutpoint tdm_crossbar_router/w:acc_tot tdm_crossbar_router/w:y_final tdm_crossbar_router/w:sat_final
+opt_clean
+
+[files]
+fpga/rtl/compressor_core.sv           fpga/rtl/compressor_core.sv
+fpga/rtl/tdm_crossbar_router.sv       fpga/rtl/tdm_crossbar_router.sv
+fpga/rtl/m3a_pilot_top.sv             fpga/rtl/m3a_pilot_top.sv
+fpga/rtl/comp_luts.svh                fpga/rtl/comp_luts.svh
+fpga/sim/m3a_pilot_top_formal.sv      fpga/sim/m3a_pilot_top_formal.sv

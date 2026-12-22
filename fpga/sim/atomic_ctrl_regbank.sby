@@ -1,0 +1,48 @@
+# -----------------------------------------------------------------------------
+# atomic_ctrl_regbank — SymbiYosys formal harness (bmc + prove + cover),
+#                       smtbmc z3 (crossbar precedent: memory_map + opt -fast).
+#
+# Properties: fpga/sim/atomic_ctrl_regbank_formal.sv (`included inside the RTL
+# under `ifdef FORMAL — NO dut.* hierarchical references, yosys#647 / PR #46).
+# GAP-17 (eco/ECO-003 §2.4): reset, shadow-write isolation, frame-boundary
+# atomic commit (all regs + epoch, one edge), 1-cycle commit_applied iff,
+# zero-active-until-first-commit, saturating conflict counter, readback.
+# Elaborated at NUM_REGS=3 (non-power-of-2 => address guard exercised),
+# DATA_W=32 (4 byte lanes), EPOCH_W=4 via chparam (formal-friendly; the 32-reg
+# default configuration is covered by the Icarus TB scoreboard).
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby -f fpga/sim/atomic_ctrl_regbank.sby                 # all tasks
+#   sby --prefix build/atomic_ctrl_formal -f fpga/sim/atomic_ctrl_regbank.sby prove
+# Results: PENDING_VERIFICATION unless explicitly reported (AGENTS.md §2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 32
+bmc: timeout 600
+prove: mode prove
+prove: depth 6
+prove: timeout 600
+cover: mode cover
+cover: depth 32
+cover: timeout 600
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/atomic_ctrl_regbank.sv
+chparam -set NUM_REGS 3 -set DATA_W 32 -set EPOCH_W 4 -set ADDR_W 2 atomic_ctrl_regbank
+prep -top atomic_ctrl_regbank
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/atomic_ctrl_regbank.sv fpga/rtl/atomic_ctrl_regbank.sv
+fpga/sim/atomic_ctrl_regbank_formal.sv fpga/sim/atomic_ctrl_regbank_formal.sv

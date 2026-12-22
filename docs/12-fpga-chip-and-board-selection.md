@@ -78,7 +78,7 @@ Smaller packages (`FTG256`, `CSG324`) only expose `3` I/O banks (`~72` different
 
 | Artix-7 Bank | Assigned Interface | $V_{CCO}$ | Clocking Resources Used |
 |---|---|---|---|
-| **Bank 216 (GTP)** | **PCIe Gen2 ×1 (`GAP-11`)** via TB4 to M4 Mac mini VST3 Host (`32×32` @ `96 kHz`, [docs/14](14-m4-mac-thunderbolt-pcie-vst3-host.md)) + `3` spare GTP lanes | `1.0 V` / `1.2 V` (`MGTAVCC`/`MGTAVTT`) | `MGTREFCLK0_216` (`100 MHz` HCSL, `F6/E6`) |
+| **Bank 216 (GTP)** | **PCIe Gen2 ×1 (`GAP-11`)** to M4 Mac mini (TB4) or Windows PC (`COM-MTHC6` PEG 4.0) VST3 Host (`32×32` @ `96 kHz`, [docs/14](14-m4-mac-thunderbolt-pcie-vst3-host.md)) + `3` spare GTP lanes | `1.0 V` / `1.2 V` (`MGTAVCC`/`MGTAVTT`) | `MGTREFCLK0_216` (`100 MHz` HCSL, `F6/E6`) |
 | **Bank 14** | PHY 1 (`RGMII` recommended, or `SGMII`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
 | **Bank 15** | PHY 2 (`RGMII` recommended, or spare `2.5 V` if Linux forwards control) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
 | **Bank 16** | Spare / Co-Located Stacking Link 2 (`LVDS_25`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |

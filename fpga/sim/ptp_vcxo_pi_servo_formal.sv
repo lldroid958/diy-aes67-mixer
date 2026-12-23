@@ -11,15 +11,17 @@
     assume (f_init_cnt == 2'd2 || rst_n == 1'b0);
   end
 
-  // Operating-point stimulus: kp_q/ki_q are host-loaded config constants, not
-  // per-cycle signals (tb_ptp_vcxo_servo.sv KP_DEF/KI_DEF; twin KP_Q_DEFAULT/
-  // KI_Q_DEFAULT). Pinning them (a) matches the acceptance operating point and
-  // (b) makes err*kp / err*ki constant-coefficient -> BMC tractable. max_step_lsb
-  // stays free (both slew modes still covered). No assertion is relaxed.
+  // Operating-point stimulus (BMC task only: -DPTP_BMC_OPERATING_GAINS).
+  // kp_q/ki_q are host-loaded config constants (tb_ptp_vcxo_servo.sv KP_DEF/
+  // KI_DEF). Pinning makes err*kp / err*ki constant-coefficient -> BMC tractable.
+  // Cover task leaves gains free so the DAC-rail covers stay reachable (~step 12).
+  // max_step_lsb stays free. No assertion is relaxed.
+`ifdef PTP_BMC_OPERATING_GAINS
   always @(posedge clk) begin
     assume (kp_q == 16'd12886);
     assume (ki_q == 16'd966);
   end
+`endif
 
   reg f_pv = 1'b0;
   reg        f_p_rst_n, f_p_sv, f_p_hold, f_p_gm;

@@ -10,16 +10,17 @@ cover
 [options]
 bmc: mode bmc
 bmc: depth 64
-bmc: timeout 900
+bmc: timeout 1200
 cover: mode cover
-cover: depth 600
+cover: depth 48
 cover: timeout 900
 
 [engines]
 smtbmc --nomem z3
 
 [script]
-read -formal ptp_vcxo_pi_servo.sv
+bmc: read -formal -DPTP_BMC_OPERATING_GAINS ptp_vcxo_pi_servo.sv
+cover: read -formal ptp_vcxo_pi_servo.sv
 chparam -set RATE_SHIFT 0 -set PHASE_CLAMP_NS 4095 -set LOCK_COUNT 4 -set P_BLANK_UPDATES 2 ptp_vcxo_pi_servo
 prep -top ptp_vcxo_pi_servo
 

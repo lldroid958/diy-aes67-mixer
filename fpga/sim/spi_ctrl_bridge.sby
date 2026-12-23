@@ -1,0 +1,54 @@
+# -----------------------------------------------------------------------------
+# spi_ctrl_bridge — SymbiYosys formal harness (bmc + prove + cover),
+#                   smtbmc z3 (atomic_ctrl_regbank.sby precedent: memory_map
+#                   + opt -fast). Properties: fpga/sim/spi_ctrl_bridge_formal.sv
+#                   (`included inside the RTL under `ifdef FORMAL — NO dut.*
+#                   hierarchical references, yosys#647 / PR #46).
+#
+# Proven: deselected rx-counter reset; reg_wr_en only from the post-frame
+#   CRC-valid replay (never during reception, never on CRC failure); 1-cycle
+#   reg_wr_en / reg_commit_req pulses; replay-launch gate implies a complete
+#   legal CRC-checked write; counter/index bounds; sticky error flags; IRQ eq.
+# Elaborated small via chparam: REG_NUM_REGS=3 (non-power-of-2 address guard),
+#   REG_ADDR_W=2, EPOCH_W=4, MAX_WORDS=4 (16-byte buffer). ALL inputs free
+#   (incl. SCLK timing) except a 2-cycle power-on reset.
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby -f fpga/sim/spi_ctrl_bridge.sby                 # all tasks
+#   sby --prefix build/spi_ctrl_formal -f fpga/sim/spi_ctrl_bridge.sby prove
+# Results: PENDING_VERIFICATION unless explicitly reported (AGENTS.md §2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 40
+bmc: timeout 900
+prove: mode prove
+prove: depth 6
+prove: timeout 900
+cover: mode cover
+cover: depth 75
+cover: timeout 600
+
+[engines]
+smtbmc z3
+
+[script]
+bmc: read -formal -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
+prove: read -formal -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
+cover: read -formal -DCOVER_FAST -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
+bmc: chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge
+prove: chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge
+cover: chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 2 spi_ctrl_bridge
+prep -top spi_ctrl_bridge
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/spi_ctrl_bridge.sv fpga/rtl/spi_ctrl_bridge.sv
+fpga/sim/spi_ctrl_bridge_formal.sv fpga/sim/spi_ctrl_bridge_formal.sv

@@ -103,6 +103,14 @@ jobs:
             -o build/test_aes67_sdp_sap
           ./build/test_aes67_sdp_sap | tee build/test_aes67_sdp_sap.log
           grep -q "TEST_AES67_SDP_SAP: PASS" build/test_aes67_sdp_sap.log
+      - name: CH32H417 SPI2 control client C99 host test (-Werror)
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/test_fpga_ctrl_spi.c \
+            -o build/test_fpga_ctrl_spi
+          ./build/test_fpga_ctrl_spi | tee build/test_fpga_ctrl_spi.log
+          grep -q "TEST_FPGA_CTRL_SPI: PASS" build/test_fpga_ctrl_spi.log
 
   pdf:
     runs-on: ubuntu-latest
@@ -310,6 +318,11 @@ jobs:
             fpga/rtl/atomic_ctrl_regbank.sv fpga/sim/tb_atomic_ctrl_regbank.sv
           vvp build/tb_atomic_ctrl_regbank.vvp | tee build/tb_atomic_ctrl_regbank.log
           grep -q "TB_ATOMIC_CTRL_REGBANK: PASS" build/tb_atomic_ctrl_regbank.log
+          iverilog -g2012 -o build/tb_spi_ctrl_bridge.vvp \
+            fpga/rtl/atomic_ctrl_regbank.sv fpga/rtl/spi_ctrl_bridge.sv \
+            fpga/sim/tb_spi_ctrl_bridge.sv
+          vvp build/tb_spi_ctrl_bridge.vvp | tee build/tb_spi_ctrl_bridge.log
+          grep -q "TB_SPI_CTRL_BRIDGE: PASS" build/tb_spi_ctrl_bridge.log
       - name: Unit failover crossfader — Icarus directed test
         if: matrix.suite == 'failover'
         run: |
@@ -404,10 +417,11 @@ jobs:
           sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
           sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby
           sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby
-      - name: Run SymbiYosys formal (m3a_pilot_top, ptp_vcxo_pi_servo, tdm8_i2s_framer, atomic_ctrl_regbank, unit_failover_crossfader)
+      - name: Run SymbiYosys formal (m3a_pilot_top, ptp_vcxo_pi_servo, tdm8_i2s_framer, atomic_ctrl_regbank, unit_failover_crossfader, spi_ctrl_bridge)
         run: |
           sby --prefix build/m3a_formal -f fpga/sim/m3a_pilot_top.sby bmc cover
           sby --prefix build/ptp_servo_formal -f fpga/sim/ptp_vcxo_pi_servo.sby bmc cover
           sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby
           sby --prefix build/atomic_ctrl_formal -f fpga/sim/atomic_ctrl_regbank.sby
           sby --prefix build/failover_formal -f fpga/sim/unit_failover_crossfader.sby
+          sby --prefix build/spi_ctrl_formal -f fpga/sim/spi_ctrl_bridge.sby

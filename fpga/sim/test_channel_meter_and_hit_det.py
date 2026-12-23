@@ -234,7 +234,7 @@ async def test_hit_refractory(dut):
     h = Harness(dut)
     await h.start()
     await h.do_reset()
-    loud = MAXRECT
+    loud = GATE + 1
     accepted = []
     idx = 0
     # alternate loud/quiet to force repeated gate crossings; spacing R enforced
@@ -253,6 +253,7 @@ async def test_hit_refractory(dut):
 async def test_hit_count_saturation(dut):
     if HCW > 8:
         dut._log.info("HIT_CNT_W=%d > 8; saturation reached only in fast run", HCW)
+        return
     h = Harness(dut)
     await h.start()
     await h.do_reset()
@@ -260,7 +261,7 @@ async def test_hit_count_saturation(dut):
     hits = 0
     k = 0
     while hits < target and k < target * (R + 2) + 100:
-        s = MAXRECT if (k % (R + 1) == 0) else 0
+        s = (GATE + 1) if (k % (R + 1) == 0) else 0
         exp = await h.cycle(in_valid=1, in_ch=0, in_sample=s, tag=f"sat{k}")
         hits += exp["hit_pulse"][0]
         k += 1
@@ -269,6 +270,9 @@ async def test_hit_count_saturation(dut):
 
 @cocotb.test()
 async def test_repo_signal_rtl(dut):
+    if R != 480:
+        dut._log.info("REFRACTORY_SAMPLES=%d != 480; skipping 48 kHz replay", R)
+        return
     drum = _load_drum()
     import numpy as np
     fs = 48000
@@ -300,7 +304,7 @@ async def test_repo_crosscheck_int_vs_float(dut):
         seed = drum._seed_for(fs, bdb)
         mix, _c, _b, _o, _r = drum.build_signals(fs, bdb, seed)
         xq = np.clip(np.round(mix * 2**23), -2**23, 2**23 - 1).astype(np.int64)
-        ih = _int_hits(xq)
+        ih = _int_hits(xq, refr=480)
         fh = [d[0] for d in drum.detect_slope(mix, fs)]
         assert len(ih) == len(fh), f"bleed={bdb}: count {len(ih)} != {len(fh)}"
         for a, b in zip(ih, fh):

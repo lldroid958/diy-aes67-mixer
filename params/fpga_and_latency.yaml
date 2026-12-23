@@ -84,7 +84,7 @@ fpga:
 
   lvds_expansion:
     status: PENDING_DECISION
-    gap: GAP-13
+    gap: GAP-19
     banks_reserved_by: ECO-001
     banks: [34, 16]
     ports_available: 2

@@ -1,6 +1,6 @@
 # 16 — Open Third-Party LVDS Expansion Ports & Development Kit
 
-> **Status:** `PENDING_DECISION` (`GAP-13`) — Preserves all locked `ECO-001` Artix-7 I/O bank allocations (`Bank 34` and `Bank 16`, both `2.5 V` `LVDS_25`) while extending **all external LVDS ports** to third-party hardware builders via a published open protocol, connector-side hardware protection, and an official Development Kit.
+> **Status:** `PENDING_DECISION` (`GAP-19`) — Preserves all locked `ECO-001` Artix-7 I/O bank allocations (`Bank 34` and `Bank 16`, both `2.5 V` `LVDS_25`) while extending **all external LVDS ports** to third-party hardware builders via a published open protocol, connector-side hardware protection, and an official Development Kit.
 
 ---
 
@@ -63,7 +63,7 @@ No external LVDS connector pin may wire directly to an Artix-7 ball. Every exter
   Sideband I2C/IRQ ◄─────►   fail-safe + OE gate)        IEC 61000-4-2)  + PRSNT_N / ID EEPROM
 ```
 
-1. **External LVDS Buffers / Repeaters (`PENDING_DECISION` — `GAP-13`):**
+1. **External LVDS Buffers / Repeaters (`PENDING_DECISION` — `GAP-19`):**
    - Place dedicated LVDS line drivers/receivers or high-speed differential repeaters (e.g., `TI DS90LV047A`/`DS90LV048A`, `SN65LVDS386`/`387`, or `DS25BRxxx`-class redrivers depending on final per-lane bit rate) adjacent to each connector.
    - **Why:**
      - Decouples external ANSI/TIA/EIA-644 LVDS electrical signaling (`1.2 V` common-mode, `±350 mV` differential) from Artix-7 `LVDS_25` bank voltage constraints, preserving 100% third-party electrical compatibility across future FPGA swaps.
@@ -73,14 +73,14 @@ No external LVDS connector pin may wire directly to an Artix-7 ball. Every exter
    - Place ultra-low-capacitance (`≤ 0.5 pF` per line) bidirectional ESD arrays (e.g., `TPD4E05U06`, `RClamp0524P`, or equivalent `IEC 61000-4-2` contact/air-rated arrays) directly at the connector pins, routed with flow-through differential impedance matching (`100 Ω ±10%`).
 3. **Sideband & Fault Isolation:**
    - Protect low-speed sideband lines (`I2C` DNA/ID bus, `PRSNT_N`, `FAULT_N`/`IRQ_N`, `RESET_N`) with series current-limiting resistors, ESD diodes, and open-drain level-shifting/buffering (e.g., `TCA9517` / `PCA9517` or `I2C` mux such as `TCA9543A`) so a shorted third-party board cannot lock up the mixer's main `CH32H417` `I2C1` converter bus.
-4. **Power Policy (Open Choice in `GAP-13`):**
+4. **Power Policy (Open Choice in `GAP-19`):**
    - **Default Safe Rule:** Either **no bulk power** is carried on cabled external LVDS ports (self-powered third-party devices only, zero back-powering risk), **or** any auxiliary rail (e.g., for internal SYZYGY mezzanine cards or low-power ID EEPROM pull-ups) is gated by a current-limited **eFuse / load switch** with fault reporting to `CH32H417` and reverse-current blocking.
 
 ---
 
 ## 5. Published Open LVDS Wire Protocol
 
-Instead of exposing a raw pinout, all LVDS ports speak a **public, versioned synchronous audio + control protocol** (`LVDS-EXP v1.x`, exact bit-level frame table frozen before `GAP-13` closes):
+Instead of exposing a raw pinout, all LVDS ports speak a **public, versioned synchronous audio + control protocol** (`LVDS-EXP v1.x`, exact bit-level frame table frozen before `GAP-19` closes):
 
 ### 5.1 Clocking & Superframe Sync
 - **Source-Synchronous Data Links:** Each port forwards `TX_CLK` (driven via `OSERDESE2` from the mixer's `24.576 MHz` PTP-disciplined VCXO `MMCM` domain) alongside `4×` TX data lanes, and receives `RX_CLK` (captured via localized `MRCC`/`SRCC` `BUFIO + BUFR` + `ISERDESE2` into an async FIFO) alongside `4×` RX data lanes.
@@ -115,9 +115,9 @@ Every compliant third-party module identifies itself cleanly before audio unmute
 
 ---
 
-## 6. Connector & Mechanical Architecture (`GAP-13` — `PENDING_DECISION`)
+## 6. Connector & Mechanical Architecture (`GAP-19` — `PENDING_DECISION`)
 
-Before locking the mainboard schematic and rear-panel mechanical cutouts, `GAP-13` must select the physical connector strategy for Port 1 (`Bank 34`) and Port 2 (`Bank 16`):
+Before locking the mainboard schematic and rear-panel mechanical cutouts, `GAP-19` must select the physical connector strategy for Port 1 (`Bank 34`) and Port 2 (`Bank 16`):
 
 | Option | Physical Standard | Pros | Tradeoffs / Considerations |
 |---|---|---|---|

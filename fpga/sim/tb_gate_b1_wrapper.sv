@@ -166,7 +166,7 @@ module tb_gate_b1_wrapper;
   endtask
 
   task automatic recv_pkt;
-    integer i; reg [7:0] c, magic, ll, lh;
+    integer i; reg [7:0] c, magic, ll, lh, btmp;
     begin
       uart_rx_byte(magic);
       if (magic !== 8'hB1) begin errors = errors + 1; $display("FAIL: resp magic %02x @%0t", magic, $time); end
@@ -174,7 +174,7 @@ module tb_gate_b1_wrapper;
       rlen = ll | (lh << 8);
       c = crc8_byte(8'h00, rop); c = crc8_byte(c, rseq);
       c = crc8_byte(c, ll); c = crc8_byte(c, lh);
-      for (i = 0; i < rlen; i = i + 1) begin uart_rx_byte(rbuf[i]); c = crc8_byte(c, rbuf[i]); end
+      for (i = 0; i < rlen; i = i + 1) begin uart_rx_byte(btmp); rbuf[i] = btmp; c = crc8_byte(c, btmp); end
       uart_rx_byte(magic);
       if (magic !== c) begin errors = errors + 1; $display("FAIL: resp CRC got %02x exp %02x @%0t", magic, c, $time); end
     end

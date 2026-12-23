@@ -487,17 +487,17 @@ module tb_pcie_insert_reset;
       end
     join
     y_ready = 1'b1; tx_ready = 1'b1;
-    wait_out0(40);
-    if (oc !== 40) begin errors = errors + 1; $display("FAIL: D drop/dup oc=%0d exp=40 @%0t", oc, $time); end
-    for (i = 20; i < 40; i = i + 1)
+    wait_out0(50);
+    if (oc !== 50) begin errors = errors + 1; $display("FAIL: D drop/dup oc=%0d exp=50 @%0t", oc, $time); end
+    for (i = 20; i < 50; i = i + 1)
       for (j = 0; j < NC0; j = j + 1)
         if (yq[i*NC0+j] !== x0_word(i-20, j)) begin
           errors = errors + 1; $display("FAIL: D stall unity n=%0d ch%0d @%0t", i, j, $time);
         end
     chk_known;
 
-    oc = 0; nsent = 0; mode0 = 0; imp0 = 0;
-    for (i = 0; i < 4; i = i + 1) send0(i);
+    oc = 0; mode0 = 0; imp0 = 0;
+    for (i = 0; i < 4; i = i + 1) send0(nsent);
     @(negedge clk);
     begin : mid_reset
       reg [31:0] cap;

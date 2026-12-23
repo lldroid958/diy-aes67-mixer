@@ -424,7 +424,9 @@ module compressor_core #(
   end
 
 `ifdef FORMAL
+`ifndef M3A_TOP_FORMAL
 `include "compressor_core_formal.sv"
+`endif
 `endif
 
 endmodule

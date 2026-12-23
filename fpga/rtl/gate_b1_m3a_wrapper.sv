@@ -222,6 +222,7 @@ module gate_b1_m3a_wrapper #(
       cfg_we_r <= 1'b0; cfg_commit_r <= 1'b0; pat_we <= 1'b0;
       crc_pulse <= 1'b0; cfg_pulse <= 1'b0; len_pulse <= 1'b0;
       opcode_pulse <= 1'b0; busy_pulse <= 1'b0;
+      if (p_resp_req && p_ack) p_resp_req <= 1'b0;
       case (p_state)
         P_IDLE: if (fifo_avail) begin
                   parser_pop <= 1'b1;
@@ -439,7 +440,8 @@ module gate_b1_m3a_wrapper #(
   localparam int RS_IDLE=0, RS_RUN=1, RS_DONE=2;
   localparam int IP_INIT=0, IP_WAIT=1, IP_PRESENT=2, IP_OFF=3;
   logic [1:0]  run_state, in_phase;
-  logic [15:0] run_n_reg, sent, rd_addr, wdog;
+  logic [15:0] run_n_reg, sent, rd_addr;
+  logic [20:0] wdog;
   logic        sat_seen;
   wire logic   cap_fire = dut_yv && (run_state != RS_IDLE[1:0]);
   wire logic   in_fire  = dut_xv && dut_xr;
@@ -460,7 +462,7 @@ module gate_b1_m3a_wrapper #(
   always_ff @(posedge clk100) begin
     if (srst) begin
       run_state <= RS_IDLE[1:0]; in_phase <= IP_INIT[1:0];
-      run_n_reg <= 16'd0; sent <= 16'd0; rd_addr <= 16'd0; wdog <= 16'd0;
+      run_n_reg <= 16'd0; sent <= 16'd0; rd_addr <= 16'd0; wdog <= 21'd0;
       cap_count <= 16'd0; sat_seen <= 1'b0; run_done_sticky <= 1'b0; run_timeout <= 1'b0;
       timeout_pulse <= 1'b0; r_resp_req <= 1'b0;
       pat_raddr <= '0;
@@ -471,7 +473,7 @@ module gate_b1_m3a_wrapper #(
         RS_IDLE: begin
           r_resp_req <= 1'b0;
           if (run_start) begin
-            run_n_reg <= run_n; sent <= 16'd0; rd_addr <= 16'd0; wdog <= 16'd0;
+            run_n_reg <= run_n; sent <= 16'd0; rd_addr <= 16'd0; wdog <= 21'd0;
             cap_count <= 16'd0; sat_seen <= 1'b0; run_timeout <= 1'b0;
             run_done_sticky <= 1'b0; in_phase <= IP_INIT[1:0];
             run_state <= RS_RUN[1:0];
@@ -482,7 +484,7 @@ module gate_b1_m3a_wrapper #(
             cap_count <= cap_count + 16'd1;
             sat_seen <= sat_seen | (|dut_sat_flag) | (|dut_sat_strip);
           end
-          if (in_fire || cap_fire) wdog <= 16'd0; else wdog <= wdog + 16'd1;
+          if (in_fire || cap_fire) wdog <= 21'd0; else wdog <= wdog + 21'd1;
           if (sent < run_n_reg) begin
             case (in_phase)
               IP_INIT: begin
@@ -499,7 +501,7 @@ module gate_b1_m3a_wrapper #(
           end
           if ((cap_count + (cap_fire ? 16'd1 : 16'd0)) == run_n_reg)
             run_state <= RS_DONE[1:0];
-          if (wdog >= WDOG_LIMIT[15:0]) begin
+          if (wdog >= WDOG_LIMIT[20:0]) begin
             run_timeout <= 1'b1; timeout_pulse <= 1'b1; run_state <= RS_DONE[1:0];
           end
         end

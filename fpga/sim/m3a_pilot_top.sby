@@ -28,12 +28,10 @@ cover: timeout 300
 smtbmc z3
 
 [script]
-read_verilog -sv -defer -I fpga/rtl fpga/rtl/compressor_core.sv fpga/rtl/tdm_crossbar_router.sv
+read_verilog -sv -formal -DM3A_TOP_FORMAL -defer -I fpga/rtl fpga/rtl/compressor_core.sv fpga/rtl/tdm_crossbar_router.sv
 read_verilog -sv -formal -defer -I fpga/rtl fpga/rtl/m3a_pilot_top.sv
 read_verilog -sv -formal -defer -I fpga/rtl -I fpga/sim fpga/sim/m3a_pilot_top_formal.sv
 prep -top m3a_pilot_top_formal
-cutpoint *compressor_core*/w:ycl *compressor_core*/w:grn *compressor_core*/w:r_grn *compressor_core*/w:Pn *compressor_core*/w:r_pn *compressor_core*/w:sat_comb
-cutpoint *tdm_crossbar_router*/w:acc_tot *tdm_crossbar_router*/w:y_final *tdm_crossbar_router*/w:sat_final
 opt_clean
 
 [files]

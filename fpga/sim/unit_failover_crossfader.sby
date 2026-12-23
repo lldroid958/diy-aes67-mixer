@@ -1,0 +1,39 @@
+# -----------------------------------------------------------------------------
+# unit_failover_crossfader -- SymbiYosys formal harness (bmc + cover), smtbmc z3.
+#   GAP-12 failover crossfader control + ramp/clamp properties.
+#
+# Properties: fpga/sim/unit_failover_crossfader_formal.sv (`included under
+#   `ifdef FORMAL). Numeric bit-exactness vs the 64-bit reference is owned by the
+#   Icarus TB (tb_unit_failover_crossfader.sv). Elaborated at HB_TIMEOUT_CYCLES=8,
+#   RECOVER_HOLD_SAMPLES=4 via chparam (formal-friendly; default 1024/16 covered
+#   by the TB). No arrays => no memory_map needed.
+#
+# Run (repo root; artifacts under build/, AGENTS.md S2.3):
+#   sby --prefix build/failover_formal -f fpga/sim/unit_failover_crossfader.sby
+#   sby -f fpga/sim/unit_failover_crossfader.sby            # runs bmc + cover
+# Results: PENDING CI -- not executed in the authoring environment (AGENTS S2.1).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 40
+bmc: timeout 300
+cover: mode cover
+cover: depth 40
+cover: timeout 300
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/unit_failover_crossfader.sv
+chparam -set HB_TIMEOUT_CYCLES 8 -set RECOVER_HOLD_SAMPLES 4 unit_failover_crossfader
+prep -top unit_failover_crossfader
+
+[files]
+fpga/rtl/unit_failover_crossfader.sv fpga/rtl/unit_failover_crossfader.sv
+fpga/sim/unit_failover_crossfader_formal.sv fpga/sim/unit_failover_crossfader_formal.sv

@@ -233,15 +233,15 @@ module tb_spi_ctrl_bridge;
 
   task automatic chk_xfree;
     begin
-      if ($isunknown({spi_miso, irq_n, reg_wr_en, reg_wr_addr, reg_wr_data,
-                      reg_wr_be, reg_commit_req, reg_commit_epoch,
-                      reg_rd_addr, reg_rd_sel_shadow, active_regs,
-                      active_epoch, commit_pending, commit_applied,
-                      shadow_dirty, drop_conflict_cnt, reg_rd_data})) begin
-        $display("XDEBUG: miso=%b irq_n=%b wr_en=%b wr_addr=%b wr_data=%h wr_be=%b creq=%b cepoch=%h raddr=%b rsel=%b aepoch=%h cpend=%b cappl=%b sdirty=%b drop=%h rdata=%h",
+      if ((^{spi_miso, irq_n, reg_wr_en, reg_wr_addr, reg_wr_data,
+             reg_wr_be, reg_commit_req, reg_commit_epoch,
+             reg_rd_addr, reg_rd_sel_shadow, active_regs,
+             active_epoch, commit_pending, commit_applied,
+             shadow_dirty, drop_conflict_cnt, reg_rd_data}) === 1'bx) begin
+        $display("XDEBUG: miso=%b irq_n=%b wr_en=%b wr_addr=%b wr_data=%h wr_be=%b creq=%b cepoch=%h raddr=%b rsel=%b act_xor=%b aepoch=%h cpend=%b cappl=%b sdirty=%b drop=%h rdata=%h",
                  spi_miso, irq_n, reg_wr_en, reg_wr_addr, reg_wr_data,
                  reg_wr_be, reg_commit_req, reg_commit_epoch,
-                 reg_rd_addr, reg_rd_sel_shadow, active_epoch,
+                 reg_rd_addr, reg_rd_sel_shadow, ^active_regs, active_epoch,
                  commit_pending, commit_applied, shadow_dirty,
                  drop_conflict_cnt, reg_rd_data);
         $fatal(1, "FAIL: X/Z on outputs @%0t", $time);

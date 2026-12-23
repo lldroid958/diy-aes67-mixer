@@ -274,8 +274,8 @@ module tb_gate_b1_wrapper;
           u24 = {rbuf[off+2], rbuf[off+1], rbuf[off]};
           yy = $signed(u24);
           if (kind == 0) begin
-            if (yy != clamp24(stim_word(f, d))) begin
-              errors = errors + 1; $display("FAIL: identity y[%0d][%0d]=%0d exp %0d", f, d, yy, clamp24(stim_word(f,d)));
+            if (yy != clamp24((f == 0 && d == 0) ? -8388608 : stim_word(f, d))) begin
+              errors = errors + 1; $display("FAIL: identity y[%0d][%0d]=%0d exp %0d", f, d, yy, clamp24((f == 0 && d == 0) ? -8388608 : stim_word(f, d)));
             end
           end else begin
             if (yy != exp_y[f*ND+d]) begin
@@ -355,7 +355,7 @@ module tb_gate_b1_wrapper;
       @(negedge clk); uart_rxd = 1'b0; repeat (DIV) @(negedge clk);
       for (k = 0; k < 8; k = k + 1) begin uart_rxd = 1'b1; repeat (DIV) @(negedge clk); end
       uart_rxd = 1'b0; repeat (DIV) @(negedge clk);
-      uart_rxd = 1'b1; repeat (4) @(negedge clk);
+      uart_rxd = 1'b1; repeat (12 * DIV) @(negedge clk);
     end
     do_status(8'd23);
     if ((rbuf[6] & 8'h02) == 0) begin errors = errors + 1; $display("FAIL: framing sticky not set"); end

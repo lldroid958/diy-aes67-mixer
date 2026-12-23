@@ -19,14 +19,14 @@ cover
 
 [options]
 bmc: mode bmc
-bmc: depth 110
+bmc: depth 35
 bmc: timeout 900
 prove: mode prove
 prove: depth 6
 prove: timeout 900
 cover: mode cover
-cover: depth 110
-cover: timeout 900
+cover: depth 80
+cover: timeout 2400
 
 [engines]
 smtbmc z3

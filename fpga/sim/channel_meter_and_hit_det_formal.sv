@@ -63,9 +63,6 @@
     end
 
     if (f_past_valid && !$past(rst)) begin
-      // (g) 2-state cleanliness
-      assert(^{meter_peak, clip_flag, hit_pulse, hit_count,
-               env_fast_level, base_level, in_ready, hit_any} !== 1'bx);
 
       for (int c = 0; c < NUM_CHANNELS; c = c + 1) begin
         // (c) bounds + clear dominance

@@ -3,7 +3,7 @@
 Canonical tracker for external-agent (e.g., Qwen) handoffs. Per [AGENTS.md](../AGENTS.md) Section 4, **every agent must check both `gh pr list --state open` (live source of truth for open work) and this file before issuing or checking in a handoff, and update this file only in dedicated tracker-sync PRs (or post-merge)**.
 
 **Public Repository:** `https://github.com/lldroid958/diy-aes67-mixer`  
-**Current `main` Base:** `df9d5fa` (PRs `#1`–`#52`, `#56` merged)
+**Current `main` Base:** `dcd5ef0` (PRs `#1`–`#52`, `#54`, `#56`, `#61` merged)
 
 ---
 
@@ -12,7 +12,6 @@ Canonical tracker for external-agent (e.g., Qwen) handoffs. Per [AGENTS.md](../A
 | ID | Task | Target Files | Status | Verification | PR |
 |---|---|---|---|---|---|
 | **B3-T1** | Full CI Integration (`PRs #41–#52`) & `tdm8_i2s_framer` Formal/TX Fix | `.github/workflows/ci.yml`, `fpga/rtl/tdm8_i2s_framer.sv`, `fpga/sim/tdm8_i2s_framer_formal.sv`, `fpga/sim/tdm8_i2s_framer.sby` | `PR_OPEN` | CI running (`spec-and-bench-ci`) | `#53` (and `#55`) |
-| **B3-T2** | `GAP-13` Control Surface Metadata Schema (`ECO-002`) | `params/control_metadata.yaml`, `tools/check_control_metadata.py`, `spec/sections/d-network-control-and-stacking.md`, `eco/ECO-002-control-surface-metadata.md` | `PR_OPEN` | CI queued | `#54` |
 | **B3-T3** | `CH32H417` ↔ FPGA `SPI2` Control Bridge & `atomic_ctrl_regbank` Client | `fpga/rtl/spi_ctrl_bridge.sv`, `fpga/sim/tb_spi_ctrl_bridge.sv`, `fpga/sim/spi_ctrl_bridge.{sby,_formal.sv}`, `firmware/ch32h417/fpga_ctrl_spi.{h,c}`, `firmware/ch32h417/test_fpga_ctrl_spi.c` | `PR_OPEN` | CI queued | `#57` |
 
 ---
@@ -28,6 +27,11 @@ Canonical tracker for external-agent (e.g., Qwen) handoffs. Per [AGENTS.md](../A
 ---
 
 ## Completed Handoffs
+
+### Batch 3
+| ID | Task | Status | PR |
+|---|---|---|---|
+| **B3-T2** | `GAP-13` Control Surface Metadata Schema (`ECO-002`) | `MERGED` | `#54` |
 
 ### Batch 2
 | ID | Task | Status | PR |

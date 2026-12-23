@@ -27,3 +27,10 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 - Run `python3 tools/check_params.py` (must print `PARAMS OK` and valid status counts).
 - Run `python3 tools/export_json.py` if `params/*.yaml` changed (do not commit `build/`).
 - If modifying `benchmarks/stm32h723-dsp/`, keep `host_test.c` passing (`COVERAGE OK`).
+
+## 4. Handoff & Verification Rules
+1. **Always update the handoff tracker (`eco/HANDOFF_TRACKER.md`):** Before issuing any new external-agent handoff, check `eco/HANDOFF_TRACKER.md` to ensure no active `AWAITING_RESPONSE` task overlaps; update `eco/HANDOFF_TRACKER.md` immediately whenever a task is handed off, checked in, verified, or merged.
+2. **Read-only external access:** External agents (e.g., Qwen) read `https://github.com/lldroid958/diy-aes67-mixer` and return complete, runnable files (never assume write access).
+3. **Assumptions & zero fallbacks:** All non-repo estimates must be tagged `# ASSUMPTION:`, and `params/*.yaml` loaders must use zero silent fallbacks (`fallback_count == 0`).
+4. **Local verification before PR:** Every returned deliverable must pass tests locally before opening a PR.
+5. **Protected layers:** Handoff tasks must never modify `spec/`, `params/`, `freeze/`, `reference/vectors/*.json`, or `fpga/golden/` without a formal ECO.

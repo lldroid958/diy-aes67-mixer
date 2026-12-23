@@ -784,7 +784,7 @@ async def _run_case(dut, strips, comps, routes, sig, *, eq_swaps=(), comp_swaps=
     es = [(f, c, b, h.eqkey(spec)) for (f, c, b, spec) in eq_swaps]
     cs = [(f, c, h.cpkey(kw)) for (f, c, kw) in comp_swaps]
     esh = [(f, c, b, h.eqkey(spec)) for (f, c, b, spec) in eq_shadow]
-    csh = [(f, c, kw) for (f, c, kw) in comp_shadow]
+    csh = [(f, c, h.cpkey(kw)) for (f, c, kw) in comp_shadow]
     await h.run(frames, routes, es, cs, byp_eq, byp_band, byp_comp,
                 stall_p, gap_p, seed, mute_frames,
                 edge_commits=edge_commits, eq_shadow=esh, comp_shadow=csh,

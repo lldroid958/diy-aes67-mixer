@@ -137,6 +137,11 @@ module tdm8_i2s_framer #(
   logic [N_SLOTS*AUDIO_BITS-1:0] rx_frame_buf;
 
   logic [N_SLOTS*AUDIO_BITS-1:0] next_shift_frame;
+  logic [BCLK_W-1:0]             next_tx_bclk_cnt;
+  logic [SLOT_W-1:0]             next_tx_slot_cnt;
+  logic [BIT_W-1:0]              next_tx_bit_cnt;
+  logic [SLOT_W-1:0]             next_eff_slot;
+  logic [BIT_W-1:0]              next_eff_bit;
   logic                          frame_wrap_fall;
 
   assign frame_wrap_fall = bclk_fall_en && (!started_once || (tx_bclk_cnt == FRAME_BCLK - 1));
@@ -204,12 +209,6 @@ module tdm8_i2s_framer #(
             sd_out <= 1'b0;
           end
         end else begin
-          logic [BCLK_W-1:0] next_tx_bclk_cnt;
-          logic [SLOT_W-1:0] next_tx_slot_cnt;
-          logic [BIT_W-1:0]  next_tx_bit_cnt;
-          logic [SLOT_W-1:0] next_eff_slot;
-          logic [BIT_W-1:0]  next_eff_bit;
-
           if (tx_bit_cnt == SLOT_BITS - 1) begin
             next_tx_bit_cnt  = '0;
             next_tx_slot_cnt = tx_slot_cnt + 1'b1;

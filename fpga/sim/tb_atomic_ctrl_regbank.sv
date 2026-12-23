@@ -158,8 +158,8 @@ module tb_atomic_ctrl_regbank;
 
   task automatic compare_all;
     begin
-      if ($isunknown({active_regs, active_epoch, commit_pending, commit_applied,
-                      drop_conflict_cnt, shadow_dirty, rd_data})) begin
+      if ((^{active_regs, active_epoch, commit_pending, commit_applied,
+             drop_conflict_cnt, shadow_dirty, rd_data}) === 1'bx) begin
         errors = errors + 1;
         $display("FAIL: X/Z on outputs @%0t", $time);
       end
@@ -236,8 +236,8 @@ module tb_atomic_ctrl_regbank;
 
   task automatic chk_reset_state;
     begin
-      if ($isunknown({active_regs, active_epoch, commit_pending, commit_applied,
-                      drop_conflict_cnt, shadow_dirty, rd_data})) begin
+      if ((^{active_regs, active_epoch, commit_pending, commit_applied,
+             drop_conflict_cnt, shadow_dirty, rd_data}) === 1'bx) begin
         errors = errors + 1; $display("FAIL: X/Z on outputs post-reset @%0t", $time); end
       if (active_regs !== {TOTAL_W{1'b0}}) begin
         errors = errors + 1; $display("FAIL: active_regs not cleared @%0t", $time); end

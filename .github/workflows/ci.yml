@@ -328,7 +328,7 @@ jobs:
       - name: Install Yosys, Z3, and SymbiYosys
         run: |
           sudo apt-get update
-          sudo apt-get install -y yosys z3 git make python3
+          sudo apt-get install -y yosys z3 git make python3 python3-numpy
           git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
           sudo make -C /tmp/sby install
       - name: Run SymbiYosys formal (svf_tpt_band, compressor_core, halfband_fir & tdm_crossbar_router)

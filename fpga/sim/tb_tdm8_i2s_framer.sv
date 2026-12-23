@@ -71,23 +71,25 @@ module tb_tdm8_i2s_framer;
   logic [B_SLOTS*24-1:0] b_gold_sr;
   int                    b_sr_bit;
 
-  always @(negedge b_bclk) begin
+  always @(posedge b_bclk) begin
     if (!rst_n) begin
       b_sr_bit  <= 0;
       b_gold_sr <= '0;
     end else begin
       if (b_fsync) begin
-        b_sr_bit <= 0;
-      end
-      if ((b_sr_bit % 32) >= 24) begin
-        if (b_sd_out !== 1'b0) begin
-          $display("ERROR [GOLD-PAD]: B non-zero pad bit at sr_bit=%0d val=%b", b_sr_bit, b_sd_out);
-          errors = errors + 1;
+        b_gold_sr[23] <= b_sd_out;
+        b_sr_bit      <= 1;
+      end else if (b_sr_bit > 0 && b_sr_bit < 256) begin
+        if ((b_sr_bit % 32) >= 24) begin
+          if (b_sd_out !== 1'b0) begin
+            $display("ERROR [GOLD-PAD]: B non-zero pad bit at sr_bit=%0d val=%b", b_sr_bit, b_sd_out);
+            errors = errors + 1;
+          end
+        end else begin
+          b_gold_sr[(b_sr_bit / 32) * 24 + (23 - (b_sr_bit % 32))] <= b_sd_out;
         end
-      end else begin
-        b_gold_sr[(b_sr_bit / 32) * 24 + (23 - (b_sr_bit % 32))] = b_sd_out;
+        b_sr_bit <= b_sr_bit + 1;
       end
-      b_sr_bit <= b_sr_bit + 1;
     end
   end
 
@@ -97,14 +99,14 @@ module tb_tdm8_i2s_framer;
 
   task automatic run_lane_a();
     int k;
-    logic [A_SLOTS*24-1:0] exp_q[$];
+    logic [A_SLOTS*24-1:0] exp_q [0:4];
     begin
       for (k = 0; k < 5; k = k + 1) begin
         @(posedge clk);
         while (a_tx_ready !== 1'b1) @(posedge clk);
         a_tx_data  <= a_vec[k];
         a_tx_valid <= 1'b1;
-        exp_q.push_back(a_vec[k]);
+        exp_q[k] = a_vec[k];
         @(posedge clk);
         a_tx_valid <= 1'b0;
       end
@@ -124,14 +126,14 @@ module tb_tdm8_i2s_framer;
 
   task automatic run_lane_b();
     int k;
-    logic [B_SLOTS*24-1:0] exp_q[$];
+    logic [B_SLOTS*24-1:0] exp_q [0:4];
     begin
       for (k = 0; k < 5; k = k + 1) begin
         @(posedge clk);
         while (b_tx_ready !== 1'b1) @(posedge clk);
         b_tx_data  <= b_vec[k];
         b_tx_valid <= 1'b1;
-        exp_q.push_back(b_vec[k]);
+        exp_q[k] = b_vec[k];
         @(posedge clk);
         b_tx_valid <= 1'b0;
       end
@@ -151,14 +153,14 @@ module tb_tdm8_i2s_framer;
 
   task automatic run_lane_c();
     int k;
-    logic [B_SLOTS*24-1:0] exp_q[$];
+    logic [B_SLOTS*24-1:0] exp_q [0:4];
     begin
       for (k = 0; k < 5; k = k + 1) begin
         @(posedge clk);
         while (c_tx_ready !== 1'b1) @(posedge clk);
         c_tx_data  <= b_vec[k];
         c_tx_valid <= 1'b1;
-        exp_q.push_back(b_vec[k]);
+        exp_q[k] = b_vec[k];
         @(posedge clk);
         c_tx_valid <= 1'b0;
       end

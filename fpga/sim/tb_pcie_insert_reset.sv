@@ -102,8 +102,9 @@ module tb_pcie_insert_reset;
   reg signed [23:0] y1q [0:8191];
   reg [NC1-1:0]     f1q [0:255];
 
-  function automatic integer x0_word(input integer f, input integer c);
+  function automatic reg signed [23:0] x0_word(input integer f, input integer c);
     integer base;
+    integer r;
     begin
       if (mode0 == 1) begin
         case (c)
@@ -112,17 +113,22 @@ module tb_pcie_insert_reset;
           2: base = 0;
           default: base = 1;
         endcase
-        x0_word = base;
+        r = base;
       end else if (imp0 == 1 && f == 0) begin
-        x0_word = (c == 0) ? 8388607 : 0;
+        r = (c == 0) ? 8388607 : 0;
       end else begin
-        x0_word = ((c*7919 + f*104729 + 12345) % 16777215) - 8388607;
+        r = ((c*7919 + f*104729 + 12345) % 16777215) - 8388607;
       end
+      x0_word = r[23:0];
     end
   endfunction
 
-  function automatic integer x1_word(input integer f, input integer c);
-    x1_word = ((c*100003 + f*7919) % 2000001) - 1000000;
+  function automatic reg signed [23:0] x1_word(input integer f, input integer c);
+    integer r;
+    begin
+      r = ((c*100003 + f*7919) % 2000001) - 1000000;
+      x1_word = r[23:0];
+    end
   endfunction
 
   always @(posedge clk) begin
@@ -143,7 +149,7 @@ module tb_pcie_insert_reset;
           if (tx_data[j*32 +: 8] !== 8'h00) begin
             errors = errors + 1; $display("FAIL: TX low byte != 0 ch%0d @%0t", j, $time);
           end
-          if (tx_data[j*32+8 +: 24] !== x0_word(tx_blk*8+tx_smp, j)[23:0]) begin
+          if (tx_data[j*32+8 +: 24] !== x0_word(tx_blk*8+tx_smp, j)) begin
             errors = errors + 1; $display("FAIL: TX content blk%0d smp%0d ch%0d @%0t",
                                           tx_blk, tx_smp, j, $time);
           end
@@ -225,7 +231,7 @@ module tb_pcie_insert_reset;
     reg [NC0*24-1:0] wv;
     begin
       wv = 0;
-      for (c = 0; c < NC0; c = c + 1) wv[c*24 +: 24] = x0_word(f, c)[23:0];
+      for (c = 0; c < NC0; c = c + 1) wv[c*24 +: 24] = x0_word(f, c);
       @(negedge clk); x_valid = 1'b1; x_in = wv;
       #1;
       g = 0;
@@ -292,7 +298,7 @@ module tb_pcie_insert_reset;
     reg [NC1*24-1:0] wv;
     begin
       wv = 0;
-      for (c = 0; c < NC1; c = c + 1) wv[c*24 +: 24] = x1_word(f, c)[23:0];
+      for (c = 0; c < NC1; c = c + 1) wv[c*24 +: 24] = x1_word(f, c);
       @(negedge clk); x1_valid = 1'b1; x1_in = wv;
       #1;
       g = 0;
@@ -376,7 +382,7 @@ module tb_pcie_insert_reset;
     end
     for (i = 20; i < 64; i = i + 1)
       for (j = 0; j < NC0; j = j + 1)
-        if (yq[i*NC0+j] !== x0_word(i-20, j)[23:0]) begin
+        if (yq[i*NC0+j] !== x0_word(i-20, j)) begin
           errors = errors + 1; $display("FAIL: A unity n=%0d ch%0d @%0t", i, j, $time);
         end
     for (i = 0; i < 64; i = i + 1) begin
@@ -485,7 +491,7 @@ module tb_pcie_insert_reset;
     if (oc !== 40) begin errors = errors + 1; $display("FAIL: D drop/dup oc=%0d exp=40 @%0t", oc, $time); end
     for (i = 20; i < 40; i = i + 1)
       for (j = 0; j < NC0; j = j + 1)
-        if (yq[i*NC0+j] !== x0_word(i-20, j)[23:0]) begin
+        if (yq[i*NC0+j] !== x0_word(i-20, j)) begin
           errors = errors + 1; $display("FAIL: D stall unity n=%0d ch%0d @%0t", i, j, $time);
         end
     chk_known;
@@ -533,7 +539,7 @@ module tb_pcie_insert_reset;
     for (i = 20; i < 40; i = i + 1) begin
       if (f1q[i] !== {NC1{1'b0}}) begin errors = errors + 1; $display("FAIL: DUT1 sat[%0d] @%0t", i, $time); end
       for (j = 0; j < NC1; j = j + 1)
-        if (y1q[i*NC1+j] !== x1_word(i-20, j)[23:0]) begin
+        if (y1q[i*NC1+j] !== x1_word(i-20, j)) begin
           errors = errors + 1; $display("FAIL: DUT1 unity n=%0d ch%0d @%0t", i, j, $time);
         end
     end

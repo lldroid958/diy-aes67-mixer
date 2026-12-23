@@ -23,7 +23,7 @@ Canonical tracker for external-agent (e.g., Qwen) handoffs. Per [AGENTS.md](../A
 |---|---|---|---|---|---|
 | **B4-T1** | `M3A` Full-Chain System Integration (`tdm8_i2s_framer` ↔ `m3a_pilot_top` ↔ `atomic_ctrl_regbank` ↔ `unit_failover_crossfader`) | `fpga/rtl/m3a_system_top.sv`, `fpga/sim/tb_m3a_system_reset.sv`, `fpga/sim/test_m3a_system_top.py` | `DRAFTED` | — | — |
 | **B4-T2** | `GAP-19` Open LVDS Expansion Link RTL & Compliance Testbench | `fpga/rtl/lvds_expansion_link.sv`, `fpga/sim/tb_lvds_expansion_reset.sv`, `fpga/sim/test_lvds_expansion_link.py`, `fpga/sim/lvds_expansion_link.{sby,_formal.sv}` | `DRAFTED` | — | — |
-| **B4-T3** | `M1`/`M2` `CH32H417` C99 `AES67` `RTP L24` Codec & Jitter-Buffer Tests | `firmware/ch32h417/aes67_rtp_l24.{h,c}`, `firmware/ch32h417/test_aes67_rtp_l24.c`, `tools/test_aes67_rtp_c_interop.py` | `PR_OPEN` | `gcc -Wall -Wextra -Werror` (`AES67_RTP_L24_TEST: PASS`), `AES67_RTP_CODEC: PASS`, `AES67_RTP_C_INTEROP: PASS`, `PARAMS OK` | pending |
+| **B4-T3** | `M1`/`M2` `CH32H417` C99 `AES67` `RTP L24` Codec & Jitter-Buffer Tests | `firmware/ch32h417/aes67_rtp_l24.{h,c}`, `firmware/ch32h417/test_aes67_rtp_l24.c`, `tools/test_aes67_rtp_c_interop.py` | `PR_OPEN` | `gcc -Wall -Wextra -Werror` (`AES67_RTP_L24_TEST: PASS`), `AES67_RTP_CODEC: PASS`, `AES67_RTP_C_INTEROP: PASS`, `PARAMS OK` | `#60` |
 
 ---
 

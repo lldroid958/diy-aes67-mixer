@@ -1,0 +1,44 @@
+# -----------------------------------------------------------------------------
+# biquad_cascade_5band — SymbiYosys formal harness (bmc + cover), smtbmc z3.
+#
+# DIRECT proof of the real fpga/rtl/biquad_cascade_5band.sv (the `return`->funcname
+# fix makes it Yosys-parseable; no control stand-in is used).  Properties live in
+# fpga/sim/biquad_cascade_5band_formal.sv, `included inside the module under
+# `ifdef FORMAL.  The 89-bit SVF datapath is abstracted to $anyseq there (the
+# svf_tpt_band.sv precedent) so SMT proves the sequencer / AXI-Stream / per-band
+# atomic commit / bypass control for ALL arithmetic outputs; numeric bit-exactness
+# is Gate A2/B1 (test_tier1_cascade.py / test_tier1_m3a.py).
+#
+# Elaborated at NUM_CHANNELS=2 (exercises per-channel commit independence),
+# SEQ_CYCLES_PER_BAND=1, COEFF_FRAC=33 (frozen Gate A1) via chparam.
+#
+# Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
+#   sby --prefix build/biquad_formal -f fpga/sim/biquad_cascade_5band.sby bmc cover
+#
+# [files] are copied to <work>/src/ by basename (sby reference), so the script
+# reads bare filenames and the `include resolves next to the RTL.
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 36
+bmc: timeout 600
+cover: mode cover
+cover: depth 40
+cover: timeout 600
+
+[engines]
+smtbmc --nomem z3
+
+[script]
+read -formal biquad_cascade_5band.sv
+chparam -set NUM_CHANNELS 2 biquad_cascade_5band
+prep -top biquad_cascade_5band
+
+[files]
+fpga/sim/biquad_cascade_5band_formal.sv
+fpga/rtl/biquad_cascade_5band.sv

@@ -12,15 +12,28 @@ k == crossbar_bit_accurate(...).y_q[k+1]) and the input record is padded with ON
 frame. got[k] <-> y_q[k+1], k = 0..n-1. Additive clock pipeline latency adds NO
 sample-index shift (verified beat-exact + a constant wall-clock-delay probe).
 
+GEOMETRY (N_SRC free): N_SRC > NUM_CHANNELS ties the extra crossbar sources to 0
+(mute); N_SRC < NUM_CHANNELS leaves the extra strip outputs computed but unrouted
+(still checked on sat_strip / gr_meter). check() models both; the N_SRC==NUM_CHANNELS
+hard assert is removed. Dedicated cases test_src_gt_channels_muted_tie /
+test_src_lt_channels_unrouted run when elaborated with the matching geometry.
+
 COMMIT SEMANTICS (unified): a cfg_commit issued after top frame j-1 acceptance and
 before frame j acceptance (idle cycle) is effective for top input frame j for ALL
-three blocks. EQ/COMP mirrors use top-frame-granularity pend semantics (the top's
-scheduler makes COMP/ROUTE behave identically to EQ at frame granularity); ROUTE
-commits are recorded with target = frames-accepted-at-commit. Host spacing: ROUTE
+three blocks. A SAME-EDGE commit (cfg_commit && in_fire on the acceptance edge of
+frame j) is effective for frame j+1 (strictly-after semantics); test_same_edge_commit
+exercises this for EQ, COMP and ROUTE and checks first-change == commit_frame+1.
+EQ/COMP mirrors use top-frame-granularity pend semantics; ROUTE commits are recorded
+with target = frames-accepted-at-commit (+1 when same-edge). Host spacing: ROUTE
 >= max(RAMP,4), COMP >= 4 frames; EQ back-to-back to distinct (chan,band) allowed.
 ftype is constant per band within a case and detector constant per channel within a
-case (oracle API limitation, same as test_tier1_cascade.py / test_tier1_comp.py);
-ftype/detector coverage is across cases.
+case (oracle API limitation); ftype/detector coverage is across cases.
+
+SIGNAL MATRIX (docs/13 Sec.5): silence/DC, impulse ring-out, grid/off-grid sine
+levels, 32-tone multitone, white noise, full-scale square AND saw, pink noise,
+controlled crest (low ~3 dB / high ~18 dB), and a long mixed soak. Every case logs
+its PRNG seed(s). test_mutation_negative_control verifies check() FAILS on an
+injected single-word flip (y and GR) and passes again after restore.
 
 Run (Verilator + cocotb), from repo root. Generate the COMP LUT header first:
     python3 fpga/sim/gen_comp_luts.py
@@ -34,12 +47,15 @@ Run (Verilator + cocotb), from repo root. Generate the COMP LUT header first:
 96 kHz corner:  M3A_FS=96000 M3A_RAMP=192 ... EXTRA_ARGS="... -GFS_HZ=96000 -GRAMP_SAMPLES=192"
 32-strip pilot: M3A_NUM_CHANNELS=32 M3A_N_SRC=32 M3A_N_DST=32 ... -GNUM_CHANNELS=32 -GN_SRC=32 -GN_DST=32
 Watchdog ramp:  M3A_RAMP=4 ... -GRAMP_SAMPLES=4
+Muted tie:      M3A_NUM_CHANNELS=4 M3A_N_SRC=6 M3A_N_DST=4 ... -GNUM_CHANNELS=4 -GN_SRC=6 -GN_DST=4
+Unrouted strips:M3A_NUM_CHANNELS=4 M3A_N_SRC=2 M3A_N_DST=4 ... -GNUM_CHANNELS=4 -GN_SRC=2 -GN_DST=4
 Deps: 1.8 <= cocotb < 2.0, Verilator >= 5, numpy >= 1.24, pyyaml >= 6.0.
-Results: PENDING CI — not executed in the authoring environment (AGENTS Sec.2.1).
 """
 from __future__ import annotations
 
 import importlib.util
+import inspect
+import logging
 import os
 import random
 import sys
@@ -52,6 +68,7 @@ from cocotb.triggers import FallingEdge, RisingEdge, Timer
 
 _HERE = Path(__file__).resolve()
 _FPGA = _HERE.parents[1]
+_LOG = logging.getLogger("cocotb.m3a.scoreboard")
 
 
 def _load(name, env, default):
@@ -87,7 +104,10 @@ RAMP = int(os.environ.get("M3A_RAMP", str(m.RAMP_SAMPLES[int(FS)])))
 SEQ_BAND = int(os.environ.get("M3A_SEQ_BAND", "1"))
 SEQ_MAC = int(os.environ.get("M3A_SEQ_MAC", "1"))
 FRAC = int(os.environ.get("COEFF_FRAC", str(svf.COEFF_FRAC_DEFAULT)))
-assert N_SRC == NUM_CHANNELS, "pilot scoreboard requires N_SRC == NUM_CHANNELS"
+# N_SRC is free: N_SRC > NUM_CHANNELS ties extra crossbar sources to 0 (mute);
+# N_SRC < NUM_CHANNELS leaves extra strip outputs computed but unrouted (still
+# visible on sat_strip / gr_meter). The scoreboard models both (see check()).
+N_ROUTE_SRC = min(N_SRC, NUM_CHANNELS)   # strip-driven crossbar sources
 assert int(_C_XB["interface"]["latency_samples"]) == m.LATENCY == 1
 assert int(_C_EQ["interface"]["latency_samples"]) == svf.LATENCY == 1
 assert int(_C_CP["interface"]["latency_samples"]) == cm.LATENCY == 1
@@ -135,6 +155,14 @@ def unpack_frame(word, n):
 
 def unpack_bits(word, n):
     return [(int(word) >> d) & 1 for d in range(n)]
+
+
+def _crest_db(x):
+    """Crest factor (dB) of a frame-domain signal array (peak / RMS)."""
+    x = np.asarray(x, dtype=float)
+    pk = float(np.max(np.abs(x)))
+    rms = float(np.sqrt(np.mean(x * x)))
+    return 20.0 * np.log10(max(pk, 1e-30) / max(rms, 1e-30))
 
 
 class _EqMirror:
@@ -314,12 +342,24 @@ class _Harness:
         await self._idle(block=0, chan=chan, band=band, commit=1)
         await self._idle()
 
+    async def load_eq_shadow(self, chan, band, key):
+        """Write the EQ shadow packet only (no commit) — for same-edge commit tests."""
+        iq, ft = key
+        for a in range(8):
+            await self._idle(we=1, block=0, chan=chan, band=band, addr=a, wdata=iq[a], ft=ft)
+
     async def load_comp(self, chan, key):
         iq, det = key
         for a in range(8):
             await self._idle(we=1, block=1, chan=chan, addr=a, wdata=iq[a], det=det)
         await self._idle(block=1, chan=chan, commit=1)
         await self._idle()
+
+    async def load_comp_shadow(self, chan, key):
+        """Write the COMP shadow packet only (no commit) — for same-edge commit tests."""
+        iq, det = key
+        for a in range(8):
+            await self._idle(we=1, block=1, chan=chan, addr=a, wdata=iq[a], det=det)
 
     async def write_route(self, Gm):
         words = m.quantize_gains(np.asarray(Gm, dtype=float))
@@ -331,6 +371,16 @@ class _Harness:
                 await self._idle(we=1, block=2, chan=dd, src=ss, wdata=w)
         await self._idle(block=2, commit=1)
         await self._idle()
+
+    async def write_route_shadow(self, Gm):
+        """Write route shadow words only (no commit) — for same-edge commit tests."""
+        words = m.quantize_gains(np.asarray(Gm, dtype=float))
+        for dd in range(N_DST):
+            for ss in range(N_SRC):
+                w = int(words[dd, ss])
+                if w == self.shadow[dd][ss]:
+                    continue
+                await self._idle(we=1, block=2, chan=dd, src=ss, wdata=w)
 
     async def _monitor(self):
         d = self.dut
@@ -363,16 +413,20 @@ class _Harness:
             prev_y, prev_f, prev_s, prev_g = yo, sf, ss, gg
 
     async def run(self, frames, route_commits, eq_swaps, comp_swaps, byp_eq, byp_band,
-                  byp_comp, stall_p, gap_p, seed, mute_frames=frozenset()):
+                  byp_comp, stall_p, gap_p, seed, mute_frames=frozenset(),
+                  edge_commits=None, eq_shadow=(), comp_shadow=(), route_shadow=None):
         d = self.dut
         rng = random.Random(seed)
         n = len(frames)
+        edge_commits = edge_commits or {}
+        route_shadow = route_shadow or {}
         self.got_y, self.got_f, self.got_strip, self.got_gr, self.out_cyc = [], [], [], [], []
         self.in_cyc = []
         self.rec_eq, self.rec_cp, self.rec_byp, self.rec_bypc = [], [], [], []
         self.stop_mon = False
         mon = cocotb.start_soon(self._monitor())
         applied_r, applied_e, applied_c = set(), set(), set()
+        applied_es, applied_cs, applied_rs = set(), set(), set()
         cyc = 0
         budget = 40 * n * (N_DST * N_SRC * SEQ_MAC + 16) + 400000
         while self.sent < n:
@@ -391,6 +445,18 @@ class _Harness:
                 if sf_ == f and i not in applied_c:
                     await self.load_comp(c, key)
                     applied_c.add(i)
+            # shadow-only pre-loads (committed later on a same-edge acceptance)
+            for i, (sf_, c, b, key) in enumerate(eq_shadow):
+                if sf_ == f and i not in applied_es:
+                    await self.load_eq_shadow(c, b, key)
+                    applied_es.add(i)
+            for i, (sf_, c, key) in enumerate(comp_shadow):
+                if sf_ == f and i not in applied_cs:
+                    await self.load_comp_shadow(c, key)
+                    applied_cs.add(i)
+            if f in route_shadow and f not in applied_rs:
+                await self.write_route_shadow(route_shadow[f])
+                applied_rs.add(f)
             await FallingEdge(d.clk)
             yr = 0 if rng.random() < stall_p else 1
             xv = 1 if rng.random() >= gap_p else 0
@@ -409,14 +475,41 @@ class _Harness:
             await Timer(1, units="ns")
             xr = int(d.x_ready.value)
             in_fire = bool(xv and xr)
+            # same-edge cfg transaction: assert ONLY on the firing acceptance edge
+            ec = dict(we=0, block=0, chan=0, band=0, src=0, addr=0, wdata=0, ft=0, det=0, commit=0)
+            if f in edge_commits and xv and xr:
+                ec.update(edge_commits[f])
+                d.cfg_we.value = ec["we"]
+                d.cfg_block.value = ec["block"]
+                d.cfg_chan.value = ec["chan"]
+                d.cfg_band.value = ec["band"]
+                d.cfg_src.value = ec["src"]
+                d.cfg_addr.value = ec["addr"]
+                d.cfg_wdata.value = _u(ec["wdata"], CW_EQ)
+                d.cfg_ftype.value = ec["ft"]
+                d.cfg_det.value = ec["det"]
+                d.cfg_commit.value = ec["commit"]
             eff_eq = [[self.eq_mirror[c][b].eff() for b in range(NUM_BANDS)] for c in range(NUM_CHANNELS)]
             eff_cp = [self.cp_mirror[c].eff() for c in range(NUM_CHANNELS)]
             byp_eff = [int(byp_band[f][c]) | (0x1F if byp_eq[f][c] else 0) for c in range(NUM_CHANNELS)]
             await RisingEdge(d.clk)
             for c in range(NUM_CHANNELS):
                 for b in range(NUM_BANDS):
-                    self.eq_mirror[c][b].edge(False, 0, 0, 0, False, in_fire)
-                self.cp_mirror[c].edge(False, 0, 0, 0, False, in_fire)
+                    self.eq_mirror[c][b].edge(
+                        bool(ec["we"] and ec["block"] == 0 and ec["chan"] == c and ec["band"] == b),
+                        ec["addr"], ec["wdata"], ec["ft"],
+                        bool(ec["commit"] and ec["block"] == 0 and ec["chan"] == c and ec["band"] == b),
+                        in_fire)
+                self.cp_mirror[c].edge(
+                    bool(ec["we"] and ec["block"] == 1 and ec["chan"] == c),
+                    ec["addr"], ec["wdata"], ec["det"],
+                    bool(ec["commit"] and ec["block"] == 1 and ec["chan"] == c), in_fire)
+            if ec["we"] and ec["block"] == 2:
+                self.shadow[ec["chan"]][ec["src"]] = 0 if ec["wdata"] < 0 else int(ec["wdata"])
+            if ec["commit"] and ec["block"] == 2:
+                # same-edge ROUTE commit targets the NEXT acceptance (sent+1)
+                self.route_commits.append((self.sent + (1 if in_fire else 0),
+                                           [row[:] for row in self.shadow]))
             if in_fire:
                 self.in_cyc.append(self.cyc)
                 self.rec_eq.append(eff_eq)
@@ -496,7 +589,12 @@ class _Harness:
                 cp_gr[j][c] = g[j]
                 cp_fl[j][c] = ff[j]
 
-        X = np.array(cp_out, dtype=np.float64) / 2.0 ** m.DATA_FRAC
+        # Crossbar source record: strip outputs drive the low N_ROUTE_SRC sources;
+        # sources >= NUM_CHANNELS (N_SRC > NUM_CHANNELS) are tied to 0 (mute); when
+        # N_SRC < NUM_CHANNELS the extra strips are simply not placed (unrouted).
+        X = np.zeros((n, N_SRC), dtype=np.float64)
+        for c in range(N_ROUTE_SRC):
+            X[:, c] = np.array([cp_out[j][c] for j in range(n)], dtype=np.float64) / 2.0 ** m.DATA_FRAC
         Xp = np.vstack([X, np.zeros((1, N_SRC))])
         cl = [m.Commit(fr, np.asarray(w, dtype=np.float64) / 2.0 ** m.GAIN_FRAC)
               for fr, w in sorted(self.route_commits, key=lambda t: t[0])]
@@ -528,9 +626,10 @@ class _Harness:
         if unity:
             for j in range(n):
                 for d in range(N_DST):
-                    s = d if d < N_SRC else None
-                    if s is not None:
-                        assert self.got_y[j][d] == _clamp(xq[j][s]), "unity not bit-exact wire"
+                    if d < N_ROUTE_SRC:
+                        assert self.got_y[j][d] == _clamp(xq[j][d]), "unity not bit-exact wire"
+                    else:
+                        assert self.got_y[j][d] == 0, "unity dst not zero (tied/unrouted source)"
             assert not any(allf) and not any(alls) and not any(allg), "unity flags/GR nonzero"
         if headroom:
             assert not any(allf) and not any(alls), "sat_flag asserted under headroom"
@@ -538,8 +637,6 @@ class _Harness:
             assert not any(y for row in self.got_y for y in row) and not any(allf) \
                 and not any(alls) and not any(allg), "silence not exact zero"
         if tail_zero:
-            assert not any(y for row in self.got_y[n - tail_zero:] for y in row) \
-                and not any(allf[n - tail_zero:]) if False else True
             assert not any(self.got_y[j][d] for j in range(n - tail_zero, n) for d in range(N_DST)), \
                 "idle tail not exact zero (limit cycle?)"
         if gr_tail_zero:
@@ -564,11 +661,8 @@ class _Harness:
 
 
 # ---- signal generators (frame domain) ----
-def _amp(db):
-    return 10.0 ** (db / 20.0) * m.OUT_LIM
-
-
 def stim(kind, n, amp, seed=7):
+    _LOG.info("STIM kind=%s n=%d amp=%.6g seed=%d", kind, n, amp, seed)
     t = np.arange(n) / FS
     rng = np.random.default_rng(seed)
     ph = rng.uniform(0, 2 * np.pi, NUM_CHANNELS)
@@ -597,6 +691,34 @@ def stim(kind, n, amp, seed=7):
         return x * (amp / np.max(np.abs(x))) * 0.9
     if kind == "square":
         return amp * np.sign(np.sin(2 * np.pi * 997.0 * t[:, None] + 0.1 + ph[None, :]))
+    if kind == "saw":
+        # full-scale bandlimited-ish sawtooth (rising ramp), per-channel phase
+        cyc = (t[:, None] * 997.0 + ph[None, :] / (2 * np.pi)) % 1.0
+        return amp * (2.0 * cyc - 1.0)
+    if kind == "pink":
+        # 1/f-shaped noise via FFT (DC removed), per-channel peak-normalized
+        x = rng.standard_normal((n, NUM_CHANNELS))
+        Xf = np.fft.rfft(x, axis=0)
+        f = np.fft.rfftfreq(n, d=1.0 / FS)
+        scale = np.zeros_like(f)
+        nz = f > 0
+        scale[nz] = 1.0 / np.sqrt(f[nz])
+        Xf *= scale[:, None]
+        y = np.fft.irfft(Xf, n=n, axis=0)
+        pk = np.max(np.abs(y), axis=0)
+        pk[pk == 0] = 1.0
+        return (y / pk[None, :]) * amp * 0.9
+    if kind == "crest_low":
+        # near-sine: crest factor ~3.01 dB
+        return amp * np.sin(2 * np.pi * 997.0 * t[:, None] + ph[None, :])
+    if kind == "crest_high":
+        # sparse periodic impulse train, duty 1/64 -> crest ~18.06 dB
+        x = np.zeros((n, NUM_CHANNELS))
+        period = 64
+        for c in range(NUM_CHANNELS):
+            idx = np.arange(c % period, n, period)
+            x[idx, c] = amp
+        return x
     raise ValueError(kind)
 
 
@@ -632,9 +754,18 @@ def _nn(n):
     return min(n, 64) if BIG else n
 
 
+def _log_seed(dut, case, **seeds):
+    parts = " ".join("%s=%s" % (k, v) for k, v in seeds.items())
+    dut._log.info("SEED case=%s %s NC=%d N_SRC=%d N_DST=%d FS=%g RAMP=%d"
+                  % (case, parts, NUM_CHANNELS, N_SRC, N_DST, FS, RAMP))
+
+
 async def _run_case(dut, strips, comps, routes, sig, *, eq_swaps=(), comp_swaps=(),
                     byp_eq=None, byp_band=None, byp_comp=None, stall_p=0.2, gap_p=0.1,
-                    seed=1, mute_frames=frozenset(), **checks):
+                    seed=1, mute_frames=frozenset(), edge_commits=None,
+                    eq_shadow=(), comp_shadow=(), route_shadow=None, **checks):
+    case = inspect.stack()[1].function
+    _log_seed(dut, case, stream_seed=seed)
     h = _Harness(dut)
     await h.reset()
     for c in range(NUM_CHANNELS):
@@ -652,8 +783,12 @@ async def _run_case(dut, strips, comps, routes, sig, *, eq_swaps=(), comp_swaps=
         byp_comp = [[False] * NUM_CHANNELS for _ in range(n)]
     es = [(f, c, b, h.eqkey(spec)) for (f, c, b, spec) in eq_swaps]
     cs = [(f, c, h.cpkey(kw)) for (f, c, kw) in comp_swaps]
+    esh = [(f, c, b, h.eqkey(spec)) for (f, c, b, spec) in eq_shadow]
+    csh = [(f, c, kw) for (f, c, kw) in comp_shadow]
     await h.run(frames, routes, es, cs, byp_eq, byp_band, byp_comp,
-                stall_p, gap_p, seed, mute_frames)
+                stall_p, gap_p, seed, mute_frames,
+                edge_commits=edge_commits, eq_shadow=esh, comp_shadow=csh,
+                route_shadow=route_shadow)
     return h.check(xq, mute_frames=mute_frames, **checks), h
 
 
@@ -861,7 +996,7 @@ async def test_bus_summing_headroom(dut):
     strips = [unity_strip() for _ in range(NUM_CHANNELS)]
     comps = [unity_comp() for _ in range(NUM_CHANNELS)]
     n = _nn(256)
-    for K in [k for k in (2, 4) if k <= N_SRC]:
+    for K in [k for k in (2, 4) if k <= N_SRC and k <= NUM_CHANNELS]:
         G = np.zeros((N_DST, N_SRC)); G[0, :K] = 1.0
         amp = _amp(-20.0 * np.log10(K) - 3.0)
         _, h = await _run_case(dut, strips, comps, {0: G},
@@ -875,6 +1010,7 @@ async def test_bus_summing_headroom(dut):
 async def test_input_clamp_sticky_clear(dut):
     """Raw -8388608 clamps to -8388607 (unity chain); sat_clear clears sticky."""
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    _log_seed(dut, "test_input_clamp_sticky_clear", stream_seed=110)
     strips = [unity_strip() for _ in range(NUM_CHANNELS)]
     comps = [unity_comp() for _ in range(NUM_CHANNELS)]
     h = _Harness(dut)
@@ -984,3 +1120,214 @@ async def test_32ch_smoke(dut):
     await _run_case(dut, strips, comps, {0: G1, c: G2},
                     stim("noise", n, _amp(-12.0), seed=23), seed=160,
                     headroom=True, min_route_commits=2)
+
+
+# =============================================================================
+# NEW COVERAGE (closes reports/AUDIT-m3a-scoreboards.md Sec.2 gaps)
+# =============================================================================
+
+@cocotb.test()
+async def test_saw_square_edges(dut):
+    """Full-scale square AND saw (docs/13 Sec.5 fast-edge class): bit-exact through
+    the default strip + comp; exercises sharp transitions / aliasing-sensitive edges."""
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    strips = [default_strip() for _ in range(NUM_CHANNELS)]
+    comps = [default_comp() for _ in range(NUM_CHANNELS)]
+    n = _nn(512)
+    for i, kind in enumerate(("square", "saw")):
+        await _run_case(dut, strips, comps, {0: identity_table()},
+                        stim(kind, n, _amp(-6.0), seed=200 + i), seed=210 + i)
+
+
+@cocotb.test()
+async def test_pink_noise(dut):
+    """1/f pink noise (low-frequency energy stresses the HPF / recursive state):
+    bit-exact end-to-end, headroom held at -12 dBFS."""
+    if _skip_big(dut, "test_pink_noise"):
+        return
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    strips = [default_strip() for _ in range(NUM_CHANNELS)]
+    comps = [default_comp() for _ in range(NUM_CHANNELS)]
+    await _run_case(dut, strips, comps, {0: identity_table()},
+                    stim("pink", 1024, _amp(-12.0), seed=24), seed=220, headroom=True)
+
+
+@cocotb.test()
+async def test_controlled_crest(dut):
+    """Controlled crest factor: low (~3 dB sine) vs high (~18 dB impulse train)
+    through the comp detector; logs measured crest and stays bit-exact."""
+    if _skip_big(dut, "test_controlled_crest"):
+        return
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    strips = [default_strip() for _ in range(NUM_CHANNELS)]
+    comps = [default_comp() for _ in range(NUM_CHANNELS)]
+    n = 1024
+    for i, kind in enumerate(("crest_low", "crest_high")):
+        sig = stim(kind, n, _amp(-6.0), seed=25 + i)
+        cr = _crest_db(sig)
+        dut._log.info("CREST case=%s measured=%.2f dB" % (kind, cr))
+        await _run_case(dut, strips, comps, {0: identity_table()}, sig, seed=230 + i)
+    assert _crest_db(stim("crest_low", n, _amp(-6.0), seed=25)) < 6.0, "low-crest not ~3 dB"
+    assert _crest_db(stim("crest_high", n, _amp(-6.0), seed=26)) > 12.0, "high-crest not sparse"
+
+
+@cocotb.test()
+async def test_soak(dut):
+    """Long mixed-signal soak (reduced from multi-hour to a sustained sim run):
+    concatenated sine/noise/square/saw/pink segments + spaced route commits;
+    every frame bit-exact (no drift / limit cycle over endurance)."""
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    strips = [default_strip() for _ in range(NUM_CHANNELS)]
+    comps = [default_comp() for _ in range(NUM_CHANNELS)]
+    n = 2048 if BIG else 20000
+    seg = n // 5
+    parts = [stim("sine_off", seg, _amp(-9.0), seed=31),
+             stim("noise", seg, _amp(-9.0), seed=32),
+             stim("square", seg, _amp(-9.0), seed=33),
+             stim("saw", seg, _amp(-9.0), seed=34),
+             stim("pink", n - 4 * seg, _amp(-9.0), seed=35)]
+    sig = np.vstack(parts)
+    mid = n // 2
+    G1 = identity_table()
+    G2 = np.zeros((N_DST, N_SRC))
+    for d in range(N_DST):
+        G2[d, (d + 1) % N_SRC] = 1.0
+    await _run_case(dut, strips, comps, {0: G1, mid: G2}, sig,
+                    stall_p=0.15, gap_p=0.1, seed=240, min_route_commits=2)
+
+
+@cocotb.test()
+async def test_src_gt_channels_muted_tie(dut):
+    """N_SRC > NUM_CHANNELS: extra crossbar sources are tied to 0 (mute). A route
+    crosspoint patched to a tied source contributes exactly nothing; bit-exact."""
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    if N_SRC <= NUM_CHANNELS:
+        dut._log.info("SKIPPED test_src_gt_channels_muted_tie (N_SRC=%d <= NUM_CHANNELS=%d; "
+                      "recompile -GN_SRC=%d -GN_DST=%d, set M3A_N_SRC=%d M3A_N_DST=%d)"
+                      % (N_SRC, NUM_CHANNELS, NUM_CHANNELS + 2, N_DST, NUM_CHANNELS + 2, N_DST))
+        return
+    strips = [unity_strip() for _ in range(NUM_CHANNELS)]
+    comps = [unity_comp() for _ in range(NUM_CHANNELS)]
+    n = _nn(256)
+    sig = stim("noise", n, _amp(-9.0), seed=36)
+    # dst0 = strip0 + (tied source NUM_CHANNELS) -> tied crosspoint must add 0
+    G = np.zeros((N_DST, N_SRC))
+    G[0, 0] = 1.0
+    G[0, NUM_CHANNELS] = 1.0          # tied source (>= NUM_CHANNELS) -> mute
+    if N_DST > 1:
+        G[1, 1 % NUM_CHANNELS] = 1.0
+    _, h = await _run_case(dut, strips, comps, {0: G}, sig, seed=250, unity=False, headroom=True)
+    xq = m.quantize_signal(sig)
+    for j in range(n):
+        assert h.got_y[j][0] == _clamp(xq[j][0]), "tied-source crosspoint leaked signal"
+    # equivalence: removing the tied crosspoint must not change any output word
+    Gm = G.copy(); Gm[0, NUM_CHANNELS] = 0.0
+    _, h2 = await _run_case(dut, strips, comps, {0: Gm}, sig, seed=251, headroom=True)
+    assert h.got_y == h2.got_y, "muted tie changed output vs plain identity"
+
+
+@cocotb.test()
+async def test_src_lt_channels_unrouted(dut):
+    """N_SRC < NUM_CHANNELS: extra strip outputs are computed but unrouted; they
+    remain visible on sat_strip / gr_meter (checked for ALL channels) while the
+    crossbar only sums the low N_SRC sources. Bit-exact."""
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    if N_SRC >= NUM_CHANNELS:
+        dut._log.info("SKIPPED test_src_lt_channels_unrouted (N_SRC=%d >= NUM_CHANNELS=%d; "
+                      "recompile -GN_SRC=%d -GN_DST=%d, set M3A_N_SRC=%d M3A_N_DST=%d)"
+                      % (N_SRC, NUM_CHANNELS, max(1, NUM_CHANNELS - 2), N_DST,
+                         max(1, NUM_CHANNELS - 2), N_DST))
+        return
+    strips = [default_strip() for _ in range(NUM_CHANNELS)]
+    comps = [default_comp() for _ in range(NUM_CHANNELS)]
+    n = _nn(512)
+    # hot signal so unrouted strips still produce GR / sat diagnostics
+    sig = stim("sine_off", n, _amp(-3.0), seed=37)
+    G = np.zeros((N_DST, N_SRC))
+    for d in range(min(N_DST, N_SRC)):
+        G[d, d] = 1.0
+    _, h = await _run_case(dut, strips, comps, {0: G}, sig, seed=260)
+    # unrouted strips (c >= N_SRC) must still have live GR diagnostics somewhere
+    assert any(h.got_gr[j][c] for j in range(n) for c in range(N_SRC, NUM_CHANNELS)), \
+        "unrouted strip GR diagnostics missing"
+
+
+@cocotb.test()
+async def test_same_edge_commit(dut):
+    """cfg_commit && in_fire on the SAME acceptance edge (EQ, COMP, ROUTE): the
+    swap is effective for frame commit_frame+1 (strictly-after), bit-exact, and
+    the first output change vs a never-committed baseline is exactly f_eq+1."""
+    if _skip_big(dut, "test_same_edge_commit"):
+        return
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    strips = [default_strip() for _ in range(NUM_CHANNELS)]
+    comps = [default_comp() for _ in range(NUM_CHANNELS)]
+    n = 320
+    f_eq, f_cp, f_rt = 40, 120, 200      # f_rt+1 >= RAMP spacing from frame 0
+    sig = stim("noise", n, _amp(-6.0), seed=38)
+    eq_new = (3000.0, 2.0, -9.0, "bell")
+    cp_new = dict(default_comp(), threshold_db=-40.0, ratio=20.0)
+    G2 = identity_table().copy()
+    G2[0, 0] = 0.0
+    G2[0, 1 % N_SRC] = 1.0
+    ec = {f_eq: dict(block=0, chan=1 % NUM_CHANNELS, band=2, commit=1),
+          f_cp: dict(block=1, chan=2 % NUM_CHANNELS, commit=1),
+          f_rt: dict(block=2, commit=1)}
+    _, h = await _run_case(dut, strips, comps, {0: identity_table()}, sig,
+                           stall_p=0.0, gap_p=0.0, seed=270,
+                           eq_shadow=[(f_eq, 1 % NUM_CHANNELS, 2, eq_new)],
+                           comp_shadow=[(f_cp, 2 % NUM_CHANNELS, cp_new)],
+                           route_shadow={f_rt: G2}, edge_commits=ec,
+                           min_eq_packets=2, min_cp_packets=2, min_route_commits=2)
+    # baseline: identical shadow pre-loads but NO commit ever -> no swap
+    _, h0 = await _run_case(dut, strips, comps, {0: identity_table()}, sig,
+                            stall_p=0.0, gap_p=0.0, seed=271,
+                            eq_shadow=[(f_eq, 1 % NUM_CHANNELS, 2, eq_new)],
+                            comp_shadow=[(f_cp, 2 % NUM_CHANNELS, cp_new)],
+                            route_shadow={f_rt: G2})
+    first = next((j for j in range(n) if h.got_y[j] != h0.got_y[j]), None)
+    assert first == f_eq + 1, \
+        "same-edge commit not effective at f+1 (first change=%r, expected %d)" % (first, f_eq + 1)
+    dut._log.info("M3A same-edge commit: first output change at frame %d (== f_eq+1)" % first)
+
+
+@cocotb.test()
+async def test_mutation_negative_control(dut):
+    """Negative control: check() MUST fail on an injected single-word flip (y and
+    GR), and pass again after restore — proves the scoreboard is not vacuous."""
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+    strips = [unity_strip() for _ in range(NUM_CHANNELS)]
+    comps = [unity_comp() for _ in range(NUM_CHANNELS)]
+    sig = stim("noise", 64, _amp(-12.0), seed=39)
+    (_, _), h = await _run_case(dut, strips, comps, {0: identity_table()}, sig,
+                                seed=280, unity=True, headroom=True)
+    xq = m.quantize_signal(sig)
+
+    def _must_fail(mutate, restore, label):
+        mutate()
+        failed = False
+        try:
+            h.check(xq, unity=True, headroom=True)
+        except AssertionError:
+            failed = True
+        finally:
+            restore()
+        assert failed, "negative control: check() did not catch injected %s flip" % label
+
+    # y word flip
+    j0, d0 = 3, 0
+    oy = h.got_y[j0][d0]
+    _must_fail(lambda: h.got_y[j0].__setitem__(d0, oy ^ 1),
+               lambda: h.got_y[j0].__setitem__(d0, oy), "y")
+    # GR word flip
+    j1, c1 = 5, 0
+    og = h.got_gr[j1][c1]
+    _must_fail(lambda: h.got_gr[j1].__setitem__(c1, og ^ 1),
+               lambda: h.got_gr[j1].__setitem__(c1, og), "gr")
+    # restored record passes again
+    h.check(xq, unity=True, headroom=True)
+    dut._log.info("M3A negative control: injected y/GR flips correctly rejected by check()")
+
+
+def _amp(db):
+    return 10.0 ** (db / 20.0) * m.OUT_LIM

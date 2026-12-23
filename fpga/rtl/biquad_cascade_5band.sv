@@ -49,6 +49,10 @@
 //
 // Reset: synchronous active-high; clears state, BOTH coeff banks, pend, stream
 //   regs, sticky, sequencer.  No initial blocks, no delays, no vendor primitives.
+//   Helper functions assign the function name (no `return`) so Yosys read_verilog
+//   parses this file directly; under `ifdef FORMAL the SVF datapath is abstracted
+//   (control-plane proof, svf_tpt_band precedent) via biquad_cascade_5band_formal.sv.
+//   Non-FORMAL builds are bit-identical to the frozen Gate A2 transcription.
 // -----------------------------------------------------------------------------
 `default_nettype none
 
@@ -117,25 +121,27 @@ module biquad_cascade_5band #(
                          FT_HPF  = 3'd3, FT_LPF  = 3'd4;
 
   // ---- exact signed helpers (match svf_model rounding/saturation) -----------
+  // NOTE: assign the function name (NOT `return`) — Yosys read_verilog has no
+  // `return` token; this matches svf_tpt_band.sv and is bit-identical (Gate A2).
   function automatic wide_t rnd(input wide_t prod);
-    return (prod + HALF) >>> COEFF_FRAC;          // ties->+inf, floor shift == Python >>
+    rnd = (prod + HALF) >>> COEFF_FRAC;           // ties->+inf, floor shift == Python >>
   endfunction
   function automatic wide_t sat_s(input wide_t v);
-    if (v > SMAX)      return SMAX;
-    else if (v < SMIN) return SMIN;
-    else               return v;
+    if (v > SMAX)      sat_s = SMAX;
+    else if (v < SMIN) sat_s = SMIN;
+    else               sat_s = v;
   endfunction
   function automatic logic sat_hit(input wide_t v);
-    return (v > SMAX) || (v < SMIN);
+    sat_hit = (v > SMAX) || (v < SMIN);
   endfunction
   function automatic wide_t cx(input logic signed [CW-1:0] v);
-    return {{(W-CW){v[CW-1]}}, v};
+    cx = {{(W-CW){v[CW-1]}}, v};
   endfunction
   function automatic wide_t sx(input logic signed [SW-1:0] v);
-    return {{(W-SW){v[SW-1]}}, v};
+    sx = {{(W-SW){v[SW-1]}}, v};
   endfunction
   function automatic wide_t dx(input logic signed [DW-1:0] v);
-    return {{(W-DW){v[DW-1]}}, v};
+    dx = {{(W-DW){v[DW-1]}}, v};
   endfunction
 
   // ---- per-channel / per-band storage --------------------------------------
@@ -181,6 +187,7 @@ module biquad_cascade_5band #(
   wide_t pp_hp, pp_bp, pp_lp, yf, ypre, ycl;
   logic  f_v1, f_v2, f_s1, f_s2, f_kv, f_hp, f_bp, f_lp, f_mix, f_out, sat_comb;
 
+`ifndef FORMAL
   always_comb begin
     s1_cur = s1_mem[chan_work][bidx];
     s2_cur = s2_mem[chan_work][bidx];
@@ -234,6 +241,32 @@ module biquad_cascade_5band #(
       f_band = sat_comb;
     end
   end
+`else
+  // Control-plane formal (SymbiYosys) abstracts the 89-bit SVF arithmetic so SMT
+  // proves the sequencer / handshake / double-buffer control for ALL math outputs.
+  // Arithmetic bit-exactness, sat_flag fidelity and the width/no-wrap claim are
+  // owned by Gate A2/B1 (test_tier1_cascade.py / test_tier1_m3a.py), exactly as in
+  // svf_tpt_band.sv.  The per-band bypass mux below stays REAL (it is control):
+  // bypassed bands pass y_work through with flag 0 and freeze state.
+  // NOTE: arithmetic intermediates (x43, v3, p1..p4, v1, v2, kv1, hp, r_*, pp_*,
+  // yf, ypre, ycl, f_v1..f_out, sat_comb, s1_cur, s2_cur) are UNDRIVEN under
+  // FORMAL — do not assert on them; state-value bounds are not provable here.
+  (* anyseq *) logic signed [DW-1:0] f_ycl_sym;
+  (* anyseq *) logic signed [SW-1:0] f_s1n_sym, f_s2n_sym;
+  (* anyseq *) logic                 f_sat_sym;
+  always_comb begin
+    s1_next = f_s1n_sym;
+    s2_next = f_s2n_sym;
+    // per-band bypass: delay-matched pass-through, state frozen, flag 0 (REAL)
+    if (byp_work[bidx]) begin
+      y_band = y_work;
+      f_band = 1'b0;
+    end else begin
+      y_band = f_ycl_sym;
+      f_band = f_sat_sym;
+    end
+  end
+`endif
 
   // ---- sequencer + stream register + state writeback ------------------------
   always_ff @(posedge clk) begin
@@ -341,6 +374,10 @@ module biquad_cascade_5band #(
       end
     end
   end
+
+`ifdef FORMAL
+`include "biquad_cascade_5band_formal.sv"
+`endif
 
 endmodule
 

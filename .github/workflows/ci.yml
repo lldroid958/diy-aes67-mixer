@@ -34,6 +34,14 @@ jobs:
             benchmarks/stm32h723-dsp/host_test.c \
             -o build/host_test -lm
           ./build/host_test
+      - name: Run CH32H417 SPI2 control client C99 host unit test
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/test_fpga_ctrl_spi.c \
+            -o build/test_fpga_ctrl_spi
+          ./build/test_fpga_ctrl_spi | tee build/test_fpga_ctrl_spi.log
+          grep -q "TEST_FPGA_CTRL_SPI: PASS" build/test_fpga_ctrl_spi.log
 
   pdf:
     runs-on: ubuntu-latest
@@ -89,6 +97,11 @@ jobs:
             fpga/rtl/tdm_crossbar_router.sv fpga/sim/tb_crossbar_reset.sv
           vvp build/tb_crossbar_reset.vvp | tee build/tb_crossbar_reset.log
           grep -q "TB_CROSSBAR_RESET: PASS" build/tb_crossbar_reset.log
+          iverilog -g2012 -o build/tb_spi_ctrl_bridge.vvp \
+            fpga/rtl/atomic_ctrl_regbank.sv fpga/rtl/spi_ctrl_bridge.sv \
+            fpga/sim/tb_spi_ctrl_bridge.sv
+          vvp build/tb_spi_ctrl_bridge.vvp | tee build/tb_spi_ctrl_bridge.log
+          grep -q "TB_SPI_CTRL_BRIDGE: PASS" build/tb_spi_ctrl_bridge.log
       - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (SVF, COMP, Cascade)
         if: matrix.suite == 'dsp'
         run: |
@@ -256,7 +269,7 @@ jobs:
 
   rtl-formal:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Install Yosys, Z3, and SymbiYosys
@@ -265,9 +278,10 @@ jobs:
           sudo apt-get install -y yosys z3 git make python3
           git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
           sudo make -C /tmp/sby install
-      - name: Run SymbiYosys formal (svf_tpt_band, compressor_core, halfband_fir & tdm_crossbar_router)
+      - name: Run SymbiYosys formal (svf_tpt_band, compressor_core, halfband_fir, tdm_crossbar_router & spi_ctrl_bridge)
         run: |
           sby -f fpga/sim/svf_tpt_band.sby
           sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
           sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby
           sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby
+          sby --prefix build/spi_ctrl_formal -f fpga/sim/spi_ctrl_bridge.sby

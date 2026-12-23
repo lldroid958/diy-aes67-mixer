@@ -132,10 +132,14 @@ module tb_spi_ctrl_bridge;
   endtask
 
   task automatic spi_frame(input int nbytes);
+    logic [7:0] rxb;
     begin
       spi_cs_n = 1'b0;
       #(HALF_NS);
-      for (int i = 0; i < nbytes; i++) spi_byte(txbuf[i], rxbuf[i]);
+      for (int i = 0; i < nbytes; i++) begin
+        spi_byte(txbuf[i], rxb);
+        rxbuf[i] = rxb;
+      end
       #(HALF_NS);                  // CS hold >= 6 clk after last rising edge
       spi_cs_n = 1'b1;
       #(600);                      // inter-frame gap > max replay (34 clk)

@@ -70,6 +70,7 @@
       // (a) synchronous reset clears every state bit (cycle AFTER rst).
       if (f_p_rst) begin
         assert (state == R_IDLE);
+        assert (cs_q == 3'b111 && sclk_q == 3'b000 && mosi_q == 3'b000);
         assert (bit_cnt == 3'd0 && byte_cnt == {BCW{1'b0}} && shift_q == 7'd0);
         assert (cmd_q == 8'd0 && addr_q == 8'd0 && len_q == 8'd0 && crc_q == 8'd0);
         assert (!frame_live && !frame_dead && !frame_ok_q && !rx_done && !wr_valid_q);
@@ -88,11 +89,12 @@
       end
 
       if (!f_p_rst) begin
-        // (P1) deselected => rx counters / shift register held at zero.
-        if (cs_q[1]) begin
+        // (P1) deselected (pre-edge cs_q[1]==1 => cs_q[2]==1) => rx counters / shift reg / MISO held at zero.
+        if (!f_p_cs_act) begin
           assert (bit_cnt == 3'd0);
           assert (byte_cnt == {BCW{1'b0}});
           assert (shift_q == 7'd0);
+          assert (spi_miso == 1'b0);
         end
 
         // (P2) writes only from the post-frame CRC-valid replay, in range.
@@ -123,12 +125,14 @@
           assert (n_r >= 1 && n_r <= MAX_WORDS);
           assert (widx < n_r);
           if (bridge_r) assert (base_r >= 8'h80 && n_r == 1);
-          else          assert (({1'b0, base_r} + n_r) <= REG_NUM_REGS);
+          else          assert (base_r < 8'h80 && ({1'b0, base_r} + n_r) <= REG_NUM_REGS);
         end
 
         // (P4) the replay launch gate implies a complete legal CRC-checked write
         if (wr_valid_q) begin
           assert (rx_done && !cmd_q[7] && frame_ok_q && !frame_dead);
+          assert (frame_ok_fn(cmd_q, addr_q, len_q));
+          assert (frame_live);
           assert (len_q >= 4 && len_q <= PAY_BYTES && len_q[1:0] == 2'b00);
         end
 
@@ -140,13 +144,44 @@
         assert (state == R_IDLE || state == R_WR || state == R_GAP ||
                 state == R_COMMIT || state == R_FIN);
 
-        // header-consistency invariant (induction helper)
-        if (frame_live && !frame_dead && (byte_cnt >= 3))
-          assert (frame_ok_q == frame_ok_fn(cmd_q, addr_q, len_q));
-        // prefetch legality invariant (induction helper)
+        // synchronizer / framing induction invariants
+        assert (frame_live == ~cs_q[2]);
+        if (!frame_live) begin
+          assert (!wr_valid_q && !rd_go && !pref_en && (pstate == P_IDLE));
+        end
+        if (!frame_dead && (byte_cnt >= 3)) begin
+          assert (frame_ok_q && frame_ok_fn(cmd_q, addr_q, len_q));
+        end
+        if (!frame_dead && !rx_done) begin
+          if (byte_cnt >= 3) begin
+            if (cmd_q[7]) assert (byte_cnt <= 3);
+            else          assert (byte_cnt <= (3 + len_q));
+          end
+        end
+        if (frame_dead && !rx_done) begin
+          assert (byte_cnt <= 3);
+        end
+        if (!rx_done) begin
+          assert (tx_load_cnt == {NW{1'b0}} && !rd_go && !tx_done);
+        end
+        if (rd_go && !tx_done) begin
+          assert (tx_byte_cnt <= PAY_BYTES);
+        end
+        if (rd_go && !rd_err_q) begin
+          assert (cmd_q[7] && frame_ok_q && frame_ok_fn(cmd_q, addr_q, len_q));
+          if (!tx_done) assert (tx_byte_cnt <= len_q);
+          if (tx_byte_cnt < len_q)
+            assert (tx_load_cnt == ((tx_byte_cnt >> 2) + 1'b1));
+          else
+            assert (tx_load_cnt == nwords);
+        end
         if (pref_en) begin
-          assert (cmd_q[7] && frame_ok_q);
+          assert (cmd_q[7] && frame_ok_q && frame_ok_fn(cmd_q, addr_q, len_q));
+          assert (byte_cnt >= 3);
           assert (len_q >= 4 && len_q <= PAY_BYTES && len_q[1:0] == 2'b00);
+        end
+        if (pstate != P_IDLE) begin
+          assert (pref_en && (pidx < nwords));
         end
 
         // sticky error flags (clear only via W1C or rst; set wins over W1C)

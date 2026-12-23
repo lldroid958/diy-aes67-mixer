@@ -207,7 +207,7 @@ module spi_ctrl_bridge #(
                                      pay_buf[replay_idx + 2],
                                      pay_buf[replay_idx + 3]};
   wire logic          replay_start = cs_rise & frame_live & wr_valid_q &
-                                     ~frame_dead & ~cmd_q[7];
+                                     ~frame_dead & ~cmd_q[7] & (state == R_IDLE);
 
   // ---- bridge-local registers -----------------------------------------------------
   logic [1:0]         irq_en_q;
@@ -274,6 +274,22 @@ module spi_ctrl_bridge #(
         spi_miso <= 1'b0;                       // header / write phase: MISO=0
       end
 
+      // ---- bridge-local write side effects (R_WR cycle, bridge space) --------
+      // Placed before RX/TX/CS/commit_applied so simultaneous sets win over W1C.
+      if ((state == R_WR) && bridge_r) begin
+        case (base_r)
+          8'h80: begin                          // STATUS: W1C bits 0,1,5
+            if (replay_word[0]) crc_err_q     <= 1'b0;
+            if (replay_word[1]) proto_err_q   <= 1'b0;
+            if (replay_word[5]) commit_done_q <= 1'b0;
+          end
+          8'h81: irq_en_q  <= replay_word[1:0];
+          8'h82: epoch_q   <= replay_word[EPOCH_W-1:0];
+          8'h83: scratch_q <= replay_word;
+          default: ;                            // 0x85 COMMIT handled via commit_r
+        endcase
+      end
+
       // ---- RX: sample MOSI on detected rising edges -------------------------
       if (sclk_rise && cs_active) begin
         if (!frame_dead && !rx_done) begin
@@ -324,7 +340,7 @@ module spi_ctrl_bridge #(
           frame_dead  <= 1'b1;
           wr_valid_q  <= 1'b0;
         end else if (frame_dead && !rx_done && cmd_q[7] &&
-                     (bit_cnt == 3'd7) && (byte_cnt == 3)) begin
+                     (bit_cnt == 3'd7) && (byte_cnt >= 3)) begin
           // dead read: keep byte alignment, then stream the 0xFF error marker
           bit_cnt <= 3'd0;
           rx_done <= 1'b1;
@@ -355,7 +371,7 @@ module spi_ctrl_bridge #(
         if (tx_bit_cnt == 3'd7) begin
           tx_bit_cnt  <= 3'd0;
           tx_byte_cnt <= tx_byte_cnt + 1'b1;
-          if ((tx_byte_cnt == len_q) || (tx_byte_cnt == PAY_BYTES + 1)) begin
+          if ((tx_byte_cnt == len_q) || (tx_byte_cnt >= PAY_BYTES)) begin
             tx_done <= 1'b1;                    // trailer fully shifted (or cap)
           end else if (!rd_err_q && (tx_byte_cnt[1:0] == 2'd3) &&
                        (tx_byte_cnt < (len_q - 1))) begin
@@ -412,21 +428,6 @@ module spi_ctrl_bridge #(
         end
         default: state <= R_IDLE;
       endcase
-
-      // ---- bridge-local write side effects (R_WR cycle, bridge space) --------
-      if ((state == R_WR) && bridge_r) begin
-        case (base_r)
-          8'h80: begin                          // STATUS: W1C bits 0,1,5
-            if (replay_word[0]) crc_err_q     <= 1'b0;
-            if (replay_word[1]) proto_err_q   <= 1'b0;
-            if (replay_word[5]) commit_done_q <= 1'b0;
-          end
-          8'h81: irq_en_q  <= replay_word[1:0];
-          8'h82: epoch_q   <= replay_word[EPOCH_W-1:0];
-          8'h83: scratch_q <= replay_word;
-          default: ;                            // 0x85 COMMIT handled via commit_r
-        endcase
-      end
 
       // ---- CS_N edges: frame start / abort / replay launch --------------------
       if (cs_fall) begin

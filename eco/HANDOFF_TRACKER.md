@@ -13,7 +13,7 @@ Canonical tracker for external-agent (e.g., Qwen) handoffs. Per [AGENTS.md](../A
 |---|---|---|---|---|---|
 | **B3-T1** | Full CI Integration (`PRs #41–#52`) & `tdm8_i2s_framer` Formal/TX Fix | `.github/workflows/ci.yml`, `fpga/rtl/tdm8_i2s_framer.sv`, `fpga/sim/tdm8_i2s_framer_formal.sv`, `fpga/sim/tdm8_i2s_framer.sby` | `PR_OPEN` | CI running (`spec-and-bench-ci`) | `#53` |
 | **B3-T2** | `GAP-13` Control Surface Metadata Schema (`ECO-002`) | `params/control_metadata.yaml`, `tools/check_control_metadata.py`, `spec/sections/d-network-control-and-stacking.md`, `eco/ECO-002-control-surface-metadata.md` | `AWAITING_RESPONSE` | — | — |
-| **B3-T3** | `CH32H417` ↔ FPGA `SPI2` Control Bridge & `atomic_ctrl_regbank` Client | `fpga/rtl/spi_ctrl_bridge.sv`, `fpga/sim/tb_spi_ctrl_bridge.sv`, `fpga/sim/spi_ctrl_bridge.{sby,_formal.sv}`, `firmware/ch32h417/fpga_ctrl_spi.{h,c}`, `firmware/ch32h417/test_fpga_ctrl_spi.c` | `AWAITING_RESPONSE` | — | — |
+| **B3-T3** | `CH32H417` ↔ FPGA `SPI2` Control Bridge & `atomic_ctrl_regbank` Client | `fpga/rtl/spi_ctrl_bridge.sv`, `fpga/sim/tb_spi_ctrl_bridge.sv`, `fpga/sim/spi_ctrl_bridge.{sby,_formal.sv}`, `firmware/ch32h417/fpga_ctrl_spi.{h,c}`, `firmware/ch32h417/test_fpga_ctrl_spi.c` | `PR_OPEN` | C99 + check_params PASS; Icarus/sby running in CI | `#57` |
 
 ---
 

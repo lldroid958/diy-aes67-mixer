@@ -391,7 +391,7 @@ async def test_loopback_superframes(dut):
     assert len(sf) >= 2, "superframe_sync markers missing"
     for a, b in zip(sf, sf[1:]):
         assert int(b - a) == FRAMES_PER_SF * FRAME_CLKS * CLK_NS, \
-            "superframe spacing != FRAMES_PER_SF frames"
+            "superframe spacing %d != %d (sf=%r)" % (int(b - a), FRAMES_PER_SF * FRAME_CLKS * CLK_NS, sf)
     lat = [int(e["t_ns"] - fe.records[e["seq"]]["t_ns"])
            for e in state["rx_log"] if e["av"]]
     assert len(lat) >= FRAMES_PER_SF
@@ -408,6 +408,9 @@ async def test_crc_single_bit(dut):
     dut.prsnt_n.value = 0
     await wait_link(dut, True)
     state["rx_log"].clear()
+    # Wait 1 clean frame so rx_log has a baseline entry before the first drop
+    for _ in range(FRAME_CLKS):
+        await RisingEdge(dut.clk)
     n_inj = 5
     for _ in range(n_inj):
         await fe.wait_frame_start()

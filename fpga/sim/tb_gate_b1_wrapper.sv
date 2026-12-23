@@ -308,7 +308,7 @@ module tb_gate_b1_wrapper;
   endtask
 
   task automatic do_reset_cmd(input [7:0] seq);
-    begin send_pkt(8'd2, seq, 0); expect_resp(8'd2, seq, 8'd0); end
+    begin send_pkt(8'd2, seq, 0); expect_resp(8'd2, seq, 8'd0); repeat (40) @(negedge clk); end
   endtask
 
   task automatic do_status(input [7:0] seq);
@@ -318,7 +318,7 @@ module tb_gate_b1_wrapper;
   initial begin
     repeat (20) @(negedge clk);
     rst_btn = 1'b0;
-    repeat (10) @(negedge clk);
+    repeat (32) @(negedge clk);
     checks_en = 1'b1;
 
     send_pkt(8'd1, 8'd1, 0); expect_resp(8'd1, 8'd1, 8'd0);
@@ -394,7 +394,7 @@ module tb_gate_b1_wrapper;
     do_run(8, 8'd40);
     sw = 1'b0; repeat (4) @(negedge clk);
 
-    rst_btn = 1'b1; repeat (20) @(negedge clk); rst_btn = 1'b0; repeat (20) @(negedge clk);
+    rst_btn = 1'b1; repeat (20) @(negedge clk); rst_btn = 1'b0; repeat (32) @(negedge clk);
     do_status(8'd50);
     if ((rbuf[2] | (rbuf[3]<<8)) != 0 || (rbuf[4] | (rbuf[5]<<8)) != 0) begin
       errors = errors + 1; $display("FAIL: button reset did not clear counters");

@@ -241,7 +241,7 @@ module tdm8_i2s_framer #(
           end else if (tx_valid && tx_ready) begin
             next_shift_frame = tx_data;
             tx_shift_buf    <= tx_data;
-            tx_hold_valid   <= 1'b1;
+            tx_hold_valid   <= 1'b0;
           end else begin
             next_shift_frame = '0;
             tx_shift_buf    <= '0;

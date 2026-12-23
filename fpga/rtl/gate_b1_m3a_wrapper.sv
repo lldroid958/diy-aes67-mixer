@@ -89,6 +89,7 @@ module gate_b1_m3a_wrapper #(
   logic [3:0] fifo_cnt;
   logic       parser_pop, ovfl_pulse;
   wire logic  fifo_empty = (fifo_cnt == 4'd0);
+  wire logic  fifo_avail = !fifo_empty && !parser_pop;
   wire logic [7:0] fifo_dout = fifo_mem[rd_ptr];
   always_ff @(posedge clk100) begin
     if (srst) begin wr_ptr <= 3'd0; rd_ptr <= 3'd0; fifo_cnt <= 4'd0; ovfl_pulse <= 1'b0; end
@@ -222,25 +223,25 @@ module gate_b1_m3a_wrapper #(
       crc_pulse <= 1'b0; cfg_pulse <= 1'b0; len_pulse <= 1'b0;
       opcode_pulse <= 1'b0; busy_pulse <= 1'b0;
       case (p_state)
-        P_IDLE: if (!fifo_empty) begin
+        P_IDLE: if (fifo_avail) begin
                   parser_pop <= 1'b1;
                   if (fifo_dout == MAGIC) begin
                     p_state <= P_OP[3:0]; crc_r <= 8'd0; abort_r <= 1'b0;
                   end
                 end
-        P_OP: if (!fifo_empty) begin
+        P_OP: if (fifo_avail) begin
                 parser_pop <= 1'b1; op_r <= fifo_dout;
                 crc_r <= crc8_byte(crc_r, fifo_dout); p_state <= P_SEQ[3:0];
               end
-        P_SEQ: if (!fifo_empty) begin
+        P_SEQ: if (fifo_avail) begin
                  parser_pop <= 1'b1; seq_r <= fifo_dout;
                  crc_r <= crc8_byte(crc_r, fifo_dout); p_state <= P_LENL[3:0];
                end
-        P_LENL: if (!fifo_empty) begin
+        P_LENL: if (fifo_avail) begin
                   parser_pop <= 1'b1; len_r[7:0] <= fifo_dout;
                   crc_r <= crc8_byte(crc_r, fifo_dout); p_state <= P_LENH[3:0];
                 end
-        P_LENH: if (!fifo_empty) begin
+        P_LENH: if (fifo_avail) begin
                   parser_pop <= 1'b1; len_r[15:8] <= fifo_dout;
                   crc_r <= crc8_byte(crc_r, fifo_dout);
                   pay_idx <= 16'd0; rec_bidx <= 16'd0; rec_done <= 16'd0;
@@ -260,7 +261,7 @@ module gate_b1_m3a_wrapper #(
                   endcase
                   p_state <= ({fifo_dout, len_r[7:0]} == 16'd0) ? P_CRC[3:0] : P_PAY[3:0];
                 end
-        P_PAY: if (!fifo_empty) begin
+        P_PAY: if (fifo_avail) begin
                  parser_pop <= 1'b1;
                  crc_r <= crc8_byte(crc_r, fifo_dout);
                  case (op_r)
@@ -286,14 +287,14 @@ module gate_b1_m3a_wrapper #(
                                  (r_block == 8'd0 && (r_chan >= NUM_CHANNELS || r_band > 8'd4 || r_addr > 8'd7)) ||
                                  (r_block == 8'd1 && (r_chan >= NUM_CHANNELS || r_addr > 8'd7)) ||
                                  (r_block == 8'd2 && (r_chan >= N_DST || r_src >= N_SRC ||
-                                                      r_addr != 8'd0 || r_wdata[39:31] != 9'd0))) begin
+                                                      r_addr != 8'd0 || {fifo_dout, r_wdata[31]} != 9'd0))) begin
                                abort_r <= 1'b1; abort_code <= ST_CFG; cfg_pulse <= 1'b1;
                              end else begin
                                cfg_we_r <= 1'b1; cfg_block_r <= r_block[1:0];
                                cfg_chan_r <= r_chan[CFGW-1:0]; cfg_band_r <= r_band[2:0];
                                cfg_src_r <= r_src[SRCW-1:0]; cfg_addr_r <= r_addr[2:0];
                                cfg_ftype_r <= r_ftype[2:0]; cfg_det_r <= r_det[0];
-                               cfg_wdata_r <= $signed(r_wdata[CW-1:0]);
+                               cfg_wdata_r <= $signed({fifo_dout[CW-33:0], r_wdata[31:0]});
                              end
                            end else if (r_cmd == 8'd2) begin
                              if (r_block > 8'd2 ||
@@ -355,7 +356,7 @@ module gate_b1_m3a_wrapper #(
                  pay_idx <= pay_idx + 16'd1;
                  if (pay_idx == len_r - 16'd1) p_state <= P_CRC[3:0];
                end
-        P_CRC: if (!fifo_empty) begin
+        P_CRC: if (fifo_avail) begin
                  parser_pop <= 1'b1;
                  if (fifo_dout != crc_r) begin
                    crc_pulse <= 1'b1; p_err(ST_CRC); p_state <= P_IDLE[3:0];
@@ -567,18 +568,20 @@ module gate_b1_m3a_wrapper #(
               re_mode <= p_resp_mode; re_capstart <= p_resp_capstart; re_capn <= p_resp_capn;
               for (int i = 0; i < 16; i++) re_buf[i] <= p_resp_buf[i];
             end else begin
-              re_op <= OP_RUN; re_seq <= 8'd0; re_len <= 16'd4; re_mode <= 1'b0;
+              re_op <= OP_RUN; re_seq <= seq_r; re_len <= 16'd4; re_mode <= 1'b0;
               for (int i = 0; i < 16; i++) re_buf[i] <= r_resp_buf[i];
             end
             re_state <= RE_HDR[2:0];
           end
         end
         RE_HDR: begin
-          u_tx_valid <= 1'b1; u_tx_data <= hdr_byte;
-          if (u_tx_ready) begin
+          if (u_tx_valid && u_tx_ready) begin
+            u_tx_valid <= 1'b0;
             if (hdr_idx >= 3'd1) re_crc <= crc8_byte(re_crc, hdr_byte);
             if (hdr_idx == 3'd4) begin re_state <= RE_PAY[2:0]; hdr_idx <= 3'd0; end
             else hdr_idx <= hdr_idx + 3'd1;
+          end else if (!u_tx_valid && u_tx_ready) begin
+            u_tx_valid <= 1'b1; u_tx_data <= hdr_byte;
           end
         end
         RE_PAY: begin
@@ -587,8 +590,8 @@ module gate_b1_m3a_wrapper #(
               C_INIT: begin u_tx_valid <= 1'b0; cap_raddr <= (re_capstart+cap_fi); cap_phase <= C_WAIT[1:0]; end
               C_WAIT: begin u_tx_valid <= 1'b0; cap_bi <= 16'd0; cap_phase <= C_EMIT[1:0]; end
               C_EMIT: begin
-                u_tx_valid <= 1'b1; u_tx_data <= pay_byte;
-                if (u_tx_ready) begin
+                if (u_tx_valid && u_tx_ready) begin
+                  u_tx_valid <= 1'b0;
                   re_crc <= crc8_byte(re_crc, pay_byte);
                   if (re_pay_idx == re_len - 16'd1) re_state <= RE_CRC[2:0];
                   else begin
@@ -596,27 +599,36 @@ module gate_b1_m3a_wrapper #(
                     if (cap_bi == CAP_BYTES-1) begin cap_fi <= cap_fi + 16'd1; cap_phase <= C_INIT[1:0]; end
                     else cap_bi <= cap_bi + 16'd1;
                   end
+                end else if (!u_tx_valid && u_tx_ready) begin
+                  u_tx_valid <= 1'b1; u_tx_data <= pay_byte;
                 end
               end
               default: ;
             endcase
           end else begin
-            u_tx_valid <= 1'b1; u_tx_data <= pay_byte;
-            if (u_tx_ready) begin
+            if (u_tx_valid && u_tx_ready) begin
+              u_tx_valid <= 1'b0;
               re_crc <= crc8_byte(re_crc, pay_byte);
               if (re_pay_idx == re_len - 16'd1) re_state <= RE_CRC[2:0];
               else re_pay_idx <= re_pay_idx + 16'd1;
+            end else if (!u_tx_valid && u_tx_ready) begin
+              u_tx_valid <= 1'b1; u_tx_data <= pay_byte;
             end
           end
         end
         RE_CRC: begin
-          u_tx_valid <= 1'b1; u_tx_data <= re_crc;
-          if (u_tx_ready) begin re_state <= RE_GAP[2:0]; gap_cnt <= 5'd0; end
+          if (u_tx_valid && u_tx_ready) begin
+            u_tx_valid <= 1'b0; re_state <= RE_GAP[2:0]; gap_cnt <= 5'd0;
+          end else if (!u_tx_valid && u_tx_ready) begin
+            u_tx_valid <= 1'b1; u_tx_data <= re_crc;
+          end
         end
         RE_GAP: begin
           u_tx_valid <= 1'b0;
-          if (gap_cnt == 5'd15) begin resp_busy_r <= 1'b0; re_state <= RE_IDLE[2:0]; end
-          else gap_cnt <= gap_cnt + 5'd1;
+          if (u_tx_ready) begin
+            if (gap_cnt == 5'd15) begin resp_busy_r <= 1'b0; re_state <= RE_IDLE[2:0]; end
+            else gap_cnt <= gap_cnt + 5'd1;
+          end
         end
         default: re_state <= RE_IDLE[2:0];
       endcase

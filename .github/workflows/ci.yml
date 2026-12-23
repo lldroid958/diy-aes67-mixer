@@ -12,8 +12,8 @@ on:
         type: boolean
         default: false
   schedule:
-    # Nightly uncached sweep at 04:00 SGT (UTC+8)
-    - cron: "0 20 * * *"
+    # Uncached sweep every 6 days at 04:00 SGT (UTC+8), before 7-day cache expiry
+    - cron: "0 20 */6 * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

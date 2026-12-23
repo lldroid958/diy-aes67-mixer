@@ -133,6 +133,17 @@ module m3a_pilot_top #(
     input  wire logic [2:0]                    cfg_ftype,    // EQ ftype
     input  wire logic                          cfg_det,      // COMP detector 0:peak 1:rms
     input  wire logic                          cfg_commit
+`ifdef FORMAL
+    , output wire logic                          f_hold_valid,
+    output wire logic [NUM_CHANNELS-1:0]         f_cp_pend,
+    output wire logic [NUM_CHANNELS-1:0]         f_cp_commit_r,
+    output wire logic                            f_route_commit_r,
+    output wire logic                            f_rt_pend,
+    output wire logic [31:0]                     f_rt_target,
+    output wire logic [31:0]                     f_in_count,
+    output wire logic [31:0]                     f_xb_count,
+    output wire logic                            f_xb_in_fire
+`endif
 );
 
   // ---- contract-locked local parameters --------------------------------------
@@ -334,6 +345,18 @@ module m3a_pilot_top #(
       end
     end
   end
+
+`ifdef FORMAL
+  assign f_hold_valid     = hold_valid;
+  assign f_cp_pend        = cp_pend;
+  assign f_cp_commit_r    = cp_commit_r;
+  assign f_route_commit_r = route_commit_r;
+  assign f_rt_pend        = rt_pend;
+  assign f_rt_target      = rt_target;
+  assign f_in_count       = in_count;
+  assign f_xb_count       = xb_count;
+  assign f_xb_in_fire     = xb_in_fire;
+`endif
 
 endmodule
 

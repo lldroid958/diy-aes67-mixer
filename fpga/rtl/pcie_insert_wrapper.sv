@@ -307,7 +307,7 @@ module pcie_insert_wrapper #(
       prd = (pd + PHALF) >>> PROD_SHIFT;
       acc56 = prw + prd;
       acc48 = acc56[AW-1:0];
-      y_pre = ({{(W-AW){acc48[AW-1]}}, acc48} + OHALF) >>> OUT_SHIFT;
+      y_pre = ($signed({{(W-AW){acc48[AW-1]}}, acc48}) + OHALF) >>> OUT_SHIFT;
       y_cl[cc]   = (y_pre > DMAX_W) ? DMAX_W[DW-1:0] :
                    (y_pre < DMIN_W) ? DMIN_W[DW-1:0] : y_pre[DW-1:0];
       sat_cl[cc] = (y_pre > DMAX_W) || (y_pre < DMIN_W)

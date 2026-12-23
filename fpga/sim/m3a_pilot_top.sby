@@ -19,23 +19,21 @@ cover
 [options]
 bmc: mode bmc
 bmc: depth 36
-bmc: timeout 300
+bmc: timeout 900
 cover: mode cover
 cover: depth 48
-cover: timeout 300
+cover: timeout 600
 
 [engines]
 smtbmc z3
 
 [script]
-read_verilog -sv -I fpga/rtl fpga/rtl/compressor_core.sv fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv
-read_verilog -sv -formal -I fpga/rtl -I fpga/sim fpga/sim/m3a_pilot_top_formal.sv
-chparam -set NUM_CHANNELS 2 -set N_SRC 2 -set N_DST 2 -set RAMP_SAMPLES 4 -set SEQ_CYCLES_PER_BAND 1 -set SEQ_CYCLES_PER_MAC 1 m3a_pilot_top
-expose m3a_pilot_top/w:hold_valid m3a_pilot_top/w:cp_pend m3a_pilot_top/w:cp_commit_r m3a_pilot_top/w:route_commit_r m3a_pilot_top/w:rt_pend m3a_pilot_top/w:rt_target m3a_pilot_top/w:in_count m3a_pilot_top/w:xb_count m3a_pilot_top/w:xb_in_fire
+read_verilog -sv -formal -DM3A_TOP_FORMAL -defer -I fpga/rtl fpga/rtl/compressor_core.sv fpga/rtl/tdm_crossbar_router.sv
+read_verilog -sv -formal -defer -I fpga/rtl fpga/rtl/m3a_pilot_top.sv
+read_verilog -sv -formal -defer -I fpga/rtl -I fpga/sim fpga/sim/m3a_pilot_top_formal.sv
 prep -top m3a_pilot_top_formal
-cutpoint compressor_core/w:ycl compressor_core/w:grn compressor_core/w:r_grn compressor_core/w:Pn compressor_core/w:r_pn compressor_core/w:sat_comb
-cutpoint tdm_crossbar_router/w:acc_tot tdm_crossbar_router/w:y_final tdm_crossbar_router/w:sat_final
-opt_clean
+memory_map
+opt -fast
 
 [files]
 fpga/rtl/compressor_core.sv           fpga/rtl/compressor_core.sv

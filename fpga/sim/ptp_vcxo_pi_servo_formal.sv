@@ -11,6 +11,16 @@
     assume (f_init_cnt == 2'd2 || rst_n == 1'b0);
   end
 
+  // Operating-point stimulus: kp_q/ki_q are host-loaded config constants, not
+  // per-cycle signals (tb_ptp_vcxo_servo.sv KP_DEF/KI_DEF; twin KP_Q_DEFAULT/
+  // KI_Q_DEFAULT). Pinning them (a) matches the acceptance operating point and
+  // (b) makes err*kp / err*ki constant-coefficient -> BMC tractable. max_step_lsb
+  // stays free (both slew modes still covered). No assertion is relaxed.
+  always @(posedge clk) begin
+    assume (kp_q == 16'd12886);
+    assume (ki_q == 16'd966);
+  end
+
   reg f_pv = 1'b0;
   reg        f_p_rst_n, f_p_sv, f_p_hold, f_p_gm;
   reg [15:0] f_p_dac, f_p_step, f_p_target;

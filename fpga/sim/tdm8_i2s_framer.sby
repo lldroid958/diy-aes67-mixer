@@ -1,9 +1,16 @@
-# SymbiYosys job: tdm8_i2s_framer
-# Run from repo root:
+# -----------------------------------------------------------------------------
+# tdm8_i2s_framer — SymbiYosys formal harness (bmc + cover), smtbmc z3.
+#
+# Properties: fpga/sim/tdm8_i2s_framer_formal.sv (`included inside the RTL under
+#   `ifdef FORMAL — NO dut.* hierarchical references, yosys#647). Numeric
+#   bit-exactness is owned by the Icarus TB (tb_tdm8_i2s_framer.sv).
+#   Elaborated at MODE=1, N_SLOTS=2, SLOT_BITS=8, AUDIO_BITS=6,
+#   FSYNC_DELAY_BCLK=0, CLK_PER_BCLK=2 via chparam (formal-friendly).
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby -f fpga/sim/tdm8_i2s_framer.sby
 #   sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby bmc cover
-# NOTE: review flagged dut.* hierarchical refs & assert->assume on tx_data in
-# tdm8_i2s_framer_formal.sv before enabling in CI.
-# Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+# -----------------------------------------------------------------------------
 
 [tasks]
 bmc
@@ -19,10 +26,10 @@ cover: depth 220
 smtbmc z3
 
 [script]
-read -formal -sv tdm8_i2s_framer.sv
-read -formal -sv tdm8_i2s_framer_formal.sv
-prep -top tdm8_i2s_framer_formal
+read -formal -Ifpga/sim fpga/rtl/tdm8_i2s_framer.sv
+chparam -set MODE 1 -set N_SLOTS 2 -set SLOT_BITS 8 -set AUDIO_BITS 6 -set FSYNC_DELAY_BCLK 0 -set CLK_PER_BCLK 2 -set CNT_W 32 tdm8_i2s_framer
+prep -top tdm8_i2s_framer
 
 [files]
-fpga/rtl/tdm8_i2s_framer.sv
-fpga/sim/tdm8_i2s_framer_formal.sv
+fpga/rtl/tdm8_i2s_framer.sv        fpga/rtl/tdm8_i2s_framer.sv
+fpga/sim/tdm8_i2s_framer_formal.sv fpga/sim/tdm8_i2s_framer_formal.sv

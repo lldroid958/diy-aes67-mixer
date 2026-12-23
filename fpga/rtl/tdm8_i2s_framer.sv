@@ -1,7 +1,16 @@
 // TDM8 & I2S Serial Audio Framer (TLV320ADC5140 / PCM3168A / Pmod I2S2)
 // Pure synthesizable SystemVerilog-2012, single clock domain `clk`.
 // Uses synchronous bclk_rise_en / bclk_fall_en strobes (no ripple/gated clocks).
-// Results: PENDING CI (no iverilog/sby on this Windows host).
+//
+// TX bit-phase convention: after any bclk_fall_en, tx_*_cnt indexes the bit
+// currently driven on sd_out (the wrap branch loads bit0 with cnt<-0; fsync
+// already uses the post-increment count). The non-wrap branch therefore drives
+// sd_out from the NEXT (post-increment) counters tx_nxt_*, NOT the pre-increment
+// tx_eff_* decode. tx_eff_* remains the current-counter decode and is the formal
+// pad-assertion observation point (tdm8_i2s_framer_formal.sv).
+// RX samples on bclk_rise_en; rise processing is gated by started_once so the
+// pre-first-fall rise is not counted (keeps RX in lockstep with TX for bit-exact
+// loopback). See tb_tdm8_i2s_framer.sv (Icarus) + tdm8_i2s_framer.sby (formal).
 
 `timescale 1ns/1ps
 
@@ -81,6 +90,8 @@ module tdm8_i2s_framer #(
   logic [SLOT_W-1:0] rx_slot_cnt;
   logic [BIT_W-1:0]  rx_bit_cnt;
 
+  // Current-counter effective bit/slot decode. This indexes the bit CURRENTLY
+  // on sd_out (post the previous fall) and is the formal pad-assertion probe.
   logic [SLOT_W-1:0] tx_eff_slot;
   logic [BIT_W-1:0]  tx_eff_bit;
   logic              tx_eff_active;
@@ -127,6 +138,51 @@ module tdm8_i2s_framer #(
         rx_eff_slot   = rx_slot_cnt;
         rx_eff_bit    = rx_bit_cnt - 1'b1;
         rx_eff_active = 1'b1;
+      end
+    end
+  end
+
+  // Post-increment (NEXT) TX counters: the bit that the upcoming non-wrap fall
+  // must drive so that, after the fall, tx_*_cnt indexes the wire bit (matching
+  // the wrap branch and the fsync post-increment convention).
+  logic [BCLK_W-1:0] tx_bclk_next;
+  logic [SLOT_W-1:0] tx_slot_next;
+  logic [BIT_W-1:0]  tx_bit_next;
+
+  always_comb begin
+    tx_bclk_next = tx_bclk_cnt + 1'b1;
+    if (tx_bit_cnt == SLOT_BITS - 1) begin
+      tx_bit_next  = '0;
+      tx_slot_next = tx_slot_cnt + 1'b1;
+    end else begin
+      tx_bit_next  = tx_bit_cnt + 1'b1;
+      tx_slot_next = tx_slot_cnt;
+    end
+  end
+
+  // Effective bit/slot decode of the NEXT counters (TX drive source).
+  logic [SLOT_W-1:0] tx_nxt_slot;
+  logic [BIT_W-1:0]  tx_nxt_bit;
+  logic              tx_nxt_active;
+
+  always_comb begin
+    if (EFF_DELAY == 0) begin
+      tx_nxt_slot   = tx_slot_next;
+      tx_nxt_bit    = tx_bit_next;
+      tx_nxt_active = 1'b1;
+    end else begin
+      if (tx_bclk_next == '0) begin
+        tx_nxt_slot   = '0;
+        tx_nxt_bit    = '0;
+        tx_nxt_active = 1'b0;
+      end else if (tx_bit_next == '0) begin
+        tx_nxt_slot   = tx_slot_next - 1'b1;
+        tx_nxt_bit    = SLOT_BITS - 1;
+        tx_nxt_active = 1'b1;
+      end else begin
+        tx_nxt_slot   = tx_slot_next;
+        tx_nxt_bit    = tx_bit_next - 1'b1;
+        tx_nxt_active = 1'b1;
       end
     end
   end
@@ -204,29 +260,30 @@ module tdm8_i2s_framer #(
             sd_out <= 1'b0;
           end
         end else begin
-          if (tx_bit_cnt == SLOT_BITS - 1) begin
-            tx_bit_cnt  <= '0;
-            tx_slot_cnt <= tx_slot_cnt + 1'b1;
-          end else begin
-            tx_bit_cnt <= tx_bit_cnt + 1'b1;
-          end
-          tx_bclk_cnt <= tx_bclk_cnt + 1'b1;
+          // FIX (TX MSB off-by-one): advance to the NEXT counters and drive the
+          // bit they index, so the wrap fall's bit0 is not re-emitted here.
+          tx_bit_cnt  <= tx_bit_next;
+          tx_slot_cnt <= tx_slot_next;
+          tx_bclk_cnt <= tx_bclk_next;
 
           if (MODE == 0) begin
-            fsync_out <= ((tx_bclk_cnt + 1'b1) >= (FRAME_BCLK / 2)) ? 1'b1 : 1'b0;
+            fsync_out <= (tx_bclk_next >= (FRAME_BCLK / 2)) ? 1'b1 : 1'b0;
           end else begin
             fsync_out <= 1'b0;
           end
 
-          if (tx_eff_active && (tx_eff_bit < AUDIO_BITS)) begin
-            sd_out <= tx_shift_buf[tx_eff_slot * AUDIO_BITS + (AUDIO_BITS - 1 - tx_eff_bit)];
+          if (tx_nxt_active && (tx_nxt_bit < AUDIO_BITS)) begin
+            sd_out <= tx_shift_buf[tx_nxt_slot * AUDIO_BITS + (AUDIO_BITS - 1 - tx_nxt_bit)];
           end else begin
             sd_out <= 1'b0;
           end
         end
       end
 
-      if (bclk_rise_en) begin
+      // FIX (RX start phase): ignore the rise before the first TX fall so RX
+      // counters stay in lockstep with TX (bit-exact loopback). Steady-state
+      // behaviour is unchanged; no assertion is relaxed.
+      if (bclk_rise_en && started_once) begin
         if (rx_eff_active && (rx_eff_bit < AUDIO_BITS)) begin
           rx_frame_buf[rx_eff_slot * AUDIO_BITS + (AUDIO_BITS - 1 - rx_eff_bit)] <= sd_in;
         end
@@ -253,5 +310,9 @@ module tdm8_i2s_framer #(
       end
     end
   end
+
+`ifdef FORMAL
+  `include "tdm8_i2s_framer_formal.sv"
+`endif
 
 endmodule

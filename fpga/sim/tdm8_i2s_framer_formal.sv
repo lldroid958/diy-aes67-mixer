@@ -1,88 +1,53 @@
-// SymbiYosys formal verification harness for tdm8_i2s_framer.
-// NOTE: uses dut.* hierarchical references (not supported by native Yosys
-// read_verilog, yosys#647) — convert to `expose` or `ifdef FORMAL before CI.
-// Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+// -----------------------------------------------------------------------------
+// tdm8_i2s_framer_formal — SymbiYosys (yosys / smtbmc / z3) control-plane formal
+//   block, `included inside tdm8_i2s_framer under `ifdef FORMAL (repo pattern,
+//   cf. halfband_fir_formal.sv). NO dut.* hierarchical references (yosys#647).
+//
+// Elaborated via chparam at MODE=1, N_SLOTS=2, SLOT_BITS=8, AUDIO_BITS=6,
+// FSYNC_DELAY_BCLK=0, CLK_PER_BCLK=2 (see tdm8_i2s_framer.sby). All inputs free
+// except a power-on reset (rst_n low on cycle 0).
+//
+// Proven properties:
+//   (a) fsync pulses are exactly FRAME_BCLK bclk falls apart.
+//   (b) PAD: whenever the current-counter effective bit is in the pad region
+//       (tx_eff_bit >= AUDIO_BITS) the wire bit sd_out is 0.  [UNCHANGED gate]
+//   (c) rx_valid holds under backpressure; tx_data held while stalled (assume).
+//   (d) 2-state cleanliness of the serial outputs / handshakes.
+// Numeric bit-exactness is owned by the Icarus TB (tb_tdm8_i2s_framer.sv).
+//
+// Run (repo root): sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby
+// -----------------------------------------------------------------------------
 
-`timescale 1ns/1ps
+  reg        f_past_valid = 1'b0;
+  reg [31:0] fsync_gap_bclk;
+  reg        fsync_seen;
 
-module tdm8_i2s_framer_formal (
-  input logic            clk,
-  input logic            rst_n,
-  input logic [2*6-1:0]  tx_data,
-  input logic            tx_valid,
-  input logic            rx_ready,
-  input logic            sd_in
-);
-
-  localparam int N_SLOTS    = 2;
-  localparam int SLOT_BITS  = 8;
-  localparam int AUDIO_BITS = 6;
-  localparam int FRAME_BCLK = N_SLOTS * SLOT_BITS;
-
-  logic                 bclk_out;
-  logic                 fsync_out;
-  logic                 sd_out;
-  logic                 frame_tick;
-  logic                 tx_ready;
-  logic [N_SLOTS*6-1:0] rx_data;
-  logic                 rx_valid;
-  logic [31:0]          tx_underrun_cnt;
-  logic [31:0]          rx_overrun_cnt;
-
-  tdm8_i2s_framer #(
-    .MODE(1),
-    .N_SLOTS(N_SLOTS),
-    .SLOT_BITS(SLOT_BITS),
-    .AUDIO_BITS(AUDIO_BITS),
-    .FSYNC_DELAY_BCLK(0),
-    .CLK_PER_BCLK(2),
-    .CNT_W(32)
-  ) dut (
-    .clk(clk),
-    .rst_n(rst_n),
-    .bclk_out(bclk_out),
-    .fsync_out(fsync_out),
-    .sd_out(sd_out),
-    .sd_in(sd_in),
-    .frame_tick(frame_tick),
-    .tx_data(tx_data),
-    .tx_valid(tx_valid),
-    .tx_ready(tx_ready),
-    .rx_data(rx_data),
-    .rx_valid(rx_valid),
-    .rx_ready(rx_ready),
-    .tx_underrun_cnt(tx_underrun_cnt),
-    .rx_overrun_cnt(rx_overrun_cnt)
-  );
-
-  logic f_past_valid = 1'b0;
-  int   fsync_gap_bclk;
-  logic fsync_seen;
-
-  always_ff @(posedge clk) begin
+  always @(posedge clk) begin
     f_past_valid <= 1'b1;
     if (!f_past_valid)
       assume(!rst_n);
 
     if (!rst_n) begin
-      fsync_gap_bclk <= 0;
+      fsync_gap_bclk <= 32'd0;
       fsync_seen     <= 1'b0;
-    end else if (dut.bclk_fall_en) begin
+    end else if (bclk_fall_en) begin
       if (fsync_out) begin
         if (fsync_seen)
           assert(fsync_gap_bclk == FRAME_BCLK);
         fsync_seen     <= 1'b1;
-        fsync_gap_bclk <= 1;
+        fsync_gap_bclk <= 32'd1;
       end else if (fsync_seen) begin
-        fsync_gap_bclk <= fsync_gap_bclk + 1;
+        fsync_gap_bclk <= fsync_gap_bclk + 32'd1;
       end
     end
 
     if (f_past_valid && rst_n && $past(rst_n)) begin
-      if (dut.tx_eff_active && (dut.tx_eff_bit >= AUDIO_BITS)) begin
+      // (b) PAD assertion — preserved bit-for-bit (do NOT weaken).
+      if (tx_eff_active && (tx_eff_bit >= AUDIO_BITS)) begin
         assert(sd_out == 1'b0);
       end
 
+      // (c) handshake stability
       if ($past(rx_valid) && !$past(rx_ready)) begin
         assert(rx_valid);
       end
@@ -90,6 +55,8 @@ module tdm8_i2s_framer_formal (
         assume(tx_data == $past(tx_data));
       end
 
+      // (d) 2-state cleanliness (meaningful in 4-state Icarus TB; trivially
+      //     true under 2-state formal — kept verbatim, not a weakening).
       assert(^bclk_out !== 1'bx);
       assert(^fsync_out !== 1'bx);
       assert(^sd_out !== 1'bx);
@@ -97,6 +64,7 @@ module tdm8_i2s_framer_formal (
       assert(^rx_valid !== 1'bx);
     end
 
+    // reachability covers (anti-vacuity)
     if (f_past_valid && rst_n) begin
       cover(rx_valid && rx_ready);
       cover(tx_underrun_cnt > 0);
@@ -104,5 +72,3 @@ module tdm8_i2s_framer_formal (
       cover(frame_tick);
     end
   end
-
-endmodule

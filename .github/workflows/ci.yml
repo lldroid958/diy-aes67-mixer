@@ -35,6 +35,68 @@ jobs:
             -o build/host_test -lm
           ./build/host_test
 
+  firmware-and-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python deps
+        run: pip install pyyaml numpy
+      - name: DFAC codec self-test (C99 protocol Python mirror)
+        run: |
+          mkdir -p build
+          python3 tools/dfac_codec.py --self-test | tee build/dfac_codec.log
+          grep -q "DFAC_CODEC: PASS" build/dfac_codec.log
+      - name: AES67 RTP/L24 + SAP/SDP + PTPv2 codec self-test
+        run: |
+          python3 tools/aes67_rtp_codec.py --self-test | tee build/aes67_rtp_codec.log
+          grep -q "AES67_RTP_CODEC: PASS" build/aes67_rtp_codec.log
+      - name: PTP VCXO PI servo closed-loop plant sim (M2)
+        run: |
+          python3 tools/sim_ptp_vcxo_servo.py | tee build/sim_ptp_vcxo_servo.log
+          grep -q "SIM_PTP_VCXO_SERVO: PASS" build/sim_ptp_vcxo_servo.log
+      - name: Drum hit detector self-test
+        run: |
+          python3 tools/sim_drum_hit_detector.py --self-test | tee build/sim_drum_hit_detector.log
+          grep -q "DRUM_HIT_DETECTOR: PASS" build/sim_drum_hit_detector.log
+      - name: AFE noise budget self-test
+        run: |
+          python3 tools/sim_afe_noise_budget.py --self-test | tee build/sim_afe_noise_budget.log
+          grep -q "AFE_NOISE_BUDGET: PASS" build/sim_afe_noise_budget.log
+      - name: Latency & clock budget self-test
+        run: |
+          python3 tools/sim_latency_and_clock_budget.py --self-test | tee build/sim_latency_and_clock_budget.log
+          grep -q "LATENCY_CLOCK_BUDGET: PASS" build/sim_latency_and_clock_budget.log
+      - name: Spec-lock determinism + tamper self-test and write/verify round-trip
+        run: |
+          # gen_spec_lock.py has no --check; non-mutating gates are --self-test
+          # and --verify PATH. No lockfile is committed, so exercise a real
+          # write->verify round-trip under build/ (gitignored; never params/golden).
+          python3 tools/gen_spec_lock.py --self-test | tee build/gen_spec_lock_selftest.log
+          grep -q "GEN_SPEC_LOCK: PASS" build/gen_spec_lock_selftest.log
+          mkdir -p build/export
+          python3 tools/gen_spec_lock.py --write build/export/spec.lock
+          python3 tools/gen_spec_lock.py --verify build/export/spec.lock
+      - name: CH32H417 stack DFAC C99 host test (-Werror)
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/stack_dfac.c firmware/ch32h417/test_stack_dfac.c \
+            -o build/test_stack_dfac
+          ./build/test_stack_dfac | tee build/test_stack_dfac.log
+          grep -q "TEST_STACK_DFAC: PASS" build/test_stack_dfac.log
+      - name: CH32H417 AES67 SAP/SDP C99 host test (-Werror)
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/aes67_sdp_sap.c firmware/ch32h417/test_aes67_sdp_sap.c \
+            -o build/test_aes67_sdp_sap
+          ./build/test_aes67_sdp_sap | tee build/test_aes67_sdp_sap.log
+          grep -q "TEST_AES67_SDP_SAP: PASS" build/test_aes67_sdp_sap.log
+
   pdf:
     runs-on: ubuntu-latest
     needs: check
@@ -57,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [dsp, hb, crossbar, crossbar_wd_small]
+        suite: [dsp, hb, crossbar, crossbar_wd_small, pcie, gate_b1, ptp_servo, tdm_framer, atomic_ctrl, failover]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -187,6 +249,68 @@ jobs:
             SIM_BUILD=build/sim_crossbar_small \
             EXTRA_ARGS="-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal"
           check_xml build/results_crossbar_small.xml
+      - name: PCIe Insert — Icarus reset/X-prop + Tier-1 bit-exact cocotb scoreboard
+        if: matrix.suite == 'pcie'
+        run: |
+          mkdir -p build
+          check_xml() {
+            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
+          }
+          iverilog -g2012 -o build/tb_pcie_insert_reset.vvp \
+            fpga/rtl/pcie_insert_wrapper.sv fpga/sim/tb_pcie_insert_reset.sv
+          vvp build/tb_pcie_insert_reset.vvp | tee build/tb_pcie_insert_reset.log
+          grep -q "TB_PCIE_INSERT_RESET: PASS" build/tb_pcie_insert_reset.log
+          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_pcie.xml PCIE_N_CH=32 PCIE_FS=48000 \
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=pcie_insert_wrapper \
+            VERILOG_SOURCES="$PWD/fpga/rtl/pcie_insert_wrapper.sv" \
+            MODULE=test_tier1_pcie_insert PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_pcie EXTRA_ARGS="-Wno-fatal"
+          check_xml build/results_pcie.xml
+      - name: Gate B1 M3A wrapper — Icarus end-to-end test
+        if: matrix.suite == 'gate_b1'
+        run: |
+          mkdir -p build
+          python3 fpga/sim/gen_comp_luts.py
+          iverilog -g2012 -I fpga/rtl -o build/tb_gate_b1_wrapper.vvp \
+            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
+            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
+            fpga/rtl/gate_b1_uart_trx.sv fpga/rtl/gate_b1_m3a_wrapper.sv \
+            fpga/sim/tb_gate_b1_wrapper.sv
+          vvp build/tb_gate_b1_wrapper.vvp | tee build/tb_gate_b1_wrapper.log
+          grep -q "TB_GATE_B1_WRAPPER: PASS" build/tb_gate_b1_wrapper.log
+      - name: PTP VCXO PI servo — Icarus closed-loop test
+        if: matrix.suite == 'ptp_servo'
+        run: |
+          mkdir -p build
+          iverilog -g2012 -o build/tb_ptp_vcxo_servo.vvp \
+            fpga/rtl/ptp_vcxo_pi_servo.sv fpga/sim/tb_ptp_vcxo_servo.sv
+          vvp build/tb_ptp_vcxo_servo.vvp | tee build/tb_ptp_vcxo_servo.log
+          grep -q "TB_PTP_VCXO_SERVO: PASS" build/tb_ptp_vcxo_servo.log
+      - name: TDM8/I2S framer — Icarus loopback & golden-pad monitor (TX MSB fix)
+        if: matrix.suite == 'tdm_framer'
+        run: |
+          mkdir -p build
+          iverilog -g2012 -o build/tb_tdm8_i2s_framer.vvp \
+            fpga/rtl/tdm8_i2s_framer.sv fpga/sim/tb_tdm8_i2s_framer.sv
+          vvp build/tb_tdm8_i2s_framer.vvp | tee build/tb_tdm8_i2s_framer.log
+          grep -q "TB_TDM8_I2S_FRAMER: PASS" build/tb_tdm8_i2s_framer.log
+      - name: Atomic control regbank — Icarus directed + reference-model scoreboard
+        if: matrix.suite == 'atomic_ctrl'
+        run: |
+          mkdir -p build
+          iverilog -g2012 -o build/tb_atomic_ctrl_regbank.vvp \
+            fpga/rtl/atomic_ctrl_regbank.sv fpga/sim/tb_atomic_ctrl_regbank.sv
+          vvp build/tb_atomic_ctrl_regbank.vvp | tee build/tb_atomic_ctrl_regbank.log
+          grep -q "TB_ATOMIC_CTRL_REGBANK: PASS" build/tb_atomic_ctrl_regbank.log
+      - name: Unit failover crossfader — Icarus directed test
+        if: matrix.suite == 'failover'
+        run: |
+          mkdir -p build
+          iverilog -g2012 -o build/tb_unit_failover_crossfader.vvp \
+            fpga/rtl/unit_failover_crossfader.sv fpga/sim/tb_unit_failover_crossfader.sv
+          vvp build/tb_unit_failover_crossfader.vvp | tee build/tb_unit_failover_crossfader.log
+          grep -q "TB_UNIT_FAILOVER_CROSSFADER: PASS" build/tb_unit_failover_crossfader.log
 
   rtl-tier1-m3a:
     runs-on: ubuntu-latest
@@ -256,18 +380,27 @@ jobs:
 
   rtl-formal:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install Yosys, Z3, and SymbiYosys
         run: |
           sudo apt-get update
-          sudo apt-get install -y yosys z3 git make python3
+          sudo apt-get install -y yosys z3 git make python3 python3-numpy python3-yaml
           git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
           sudo make -C /tmp/sby install
+      - name: Generate COMP LUTs (needed by m3a_pilot_top formal harness)
+        run: python3 fpga/sim/gen_comp_luts.py
       - name: Run SymbiYosys formal (svf_tpt_band, compressor_core, halfband_fir & tdm_crossbar_router)
         run: |
           sby -f fpga/sim/svf_tpt_band.sby
           sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
           sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby
           sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby
+      - name: Run SymbiYosys formal (m3a_pilot_top, ptp_vcxo_pi_servo, tdm8_i2s_framer, atomic_ctrl_regbank, unit_failover_crossfader)
+        run: |
+          sby --prefix build/m3a_formal -f fpga/sim/m3a_pilot_top.sby bmc cover
+          sby --prefix build/ptp_servo_formal -f fpga/sim/ptp_vcxo_pi_servo.sby bmc cover
+          sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby
+          sby --prefix build/atomic_ctrl_formal -f fpga/sim/atomic_ctrl_regbank.sby
+          sby --prefix build/failover_formal -f fpga/sim/unit_failover_crossfader.sby

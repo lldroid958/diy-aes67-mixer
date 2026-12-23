@@ -88,7 +88,7 @@
         end
 
         // (d) hit_count update exactly on hit_pulse
-        if ($past(hit_pulse[c]))
+        if (hit_pulse[c])
           assert(cnt_q[c] == (($past(cnt_q[c]) == CNT_MAX) ? CNT_MAX
                                                           : $past(cnt_q[c]) + 1'b1));
         else

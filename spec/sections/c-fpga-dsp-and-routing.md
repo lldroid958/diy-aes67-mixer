@@ -10,8 +10,8 @@
   - Bank `34` (`2.5 V`, `LVDS_25` / `DIFF_TERM = TRUE`): **Open LVDS Port 1** — retained **WMAS Baseband LVDS** (`4×` TX + `4×` RX + `TX_CLK` + `RX_CLK` = `10` of `24` diff pairs; `14` pairs spare) **and** third-party expansion via published protocol + dev kit (`GAP-19`).
   - Bank `16` (`2.5 V`, `LVDS_25`): **Open LVDS Port 2** — optional co-located `Unit A ↔ Unit B` LVDS link **and** third-party expansion via published protocol + dev kit (`GAP-19`).
   - Bank `35` (`3.3 V` to match `CH32H417` + codecs): `10` pins `CH32H417` `32×32` USB `4× TDM8` + `5` pins `SPI2`/IRQ + `5` pins local codecs + `~12–16` pins clocks/mgmt (including `PCIE_PERST_N`) = `~32–36 / 50` I/Os.
-- **GTP Quad (`Bank 216`, `4` Transceivers) — PCIe Gen2 `32×32` M4 Mac mini TB4 Stream (`GAP-11`, banks reserved by `ECO-001`):**
-  - **PCIe Gen2 ×1** (`MGTREFCLK0_216` `F6/E6`, `TX0/RX0` `B4/A4`, `B8/A8`; verify exact `FGG484` coordinates against UG475) bridged via `JHL7440`/`JHL8440` Thunderbolt 3/4 provides `~400 MB/s` usable vs. `12.288 MB/s` per direction needed for `32×32` @ `96 kHz` (`32-bit`), leaving `3` GTP lanes free for optional `SFP+` (`Unit A + Unit B` stacking).
+- **GTP Quad (`Bank 216`, `4` Transceivers) — PCIe Gen2 `32×32` Mac (TB4) or Windows PC (`COM-MTHC6`) VST3 Stream (`GAP-11`, banks reserved by `ECO-001`):**
+  - **PCIe Gen2 ×1** (`MGTREFCLK0_216` `F6/E6`, `TX0/RX0` `B4/A4`, `B8/A8`; verify exact `FGG484` coordinates against UG475) bridged via `JHL7440`/`JHL8440` Thunderbolt 3/4 (Mac) or CPU-direct PEG 4.0 EP1 (`AAEON COM-MTHC6` Windows PC) provides `~400 MB/s` usable vs. `12.288 MB/s` per direction needed for `32×32` @ `96 kHz` (`32-bit`), leaving `3` GTP lanes free for optional `SFP+` (`Unit A + Unit B` stacking).
   - **Zero-Glitch Insert Rules:** Artix-7 XDMA bus-masters both writes and reads paced by the `96 kHz` sample counter across async FIFOs; dry channels pass through a `20`-sample (`~208 µs` @ `96 kHz`) BRAM phase-alignment delay (`8`-sample DMA block), with a `4`-sample (`~41.7 µs`) hardware watchdog crossfade to dry on missed deadlines.
 
 ## C.2 DSP Engine & Direct Synchronous Interconnect

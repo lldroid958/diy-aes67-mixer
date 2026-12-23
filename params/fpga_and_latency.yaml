@@ -75,6 +75,9 @@ fpga:
     gtp_bank: 216
     lanes: 1
     gen: 2
+    host_options:
+      - "m4_mac_mini_tb4_pcidriverkit"
+      - "windows_x64_com_mthc6_peg4_ep1"
     channels_in: 32
     channels_out: 32
     sample_rate_hz: 96000
@@ -103,5 +106,6 @@ latency_budget_ms:
   aes67_e2e_dante_48k: [3.3, 3.5]
   direct_lvds_wmas_roundtrip_48k: [0.06, 0.085]
   pcie_tb4_m4_mac_roundtrip_96k: 0.22
+  pcie_win_com_mthc6_roundtrip_96k: PENDING_MEASUREMENT
   aes67_ptime_48k_ms: 1.0
   aes67_ptime_96k_ms: 0.5

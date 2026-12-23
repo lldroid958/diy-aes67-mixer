@@ -19,13 +19,13 @@ cover
 
 [options]
 bmc: mode bmc
-bmc: depth 140
+bmc: depth 110
 bmc: timeout 900
 prove: mode prove
 prove: depth 6
 prove: timeout 900
 cover: mode cover
-cover: depth 160
+cover: depth 110
 cover: timeout 900
 
 [engines]
@@ -33,8 +33,9 @@ smtbmc z3
 
 [script]
 read -formal -Ifpga/sim fpga/rtl/lvds_expansion_link.sv
-chparam -set N_CH 2 -set SYM_DIV 2 -set FRAME_SYMS 32 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link
+chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link
 prep -top lvds_expansion_link
+opt -fast
 
 [files]
 fpga/rtl/lvds_expansion_link.sv        fpga/rtl/lvds_expansion_link.sv

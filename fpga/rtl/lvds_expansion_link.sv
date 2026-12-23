@@ -262,8 +262,17 @@ module lvds_expansion_link #(
 
   assign sync_next   = {rx_sync_shift[11:0], rx_lane_data};
   assign crc_rx_next = {rx_crc_rx[11:0], rx_lane_data};
+`ifdef FORMAL
+  // Control-plane formal abstracts CRC-16 match (halfband/compressor/crossbar
+  // precedent; CRC bit-exactness is owned by Tier-1 cocotb + Icarus TB) while
+  // keeping the real PROTO_VER_MAJOR check intact.
+  (* anyseq *) logic f_crc_ok;
+  assign frame_good  = f_crc_ok &&
+                       (rx_sreg[SREG_W-1 -: 4] == PROTO_VER_MAJOR);
+`else
   assign frame_good  = (crc_rx_next == rx_crc_calc) &&
                        (rx_sreg[SREG_W-1 -: 4] == PROTO_VER_MAJOR);
+`endif
   assign tx_oe = link_up && !prsnt_n;  // fail-fast OE gate (docs/16 §4)
 
   always_ff @(posedge clk) begin

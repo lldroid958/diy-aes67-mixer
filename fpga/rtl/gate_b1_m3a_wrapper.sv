@@ -322,7 +322,7 @@ module gate_b1_m3a_wrapper #(
                      else if (pay_idx == 16'd2) pat_n[7:0] <= fifo_dout;
                      else if (pay_idx == 16'd3) begin
                        pat_n[15:8] <= fifo_dout;
-                       if (len_r != 16'd4 + 16'd PAT_BYTES*{fifo_dout, pat_n[7:0]} ||
+                       if (len_r != 16'd4 + PAT_BYTES[15:0]*{fifo_dout, pat_n[7:0]} ||
                            ({fifo_dout, pat_n[7:0]} == 16'd0) ||
                            (pat_start + {fifo_dout, pat_n[7:0]} > DEPTH)) begin
                          abort_r <= 1'b1; abort_code <= ST_RANGE;
@@ -400,7 +400,7 @@ module gate_b1_m3a_wrapper #(
                      if (rc_n == 16'd0 || rc_start + rc_n > cap_count) begin
                        p_resp_len <= 16'd1; p_resp_buf[0]<=ST_RANGE; len_pulse <= 1'b1;
                      end else begin
-                       p_resp_len <= 16'd5 + 16'd CAP_BYTES*rc_n; p_resp_mode <= 1'b1;
+                       p_resp_len <= 16'd5 + CAP_BYTES[15:0]*rc_n; p_resp_mode <= 1'b1;
                        p_resp_capstart <= rc_start; p_resp_capn <= rc_n;
                        p_resp_buf[0]<=ST_OK; p_resp_buf[1]<=rc_start[7:0];
                        p_resp_buf[2]<=rc_start[15:8]; p_resp_buf[3]<=rc_n[7:0];

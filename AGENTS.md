@@ -29,7 +29,7 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 - If modifying `benchmarks/stm32h723-dsp/`, keep `host_test.c` passing (`COVERAGE OK`).
 
 ## 4. Handoff & Verification Rules
-1. **Always update the handoff tracker (`eco/HANDOFF_TRACKER.md`):** Before issuing any new external-agent handoff, check `eco/HANDOFF_TRACKER.md` to ensure no active `AWAITING_RESPONSE` task overlaps; update `eco/HANDOFF_TRACKER.md` immediately whenever a task is handed off, checked in, verified, or merged.
+1. **Check live PRs & keep the handoff tracker conflict-free (`eco/HANDOFF_TRACKER.md`):** Before issuing or checking in any external-agent handoff, check both `gh pr list --state open` (live source of truth for open work) and `eco/HANDOFF_TRACKER.md` to ensure no overlap. **Do not** edit `eco/HANDOFF_TRACKER.md` inside feature PRs (parallel feature branches editing it cause stale views on `main` and merge conflicts); instead, update `eco/HANDOFF_TRACKER.md` only in dedicated tracker-sync PRs (or post-merge).
 2. **Read-only external access:** External agents (e.g., Qwen) read `https://github.com/lldroid958/diy-aes67-mixer` and return complete, runnable files (never assume write access).
 3. **Assumptions & zero fallbacks:** All non-repo estimates must be tagged `# ASSUMPTION:`, and `params/*.yaml` loaders must use zero silent fallbacks (`fallback_count == 0`).
 4. **Local verification before PR:** Every returned deliverable must pass tests locally before opening a PR.

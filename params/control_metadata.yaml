@@ -1,0 +1,797 @@
+# Single source of truth: mixer-control user-facing control & labeling metadata (ECO-002 / GAP-13)
+# Allowed status values: LOCKED | PENDING_DECISION | PENDING_MEASUREMENT | VALIDATED
+# Scope: params/, tools/, spec/, eco/ only. NO changes to fpga/golden/, fpga/rtl/, fpga/sim/.
+# All DSP ranges/steps/defaults below are bounded by the frozen Gate A1 contracts in
+# fpga/golden/contracts/*.yaml and by params/*.yaml; validated by tools/check_control_metadata.py.
+# GAP-13 stays OPEN until GAP-05 (SCENE_RELAY ACK/safe-state) and GAP-06 (preamp selection) close.
+
+control_metadata:
+  status: LOCKED
+  resolved_by: ECO-002
+  schema_version: 1
+  related_gap: GAP-13
+
+  # ECO-002 section 2 item -> section of this file (review aid)
+  eco002_item_map:
+    1: id_policy
+    2: display            # + name_long / name_short on every parameter
+    3: units, curves      # + unit / curve / display fields per parameter
+    4: parameters         # eq.*, comp.*, delay.*, route.*
+    5: parameters         # enum values/labels + afe.modes (docs/08 table)
+    6: encoder_surface
+    7: meters
+    8: afe                # + in.* parameters
+    9: naming
+    10: processing_location
+
+  # ---------------------------------------------------------------- item 1
+  id_policy:
+    numeric_id_width_bits: 16          # uint16 per parameter TEMPLATE; instance = (scope, index)
+    numeric_id_reserved: [0x0000]      # 0 = null / unassigned
+    allocation: append_only            # new parameters take new IDs; IDs are NEVER reused
+    retirement: mark_retired_keep_id   # retired entries stay in the registry with retired: true
+    string_ids: dotted_paths_with_placeholders   # e.g. eq.band{band}.f0_hz @ scope channel_strip #7
+    allowed_placeholders: ["{band}"]   # strip/bus/matrix index comes from the scope, not the ID
+    revision_rule: >
+      Spec revisions may change display names, units formatting, paging, and (via ECO)
+      ranges/steps/defaults, but never reassign a numeric or string parameter ID.
+      Encoder assignments and scene files reference IDs only.
+    scopes:                            # instance counts cross-checked against params/system.yaml
+      channel_strip: {count: 32, index_base: 1}
+      mix_bus: {count: 32, index_base: 1}
+      main: {count: 1, index_base: 1}
+      matrix: {count: 8, index_base: 1}
+      output: {count: 16, index_base: 1}
+      unit: {count: 2, index_base: 1}  # Unit A / Unit B
+
+  # ---------------------------------------------------------------- item 2
+  display:
+    encoder_short_max_chars: 8         # name_short must fit; surface truncates to physical width
+    long_name_usage: touch_screen_and_fader_displays
+    hz_to_khz_switch_at: 1000.0        # >= 1000 Hz rendered as kHz (3 decimals)
+    ratio_format: "{v:g}:1"            # 2.0 -> "2:1"
+    mute_display: "MUTE"               # crosspoint bottom endpoint (gain word 0)
+    minus_infinity_display: "-inf dB"
+
+  # ---------------------------------------------------------------- item 3
+  units:
+    db:       {suffix: " dB",  decimals: 1}
+    dbfs:     {suffix: " dBFS", decimals: 1}
+    hz:       {suffix: " Hz",  decimals: 1}
+    ms:       {suffix: " ms",  decimals: 2}
+    us:       {suffix: " µs",  decimals: 1}
+    samples:  {suffix: " smp", decimals: 0}
+    q:        {suffix: "",     decimals: 3}   # dimensionless quality factor
+    ratio_x1: {suffix: ":1",   decimals: 1}
+    none:     {suffix: "",     decimals: 0}   # enums, bools, actions, routing IDs
+  curves:
+    linear:  constant user-unit step per encoder detent
+    log:     constant detents per octave/decade (encoder velocity may accelerate)
+    stepped: discrete allowed values list (encoder walks the list)
+    none:    non-numeric (enum / bool / action / routing reference)
+
+  # ---------------------------------------------------------------- items 4 + 5
+  # type: number | enum | bool | action | index | routing_id
+  # status PENDING_DECISION with min/max/default = null means "range not yet contracted";
+  # provisional numbers, when present, MUST equal their cited params/contract source.
+  parameters:
+    # ---- analog front-end / input (scope: channel_strip; only when patched to local analog)
+    - id: in.preamp_gain_db
+      num_id: 0x0101
+      name_long: "Preamp Gain (Analog)"
+      name_short: "Gain"
+      type: number
+      unit: db
+      curve: linear
+      min: -8.0
+      max: 34.0
+      step: 3.0
+      default: 1.0                     # line-mode default per params; on the 3 dB grid (-8 + 3*3)
+      scope: [channel_strip]
+      processing_location: analog_frontend
+      status: PENDING_DECISION
+      gap: GAP-06
+      provisional_source: "params/analog_frontend.yaml#analog_frontend.that6263"
+      notes: >
+        THAT6263 candidate range/step ONLY (GAP-06 OPEN: THAT1580/PGA2500 0-65 dB vs
+        THAT6263 + TLV320ADC5140 PGA). Do NOT ship a user range until GAP-06 closes.
+        Default 1.0 dB is the docs/08 line-mode default; mic-mode default TBD with GAP-06.
+    - id: in.digital_trim_db
+      num_id: 0x0102
+      name_long: "Digital Trim (DSP #1)"
+      name_short: "Trim"
+      type: number
+      unit: db
+      curve: linear
+      min: null
+      max: null
+      step: 0.1                        # docs/08: fine 0.1 dB DSP trim smoothing 3 dB analog steps
+      default: null
+      scope: [channel_strip]
+      processing_location: fpga
+      status: PENDING_DECISION
+      gap: GAP-06
+      notes: "Range/default locked together with the GAP-06 gain-staging decision; 0.1 dB step per docs/08."
+    - id: in.pad
+      num_id: 0x0103
+      name_long: "-20 dB Pad (K_LINE)"
+      name_short: "Pad"
+      type: enum
+      unit: none
+      curve: none
+      values: [pad_out, pad_in]
+      labels: {pad_out: "PAD OUT", pad_in: "PAD -20"}
+      default: pad_out
+      attenuation_db: -20.0            # == params h_pad.target_attenuation_db (electricals PENDING_MEASUREMENT there)
+      scope: [channel_strip]
+      processing_location: analog_frontend
+      status: LOCKED
+      notes: "K_LINE is a pad, NOT a preamp bypass. pad_in forces phantom off (docs/08 state table)."
+    - id: in.phantom_48v
+      num_id: 0x0104
+      name_long: "+48 V Phantom (K_48V)"
+      name_short: "48V"
+      type: enum
+      unit: none
+      curve: none
+      values: ["off", "on"]            # quoted: YAML 1.1 would otherwise parse off/on as booleans
+      labels: {"off": "48V OFF", "on": "48V ON"}
+      default: "off"
+      scope: [channel_strip]
+      processing_location: analog_frontend
+      status: LOCKED
+      notes: >
+        Local toggling LOCKED (docs/08 interlock: K_LINE=1 blocks K_48V=1). Switching runs the
+        afe.afe_sequence state machine (PENDING_MEASUREMENT timings). Remote B: confirmation
+        display is PENDING_DECISION on GAP-05 (see afe.remote_confirm).
+    - id: in.input_select
+      num_id: 0x0105
+      name_long: "Input Select (4x2 Vocal XFMR, K_XFMR_A/B)"
+      name_short: "In Src"
+      type: enum
+      unit: none
+      curve: none
+      values: [front_xlr, rear_db25_xfmr]
+      labels: {front_xlr: "Front XLR", rear_db25_xfmr: "Rear XFMR"}
+      default: front_xlr
+      scope: [channel_strip]
+      available_on_indices: [1, 2, 3, 4]   # Ch 1-4 only (params rear_db25_vocal_inputs = 4)
+      processing_location: analog_frontend
+      status: LOCKED
+      notes: "4x2 vocal transformer matrix, channels 1-4 only; switching runs afe.afe_sequence."
+    - id: in.mode
+      num_id: 0x0106
+      name_long: "Input Mode (docs/08 Table)"
+      name_short: "Mode"
+      type: enum
+      unit: none
+      curve: none
+      values: [mic, mic_48v, mic_pad, line]
+      labels: {mic: "Mic", mic_48v: "Mic+48V", mic_pad: "Mic+Pad", line: "Line"}
+      default: mic
+      derived_from: [in.pad, in.phantom_48v]
+      mode_map:
+        mic:     {pad: pad_out, phantom_48v: "off"}
+        mic_48v: {pad: pad_out, phantom_48v: "on"}
+        mic_pad: {pad: pad_in,  phantom_48v: "off"}
+        line:    {pad: pad_in,  phantom_48v: "off", gain_default_db: 1.0}  # params default_line_mode_gain_db
+      scope: [channel_strip]
+      processing_location: analog_frontend
+      status: LOCKED
+      notes: "Convenience enum over K_LINE/K_48V; line gain default provisional with GAP-06."
+
+    # ---- EQ (biquad_cascade; channel bands 1-5 = HPF + 4 PEQ, bus/main/matrix bands 1-4)
+    - id: eq.band{band}.type
+      num_id: 0x0201
+      name_long: "EQ Band Type"
+      name_short: "EQ Type"
+      type: enum
+      unit: none
+      curve: none
+      values: [bell, low_shelf, high_shelf, hpf, lpf]   # == contract vector_matrix.types
+      labels: {bell: "Bell", low_shelf: "Lo Shelf", high_shelf: "Hi Shelf", hpf: "HPF", lpf: "LPF"}
+      default: bell                    # channel band 1 powers up as hpf via encoder_surface.eq_band_plan
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/biquad_cascade.yaml"
+    - id: eq.band{band}.f0_hz
+      num_id: 0x0202
+      name_long: "EQ Frequency"
+      name_short: "Freq"
+      type: number
+      unit: hz
+      curve: log
+      min: 20.0                        # contract vector_matrix f0 lower corner
+      max: 20000.0                     # <= tier2_gate.freq_range_hz upper bound (10..20000 verified)
+      step: null
+      detents_per_octave: 12
+      default: 1000.0
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/biquad_cascade.yaml"
+      notes: "SVF g=tan(pi*f0/fs); coefficients double-buffered atomic at AUDIO_FSYNC (no zipper)."
+    - id: eq.band{band}.gain_db
+      num_id: 0x0203
+      name_long: "EQ Gain"
+      name_short: "EQ Gain"
+      type: number
+      unit: db
+      curve: linear
+      min: -18.0                       # == contract vector_matrix gain_db extremes
+      max: 18.0
+      step: 0.5
+      default: 0.0
+      applies_to_types: [bell, low_shelf, high_shelf]   # hidden for hpf/lpf
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/biquad_cascade.yaml"
+    - id: eq.band{band}.q
+      num_id: 0x0204
+      name_long: "EQ Q"
+      name_short: "Q"
+      type: number
+      unit: q
+      curve: log
+      min: 0.1                         # == contract vector_matrix q_values extremes
+      max: 10.0
+      step: null
+      detents_per_decade: 24
+      default: 0.7071
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/biquad_cascade.yaml"
+    - id: eq.bypass
+      num_id: 0x0205
+      name_long: "EQ Bypass (Delay-Matched)"
+      name_short: "EQ Byp"
+      type: bool
+      unit: none
+      curve: none
+      default: false
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      notes: "Maps to contract bypass_policy: delay_matched_direct_thru (docs/11 sec.4: no phase jump)."
+
+    # ---- compressor (channel strips + buses per docs/01)
+    - id: comp.threshold_db
+      num_id: 0x0301
+      name_long: "Compressor Threshold"
+      name_short: "Thresh"
+      type: number
+      unit: db
+      curve: linear
+      min: -60.0
+      max: 0.0
+      step: 0.5
+      default: 0.0                     # powers up structurally unity (no input exceeds 0 dBFS)
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.threshold_db"
+    - id: comp.ratio
+      num_id: 0x0302
+      name_long: "Compressor Ratio"
+      name_short: "Ratio"
+      type: number
+      unit: ratio_x1
+      curve: stepped
+      min: 1.0
+      max: 64.0
+      steps: [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 20.0, 64.0]
+      default: 2.0
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.ratio"
+      notes: "1:1 = structural unity (contract); 64:1 = limiter end of contracted range."
+    - id: comp.knee_db
+      num_id: 0x0303
+      name_long: "Compressor Knee"
+      name_short: "Knee"
+      type: number
+      unit: db
+      curve: linear
+      min: 0.0
+      max: 24.0
+      step: 1.0                        # 0 = hard knee; soft knee >= 1 dB (contract note)
+      default: 0.0
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.knee_db"
+    - id: comp.attack_ms
+      num_id: 0x0304
+      name_long: "Compressor Attack"
+      name_short: "Attack"
+      type: number
+      unit: ms
+      curve: log
+      min: 0.1
+      max: 100.0
+      step: null
+      detents_per_decade: 24
+      default: 10.0
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.attack_ms"
+    - id: comp.release_ms
+      num_id: 0x0305
+      name_long: "Compressor Release"
+      name_short: "Release"
+      type: number
+      unit: ms
+      curve: log
+      min: 1.0
+      max: 2000.0
+      step: null
+      detents_per_decade: 24
+      default: 100.0
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.release_ms"
+    - id: comp.makeup_db
+      num_id: 0x0306
+      name_long: "Compressor Makeup Gain"
+      name_short: "Makeup"
+      type: number
+      unit: db
+      curve: linear
+      min: 0.0
+      max: 24.0
+      step: 0.5
+      default: 0.0
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.makeup_db"
+    - id: comp.rms_ms
+      num_id: 0x0307
+      name_long: "RMS Detector Window"
+      name_short: "RMS Win"
+      type: number
+      unit: ms
+      curve: log
+      min: 1.0
+      max: 100.0
+      step: null
+      detents_per_decade: 24
+      default: 10.0
+      applies_when: "comp.detector_mode == rms"
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#parameter_ranges.rms_ms"
+    - id: comp.detector_mode
+      num_id: 0x0308
+      name_long: "Compressor Detector"
+      name_short: "Detect"
+      type: enum
+      unit: none
+      curve: none
+      values: [peak, rms]              # == contract numerics.detector_modes
+      labels: {peak: "Peak", rms: "RMS"}
+      default: peak
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/compressor.yaml#numerics.detector_modes"
+    - id: comp.bypass
+      num_id: 0x0309
+      name_long: "Compressor Bypass (Delay-Matched)"
+      name_short: "Comp Byp"
+      type: bool
+      unit: none
+      curve: none
+      default: false
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      notes: "Contract bypass_policy: delay_matched_direct_thru; GR meter reads 0 while bypassed."
+
+    # ---- alignment delay + insert (docs/11 sec.4; delay module contract not yet frozen)
+    - id: delay.manual_samples
+      num_id: 0x0401
+      name_long: "Channel Alignment Delay"
+      name_short: "Delay"
+      type: number
+      unit: samples
+      curve: linear
+      min: 0
+      max: 1024                        # docs/11 sec.4.3: 32 ch x 1024 samples x 32-bit = 128 KB BRAM
+      step: 1
+      default: 0
+      display_primary_unit: ms         # readout converts samples/fs; secondary readout in samples
+      max_ms_display: {48000: 21.3, 96000: 10.7}   # round(1024/fs*1000, 1); spec A.2 "21.3 ms"
+      scope: [channel_strip]
+      processing_location: fpga
+      status: LOCKED
+      notes: >
+        UI envelope bounded by the documented 1024-sample BRAM alignment line (spec A.2,
+        docs/11 sec.4). The delay module Gate A1 contract is not yet frozen (docs/11 sec.3
+        pipeline order); any capacity change requires an ECO updating this entry.
+        Per-bus opt-in PDC cap policy stays with the future delay contract (docs/11 sec.4.4).
+    - id: insert.bypass
+      num_id: 0x0402
+      name_long: "Insert Active / Direct Thru"
+      name_short: "Insert"
+      type: enum
+      unit: none
+      curve: none
+      values: [active, direct_thru]
+      labels: {active: "Active", direct_thru: "Thru"}
+      default: direct_thru
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      notes: >
+        Fabric bypass switch (docs/01 unified insert patch, delay-matched). The insert NODE
+        badge resolves from the patch destination: external_insert or host_pcie (GAP-11).
+    - id: insert.ping
+      num_id: 0x0403
+      name_long: "Ping Insert (Latency Measure)"
+      name_short: "Ping"
+      type: action
+      unit: none
+      curve: none
+      default: null
+      scope: [channel_strip, mix_bus, main, matrix]
+      processing_location: fpga
+      status: LOCKED
+      notes: >
+        User-triggered only, during soundcheck/setup; never unprompted mid-show (docs/11 sec.4.2).
+        Mutes downstream, injects impulse into Insert Send, latches Insert Return arrival index
+        into the slot latency register (readout.ping_insert_latency).
+
+    # ---- routing (tdm_crossbar_router)
+    - id: route.src_id
+      num_id: 0x0501
+      name_long: "Input Source Patch"
+      name_short: "Source"
+      type: routing_id
+      unit: none
+      curve: none
+      min: null
+      max: null
+      step: null
+      default: null
+      default_policy: "channel_strip n<=16 powers up patched to {unit}:In n; strips 17-32 unpatched (muted)"
+      domain_ref: naming.domains
+      scope: [channel_strip]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/tdm_crossbar_router.yaml"
+      notes: "Atomic double-buffered commit at AUDIO_FSYNC with 2.0 ms gain-word ramp (fixed, see non_user_facing)."
+    - id: route.dst_id
+      num_id: 0x0502
+      name_long: "Destination Patch (Insert Send / Output)"
+      name_short: "Dest"
+      type: routing_id
+      unit: none
+      curve: none
+      min: null
+      max: null
+      step: null
+      default: null
+      default_policy: "insert sends unpatched until assigned; feedback-loop guard rejects self-return (docs/01)"
+      domain_ref: naming.domains
+      scope: [channel_strip, mix_bus, main, matrix, output]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/tdm_crossbar_router.yaml"
+    - id: route.crosspoint_gain_db
+      num_id: 0x0503
+      name_long: "Crosspoint Gain / Send Level"
+      name_short: "Send Lvl"
+      type: number
+      unit: db
+      curve: linear
+      min: mute                        # sentinel: exact gain word 0 (contract mute/unrouted)
+      max: 6.0                         # 10^(6/20) = 1.99526 <= contract max 1.9999999990686774
+      step: 0.5
+      default: 0.0                     # unity: gain word 2^30 EXACT
+      scope: [channel_strip, mix_bus, main, matrix, output]
+      processing_location: fpga
+      status: LOCKED
+      contract: "fpga/golden/contracts/tdm_crossbar_router.yaml#parameter_ranges.crosspoint_gain"
+      notes: "Strip->bus sends instantiate this template per (strip, bus); ramp/commit timing fixed."
+    - id: route.send_tap
+      num_id: 0x0504
+      name_long: "Send Tap (Pre/Post DSP)"
+      name_short: "Pre/Post"
+      type: enum
+      unit: none
+      curve: none
+      values: [pre_dsp, post_dsp]
+      labels: {pre_dsp: "Pre", post_dsp: "Post"}
+      default: post_dsp
+      scope: [channel_strip]
+      processing_location: fpga
+      status: LOCKED
+      notes: "docs/01: 32 mix buses with pre/post sends."
+
+  # ---------------------------------------------------------------- item 6
+  encoder_surface:
+    encoders_total: 32
+    strips_visible: 8
+    encoders_per_strip: 4              # 8 strips x 4 encoders = 32 (ECO-002 sec.1)
+    page_order: [input, eq, comp_main, comp_ballistics, delay_insert, routing]
+    pages:
+      input:
+        slots: [in.preamp_gain_db, in.pad, in.phantom_48v, in.input_select]
+        slot_fallbacks: {in.input_select: in.digital_trim_db}   # ch 5-16: trim instead of XFMR select
+      eq:
+        slots: [ui.eq_band_select, "eq.band{band}.f0_hz", "eq.band{band}.gain_db", "eq.band{band}.q"]
+        notes: "Type + bypass on touch screen / encoder push; bands walked in eq_band_plan order."
+      comp_main:
+        slots: [comp.threshold_db, comp.ratio, comp.knee_db, comp.makeup_db]
+      comp_ballistics:
+        slots: [comp.attack_ms, comp.release_ms, comp.rms_ms, comp.detector_mode]
+      delay_insert:
+        slots: [delay.manual_samples, insert.bypass, insert.ping, readout.ping_insert_latency]
+      routing:
+        slots: [route.src_id, ui.send_select, route.crosspoint_gain_db, route.send_tap]
+        notes: "Full dst_id patchbay on the touch screen; encoders cover the selected send."
+    eq_band_plan:                      # docs/01: strip = HPF + 4-band PEQ; bus/main/matrix = 4-band PEQ
+      channel_strip:
+        band_count: 5
+        bands:
+          1: {type: hpf,  f0_hz: 80.0,    q: 0.7071, gain_db: 0.0}
+          2: {type: bell, f0_hz: 200.0,   q: 2.0,    gain_db: 0.0}
+          3: {type: bell, f0_hz: 1000.0,  q: 2.0,    gain_db: 0.0}
+          4: {type: bell, f0_hz: 4000.0,  q: 2.0,    gain_db: 0.0}
+          5: {type: bell, f0_hz: 12000.0, q: 2.0,    gain_db: 0.0}
+      mix_bus:
+        band_count: 4
+        bands:
+          1: {type: bell, f0_hz: 200.0,   q: 2.0, gain_db: 0.0}
+          2: {type: bell, f0_hz: 1000.0,  q: 2.0, gain_db: 0.0}
+          3: {type: bell, f0_hz: 4000.0,  q: 2.0, gain_db: 0.0}
+          4: {type: bell, f0_hz: 12000.0, q: 2.0, gain_db: 0.0}
+      main: {band_count: 4, bands_ref: mix_bus}
+      matrix: {band_count: 4, bands_ref: mix_bus}
+    ui_controls:                       # surface-local selectors (no DSP semantics)
+      - id: ui.eq_band_select
+        num_id: 0x0701
+        name_long: "EQ Band Select"
+        name_short: "EQ Band"
+        type: index
+        unit: none
+        curve: linear
+        min: 1
+        max: 5                         # channel strips; bus/main/matrix pages clamp to 4
+        step: 1
+        default: 1
+        processing_location: ui
+        status: LOCKED
+      - id: ui.send_select
+        num_id: 0x0702
+        name_long: "Bus Send Select"
+        name_short: "Send Sel"
+        type: index
+        unit: none
+        curve: linear
+        min: 1
+        max: 32                        # == params system.mix_buses
+        step: 1
+        default: 1
+        processing_location: ui
+        status: LOCKED
+
+  # ---------------------------------------------------------------- item 7
+  meters:
+    - id: meter.comp_gr
+      num_id: 0x0601
+      name_long: "Compressor Gain Reduction"
+      name_short: "GR"
+      kind: bar_downward
+      unit: db
+      source: "compressor.gr_meter (per-sample telemetry, aligned with data_out)"
+      telemetry_format: Q9.15          # == compressor.yaml interface.gr_meter_format
+      display_range_db: [0.0, 60.0]    # within contract gain_curve_domain_db [0, 120]
+      ballistics: {attack: instantaneous, release_ms: 300, scope: display_only}
+      transport: "SPI2 -> CH32H417; remote Unit B via UDP 0xDFAC METER_TELEM (docs/05 sec.5)"
+      status: LOCKED
+      notes: "GR >= 0 means reduction; reads exact 0 in bypass (contract structural assert)."
+    - id: meter.sat_flag
+      num_id: 0x0602
+      name_long: "Clip / Saturation Indicator"
+      name_short: "CLIP"
+      kind: lamp
+      color: red
+      latching: true
+      clear: user_ack
+      sources: [biquad_cascade, compressor, tdm_crossbar_router, halfband_fir, pcie_insert_wrapper]
+      status: LOCKED
+      notes: "Every listed contract declares saturation_policy: symmetric_saturate_with_flag."
+    - id: meter.channel_level
+      num_id: 0x0603
+      name_long: "Channel / Bus Level"
+      name_short: "Level"
+      kind: bar_peak
+      unit: dbfs
+      display_range_dbfs: [-100.0, 0.0]   # floor matches contract vector_matrix levels_dbfs min
+      tap_points: [post_adc, post_strip, insert_return, bus_post_sum]
+      tap_labels: {post_adc: "ADC", post_strip: "STRIP", insert_return: "INS RT", bus_post_sum: "BUS"}
+      default_tap: post_strip
+      ballistics: {attack: instantaneous, release_ms: 300, scope: display_only}
+      status: LOCKED
+      notes: "post_strip = post EQ/comp/alignment-delay; taps per docs/01 Pre/Post-DSP insert architecture."
+    - id: readout.ping_insert_latency
+      num_id: 0x0604
+      name_long: "Insert Round-Trip Latency (Ping Insert)"
+      name_short: "Ins Lat"
+      kind: readout
+      unit: ms
+      secondary_unit: us
+      resolution_samples: 1
+      resolution_us: {48000: 20.833333, 96000: 10.416667}   # 1e6/fs; displays 20.8 / 10.4 µs
+      display_decimals_us: 1
+      source: "fabric ping latch (docs/11 sec.4.2); value is runtime-measured per insert slot"
+      status: LOCKED
+      notes: >
+        Fabric resolution 20.8 µs @ 48 kHz / 10.4 µs @ 96 kHz (1 sample). wmas-spec control-plane
+        alignment for METER_TELEM / Ping Insert is still to be verified (ECO-002 sec.3 checkbox).
+    - id: meter.afe_state
+      num_id: 0x0605
+      name_long: "Analog Front-End Switching State"
+      name_short: "AFE St"
+      kind: readout
+      unit: none
+      states_ref: afe.afe_sequence
+      status: LOCKED
+      notes: "Shows the transient state machine below; remote B: states show UNCONFIRMED (GAP-05)."
+
+  # ---------------------------------------------------------------- item 8
+  afe:
+    modes_source: "docs/08 sec.1.B K_LINE/K_48V state table (rendered by in.mode)"
+    interlocks:
+      - "in.pad == pad_in forces in.phantom_48v == off (K_LINE=1 blocks K_48V=1)"
+      - "phantom ON->OFF transitions MUST run afe_sequence discharge_wait before K_LINE/K_XFMR switch"
+    afe_sequence:                      # +48 V / pad / transformer switching UI state machine
+      status: PENDING_MEASUREMENT      # mirrors params phantom_48v.status; bench proof outstanding
+      source: "params/analog_frontend.yaml#analog_frontend.phantom_48v"
+      states: [mute_fade, phantom_off_latch, discharge_wait, relay_latch, relay_settle, gain_apply, fade_up]
+      state_labels:
+        mute_fade: "FADING"
+        phantom_off_latch: "48V OFF"
+        discharge_wait: "DISCHARGING"
+        relay_latch: "SWITCHING"
+        relay_settle: "SETTLING"
+        gain_apply: "GAIN"
+        fade_up: "UNMUTE"
+      mute_fade_ms: [10, 20]           # == params phantom_48v.mute_fade_ms
+      discharge_wait_ms: [200, 500]    # == params phantom_48v.discharge_wait_ms (only when leaving +48 V)
+      relay_settle_ms: [10, 15]        # == params phantom_48v.relay_settle_ms (G6K-2F-Y)
+      ui_policy: "Block re-trigger while busy; show state label + elapsed progress; channel stays muted until fade_up."
+    remote_confirm:
+      status: PENDING_DECISION
+      gap: GAP-05
+      policy: >
+        Remote B: preamp/+48 V/pad/XFMR states display UNCONFIRMED until SCENE_RELAY ACK/retry,
+        idempotent sequence numbers, and safe-state-on-loss are defined (docs/05 sec.5, GAP-05
+        DEFERRED). Local unit states are always confirmed (local SPI1 latch readback).
+
+  # ---------------------------------------------------------------- item 9
+  naming:
+    user_editable: true
+    max_length_chars: 12               # fits every default label below incl. "AES67 Out 32"
+    charset: printable_ascii
+    encoder_truncation_chars: 8        # surface truncates; full name on touch screen
+    storage_location: unit             # per-unit non-volatile; NOT scene-recalled
+    storage_policy: >
+      Names/colors identify physical resources, so they persist with the owning unit
+      (Unit B owns B:* labels). Scenes recall DSP/routing only. Unit A caches Unit B
+      labels for display via PARAM_SYNC; label edits are cosmetic and never touch relays.
+    unit_prefixes: [A, B]              # docs/05 sec.3 namespaces
+    domains:
+      adc:     {count: 16, unit_prefixed: true,  label: "{unit}:In {n}",     default_color: green,   status: LOCKED}
+      dac:     {count: 16, unit_prefixed: true,  label: "{unit}:Out {n}",    default_color: blue,    status: LOCKED}
+      bus:     {count: 32, unit_prefixed: true,  label: "{unit}:Bus {n}",    default_color: yellow,  status: LOCKED}
+      main:    {count: 1,  unit_prefixed: true,  label: "{unit}:Main",       default_color: red,     status: LOCKED}
+      matrix:  {count: 8,  unit_prefixed: true,  label: "{unit}:Matrix {n}", default_color: magenta, status: LOCKED}
+      usb_in:  {count: 32, unit_prefixed: false, label: "USB In {n}",        default_color: cyan,    status: LOCKED}
+      usb_out: {count: 32, unit_prefixed: false, label: "USB Out {n}",       default_color: cyan,    status: LOCKED}
+      aes67_in:
+        count: 32                      # CH32 SAI link slots / production_dimensioning envelope
+        unit_prefixed: false
+        label: "AES67 In {n}"
+        default_color: orange
+        status: PENDING_DECISION
+        gap: GAP-02
+        notes: "Engine is 64x64 (docs/12 sec.7A); port-map count follows contract production_dimensioning (PENDING_DECISION)."
+      aes67_out:
+        count: 32
+        unit_prefixed: false
+        label: "AES67 Out {n}"
+        default_color: orange
+        status: PENDING_DECISION
+        gap: GAP-02
+        notes: "Same envelope as aes67_in."
+      wmas_in:
+        count: 20
+        unit_prefixed: false
+        label: "WMAS In {n}"
+        default_color: white
+        status: PENDING_DECISION
+        gap: GAP-02
+        notes: "Contract production_dimensioning wmas_rx envelope; GAP-19 connector policy open."
+      wmas_out:
+        count: 20
+        unit_prefixed: false
+        label: "WMAS Out {n}"
+        default_color: white
+        status: PENDING_DECISION
+        gap: GAP-02
+        notes: "Contract production_dimensioning wmas_tx envelope."
+    insert_roles:
+      send_label: "Ins Snd"            # role over standard dst_id (contract production_dimensioning note)
+      return_label: "Ins Ret"          # role over standard src_id; not extra crossbar ports
+    color_palette:                     # RGB888; surface maps to panel format (e.g. RGB565)
+      white:   "#FFFFFF"
+      red:     "#FF3B30"
+      orange:  "#FF9F0A"
+      yellow:  "#FFD60A"
+      green:   "#34C759"
+      cyan:    "#32D7DE"
+      blue:    "#0A84FF"
+      magenta: "#FF2D95"
+
+  # ---------------------------------------------------------------- item 10
+  processing_location:
+    fpga:
+      badge: "FPGA"
+      color: green
+      status: LOCKED
+      notes: "All contracted strip/bus DSP + crossbar routing (biquad, compressor, delay, router)."
+    host_pcie:
+      badge: "HOST"
+      color: cyan
+      status: PENDING_DECISION
+      gap: GAP-11
+      notes: "32x32 VST3 @ 96 kHz over PCIe Gen2 x1 XDMA (M4 Mac TB4 or COM-MTHC6); wrapper contract frozen, integration GAP-11 OPEN."
+    external_insert:
+      badge: "EXT"
+      color: yellow
+      status: LOCKED
+      notes: "Analog / AES67 / USB insert loops through the unified dst_id/src_id patch."
+    analog_frontend:
+      badge: "AFE"
+      color: orange
+      status: LOCKED
+      notes: "Surface-local extension for preamp/pad/48V/XFMR controls (gain range still GAP-06)."
+    ui:
+      badge: null
+      color: null
+      status: LOCKED
+      notes: "Surface-local selectors; no audio processing, no badge."
+
+  # ------------------------------------------------- non-user-facing & absent controls
+  non_user_facing:
+    halfband_fir:
+      user_visible: false
+      coeff_update: static_frozen_prototype    # == halfband_fir.yaml control.coeff_update (GAP-10 locked)
+      notes: "47-tap Kaiser prototype frozen; no user DSP tuning parameters."
+    tdm_crossbar_router:
+      user_visible: false
+      ramp_ms: 2.0                             # == contract control.ramp_ms (LOCKED design choice)
+      ramp_samples: {48000: 96, 96000: 192}    # == contract control.ramp_samples
+      watchdog_ramp_samples_96k: 4             # == contract control.watchdog_ramp_samples_96k == params pcie watchdog
+      notes: "Route-commit crossfade and watchdog ramp are fixed; only src/dst/gain are user-facing."
+    pcie_insert_wrapper:
+      user_visible: false
+      dma_block_samples: 8                     # == params pcie_gtp_stream.dma_block_samples
+      dry_align_delay_samples: 20              # == params pcie_gtp_stream.dry_align_delay_samples
+      watchdog_crossfade_samples: 4            # == params pcie_gtp_stream.watchdog_crossfade_samples
+      notes: "Wrapper framing/failover constants (GAP-11); surfaced only via HOST badge + status readouts."
+  absent_controls:
+    preamp_bypass:
+      confirmed_absent: true
+      source: "ECO-002 sec.2 baseline audit; params/analog_frontend.yaml + docs/08 have no preamp bypass"
+      notes: "K_LINE is the -20 dB pad, not a bypass; mixer-control drops the control."

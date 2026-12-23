@@ -54,7 +54,7 @@ def pack_frame(vals):
 
 
 def unpack_frame(word, n):
-    return [_s(int(word) >> (DW * c), DW) for c in range(n)]
+    return [_s((int(word) >> (DW * c)) & ((1 << DW) - 1), DW) for c in range(n)]
 
 
 def unpack_sat(word, n):
@@ -302,7 +302,8 @@ class _Harness:
         return ref
 
 
-async def _run_case(dut, x, host, arrivals, *, seed=1, raw_rx=False, **kw):
+async def _run_case(dut, x, host, arrivals, *, seed=1, raw_rx=False,
+                    headroom=False, silence=False, sat_expected=False, **kw):
     h = _Harness(dut)
     await h.reset()
     xq = m.quantize_signal(np.asarray(x, dtype=float))

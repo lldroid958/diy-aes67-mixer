@@ -339,7 +339,9 @@ module tdm_crossbar_router #(
   end
 
 `ifdef FORMAL
+`ifndef M3A_TOP_FORMAL
   `include "crossbar_formal.sv"
+`endif
 `endif
 
 endmodule

@@ -71,23 +71,25 @@ module tb_tdm8_i2s_framer;
   logic [B_SLOTS*24-1:0] b_gold_sr;
   int                    b_sr_bit;
 
-  always @(negedge b_bclk) begin
+  always @(posedge b_bclk) begin
     if (!rst_n) begin
       b_sr_bit  <= 0;
       b_gold_sr <= '0;
     end else begin
       if (b_fsync) begin
-        b_sr_bit <= 0;
-      end
-      if ((b_sr_bit % 32) >= 24) begin
-        if (b_sd_out !== 1'b0) begin
-          $display("ERROR [GOLD-PAD]: B non-zero pad bit at sr_bit=%0d val=%b", b_sr_bit, b_sd_out);
-          errors = errors + 1;
+        b_gold_sr[23] <= b_sd_out;
+        b_sr_bit      <= 1;
+      end else if (b_sr_bit > 0 && b_sr_bit < 256) begin
+        if ((b_sr_bit % 32) >= 24) begin
+          if (b_sd_out !== 1'b0) begin
+            $display("ERROR [GOLD-PAD]: B non-zero pad bit at sr_bit=%0d val=%b", b_sr_bit, b_sd_out);
+            errors = errors + 1;
+          end
+        end else begin
+          b_gold_sr[(b_sr_bit / 32) * 24 + (23 - (b_sr_bit % 32))] <= b_sd_out;
         end
-      end else begin
-        b_gold_sr[(b_sr_bit / 32) * 24 + (23 - (b_sr_bit % 32))] = b_sd_out;
+        b_sr_bit <= b_sr_bit + 1;
       end
-      b_sr_bit <= b_sr_bit + 1;
     end
   end
 
@@ -96,83 +98,95 @@ module tb_tdm8_i2s_framer;
   int s;
 
   task automatic run_lane_a();
-    int k;
-    logic [A_SLOTS*24-1:0] exp_q[$];
+    int kt, kr;
     begin
-      for (k = 0; k < 5; k = k + 1) begin
-        @(posedge clk);
-        while (a_tx_ready !== 1'b1) @(posedge clk);
-        a_tx_data  <= a_vec[k];
-        a_tx_valid <= 1'b1;
-        exp_q.push_back(a_vec[k]);
-        @(posedge clk);
-        a_tx_valid <= 1'b0;
-      end
-      k = 0;
-      while (k < 5) begin
-        @(posedge clk);
-        if (a_rx_valid === 1'b1 && a_rx_data !== '0) begin
-          if (a_rx_data !== exp_q[k]) begin
-            $display("ERROR [A-I2S] k=%0d exp=%h got=%h", k, exp_q[k], a_rx_data);
-            errors = errors + 1;
+      fork
+        begin
+          for (kt = 0; kt < 5; kt = kt + 1) begin
+            @(posedge clk);
+            while (a_tx_ready !== 1'b1) @(posedge clk);
+            a_tx_data  <= a_vec[kt];
+            a_tx_valid <= 1'b1;
+            @(posedge clk);
+            a_tx_valid <= 1'b0;
           end
-          k = k + 1;
         end
-      end
+        begin
+          kr = 0;
+          while (kr < 5) begin
+            @(posedge clk);
+            if (a_rx_valid === 1'b1 && a_rx_data !== '0) begin
+              if (a_rx_data !== a_vec[kr]) begin
+                $display("ERROR [A-I2S] k=%0d exp=%h got=%h", kr, a_vec[kr], a_rx_data);
+                errors = errors + 1;
+              end
+              kr = kr + 1;
+            end
+          end
+        end
+      join
     end
   endtask
 
   task automatic run_lane_b();
-    int k;
-    logic [B_SLOTS*24-1:0] exp_q[$];
+    int kt, kr;
     begin
-      for (k = 0; k < 5; k = k + 1) begin
-        @(posedge clk);
-        while (b_tx_ready !== 1'b1) @(posedge clk);
-        b_tx_data  <= b_vec[k];
-        b_tx_valid <= 1'b1;
-        exp_q.push_back(b_vec[k]);
-        @(posedge clk);
-        b_tx_valid <= 1'b0;
-      end
-      k = 0;
-      while (k < 5) begin
-        @(posedge clk);
-        if (b_rx_valid === 1'b1 && b_rx_data !== '0) begin
-          if (b_rx_data !== exp_q[k]) begin
-            $display("ERROR [B-TDM8] k=%0d exp=%h got=%h", k, exp_q[k], b_rx_data);
-            errors = errors + 1;
+      fork
+        begin
+          for (kt = 0; kt < 5; kt = kt + 1) begin
+            @(posedge clk);
+            while (b_tx_ready !== 1'b1) @(posedge clk);
+            b_tx_data  <= b_vec[kt];
+            b_tx_valid <= 1'b1;
+            @(posedge clk);
+            b_tx_valid <= 1'b0;
           end
-          k = k + 1;
         end
-      end
+        begin
+          kr = 0;
+          while (kr < 5) begin
+            @(posedge clk);
+            if (b_rx_valid === 1'b1 && b_rx_data !== '0) begin
+              if (b_rx_data !== b_vec[kr]) begin
+                $display("ERROR [B-TDM8] k=%0d exp=%h got=%h", kr, b_vec[kr], b_rx_data);
+                errors = errors + 1;
+              end
+              kr = kr + 1;
+            end
+          end
+        end
+      join
     end
   endtask
 
   task automatic run_lane_c();
-    int k;
-    logic [B_SLOTS*24-1:0] exp_q[$];
+    int kt, kr;
     begin
-      for (k = 0; k < 5; k = k + 1) begin
-        @(posedge clk);
-        while (c_tx_ready !== 1'b1) @(posedge clk);
-        c_tx_data  <= b_vec[k];
-        c_tx_valid <= 1'b1;
-        exp_q.push_back(b_vec[k]);
-        @(posedge clk);
-        c_tx_valid <= 1'b0;
-      end
-      k = 0;
-      while (k < 5) begin
-        @(posedge clk);
-        if (c_rx_valid === 1'b1 && c_rx_data !== '0) begin
-          if (c_rx_data !== exp_q[k]) begin
-            $display("ERROR [C-TDM8-D1] k=%0d exp=%h got=%h", k, exp_q[k], c_rx_data);
-            errors = errors + 1;
+      fork
+        begin
+          for (kt = 0; kt < 5; kt = kt + 1) begin
+            @(posedge clk);
+            while (c_tx_ready !== 1'b1) @(posedge clk);
+            c_tx_data  <= b_vec[kt];
+            c_tx_valid <= 1'b1;
+            @(posedge clk);
+            c_tx_valid <= 1'b0;
           end
-          k = k + 1;
         end
-      end
+        begin
+          kr = 0;
+          while (kr < 5) begin
+            @(posedge clk);
+            if (c_rx_valid === 1'b1 && c_rx_data !== '0) begin
+              if (c_rx_data !== b_vec[kr]) begin
+                $display("ERROR [C-TDM8-D1] k=%0d exp=%h got=%h", kr, b_vec[kr], c_rx_data);
+                errors = errors + 1;
+              end
+              kr = kr + 1;
+            end
+          end
+        end
+      join
     end
   endtask
 
@@ -229,6 +243,12 @@ module tb_tdm8_i2s_framer;
       $display("TB_TDM8_I2S_FRAMER: PASS");
     else
       $display("TB_TDM8_I2S_FRAMER: FAIL (errors=%0d)", errors);
+    $finish;
+  end
+
+  initial begin
+    #50_000_000;
+    $display("TB_TDM8_I2S_FRAMER: FAIL (timeout)");
     $finish;
   end
 

@@ -153,7 +153,10 @@ module m3a_pilot_top_formal (
   wire [31:0]      xb_count;
   wire             xb_in_fire;
 
-  m3a_pilot_top u_dut (
+  m3a_pilot_top #(
+    .NUM_CHANNELS(NC), .N_SRC(NS), .N_DST(ND), .RAMP_SAMPLES(RAMP),
+    .SEQ_CYCLES_PER_BAND(1), .SEQ_CYCLES_PER_MAC(1)
+  ) u_dut (
     .clk(clk), .rst(rst),
     .x_in(x_in), .x_valid(x_valid), .x_ready(x_ready),
     .y_out(y_out), .y_valid(y_valid), .y_ready(y_ready),
@@ -164,9 +167,9 @@ module m3a_pilot_top_formal (
     .cfg_we(cfg_we), .cfg_block(cfg_block), .cfg_chan(cfg_chan), .cfg_band(cfg_band),
     .cfg_src(cfg_src), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata),
     .cfg_ftype(cfg_ftype), .cfg_det(cfg_det), .cfg_commit(cfg_commit),
-    .hold_valid(hold_valid), .cp_pend(cp_pend), .cp_commit_r(cp_commit_r),
-    .route_commit_r(route_commit_r), .rt_pend(rt_pend), .rt_target(rt_target),
-    .in_count(in_count), .xb_count(xb_count), .xb_in_fire(xb_in_fire)
+    .f_hold_valid(hold_valid), .f_cp_pend(cp_pend), .f_cp_commit_r(cp_commit_r),
+    .f_route_commit_r(route_commit_r), .f_rt_pend(rt_pend), .f_rt_target(rt_target),
+    .f_in_count(in_count), .f_xb_count(xb_count), .f_xb_in_fire(xb_in_fire)
   );
 
   wire top_in_fire = x_valid & x_ready;
@@ -229,9 +232,9 @@ module m3a_pilot_top_formal (
       f_rt_wait   <= 1'b0;
       f_rt_expect <= 32'd0;
     end else begin
-      if (route_commit_r) begin
+      if (f_past_valid && route_commit_r) begin
         f_rt_wait   <= 1'b1;
-        f_rt_expect <= rt_target;
+        f_rt_expect <= $past(rt_target);
       end else if (f_rt_wait && xb_in_fire) begin
         f_rt_wait   <= 1'b0;
       end
@@ -351,6 +354,8 @@ module m3a_pilot_top_formal (
                                && cfg_commit && cfg_block == BLK_COMP);
       c_comp_route_b2b: cover ($past(cfg_commit && cfg_block == BLK_COMP && !rst)
                                && cfg_commit && cfg_block == BLK_ROUTE);
+    end
+    if (f_past_valid) begin
       c_reset_abort:    cover ($past((rt_pend || cp_pend != {NC{1'b0}}) && !rst) && rst);
     end
   end

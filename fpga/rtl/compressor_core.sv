@@ -254,6 +254,30 @@ module compressor_core #(
 
 `ifndef FORMAL
   always_comb begin
+    // default assignments prevent Yosys proc_dlatch inference across branches
+    d_abs    = W_ZERO;
+    x2w      = W_ZERO;
+    dPw      = W_ZERO;
+    prod_p   = W_ZERO;
+    step_p   = W_ZERO;
+    Lw       = FLOOR_W;
+    ow       = W_ZERO;
+    two_o    = W_ZERO;
+    tw       = W_ZERO;
+    gs_pre   = W_ZERO;
+    gsw      = W_ZERO;
+    dgw      = W_ZERO;
+    betaw    = W_ZERO;
+    prod_g   = W_ZERO;
+    step_g   = W_ZERO;
+    gdbw     = W_ZERO;
+    zw       = W_ZERO;
+    gpre     = W_ZERO;
+    gw       = W_ZERO;
+    ypre     = W_ZERO;
+    ycl      = W_ZERO;
+    sat_comb = 1'b0;
+
     // detector: peak |x| or RMS one-pole on x^2 (fraction-saving, target clamp)
     Pn   = Pw;
     r_pn = r_pw;
@@ -400,7 +424,9 @@ module compressor_core #(
   end
 
 `ifdef FORMAL
+`ifndef M3A_TOP_FORMAL
 `include "compressor_core_formal.sv"
+`endif
 `endif
 
 endmodule

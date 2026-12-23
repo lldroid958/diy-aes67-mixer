@@ -135,7 +135,6 @@ module tb_gate_b1_wrapper;
       repeat (DIV) @(negedge clk);
       for (k = 0; k < 8; k = k + 1) begin uart_rxd = b[k]; repeat (DIV) @(negedge clk); end
       uart_rxd = 1'b1; repeat (DIV) @(negedge clk);
-      repeat (2) @(negedge clk);
     end
   endtask
 

@@ -232,9 +232,9 @@ module m3a_pilot_top_formal (
       f_rt_wait   <= 1'b0;
       f_rt_expect <= 32'd0;
     end else begin
-      if (route_commit_r) begin
+      if (f_past_valid && route_commit_r) begin
         f_rt_wait   <= 1'b1;
-        f_rt_expect <= rt_target;
+        f_rt_expect <= $past(rt_target);
       end else if (f_rt_wait && xb_in_fire) begin
         f_rt_wait   <= 1'b0;
       end
@@ -354,6 +354,8 @@ module m3a_pilot_top_formal (
                                && cfg_commit && cfg_block == BLK_COMP);
       c_comp_route_b2b: cover ($past(cfg_commit && cfg_block == BLK_COMP && !rst)
                                && cfg_commit && cfg_block == BLK_ROUTE);
+    end
+    if (f_past_valid) begin
       c_reset_abort:    cover ($past((rt_pend || cp_pend != {NC{1'b0}}) && !rst) && rst);
     end
   end

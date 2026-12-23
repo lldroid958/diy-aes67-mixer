@@ -105,3 +105,36 @@ Setting `threshold = measured_diff × 1.5` legalizes existing bugs. Every Tier 2
   - **Phase 1:** Single `SVF/TPT` band at `48 kHz` end-to-end (`RTL → Tier 1 bit-exact → cocotb → Verilator → Gate B1`).
   - **Phase 2:** Flip `fs` to `96 kHz` on the same RTL and re-verify.
   - **Phase 3:** Fan out across bands, filter types, corners, then `compressor` → `tdm_crossbar_router`.
+
+---
+
+## 8. Formal Verification Patterns, Allowed Abstractions & Toolchain Pitfalls
+
+This section records the canonical control-plane formal patterns established during PR #55 and PR #64 CI bring-up (see [AUDIT-formal-ci-bringup.md](../reports/AUDIT-formal-ci-bringup.md) for the exact failure signatures, run IDs, and fix commits).
+
+### 8.1 Allowed Formal Abstractions (Not Gate Weakening)
+
+Numeric bit-exactness is owned by **Tier-1 `Verilator`/`cocotb` scoreboards** (`0` tolerance), and 4-state reset / X-propagation is owned by **Icarus Verilog (`-g2012`) testbenches**. SymbiYosys (`yosys` + `smtbmc` + `z3`) owns **control-plane invariants** (reset, handshake stability, atomicity, cadence, OE gating, lock/drop state machines, counter bounds). To keep SMT proofs tractable without weakening any gate, the following abstractions are sanctioned:
+
+1. **Datapath / CRC `(* anyseq *)` abstraction under `` `ifdef FORMAL ``:**
+   - Replace wide multipliers, log/exp LUTs, and polynomial CRC-16 match comparisons with `(* anyseq *)` symbolic wires while keeping all control logic and protocol checks real (precedents: `halfband_fir.sv`, `compressor_core.sv`, `tdm_crossbar_router.sv`, and `lvds_expansion_link.sv`, which abstracts CRC match as `(* anyseq *) logic f_crc_ok` while keeping the real `PROTO_VER_MAJOR` check).
+   - **Why this does not weaken gates:** Control invariants are proven for *every* possible arithmetic or CRC pass/fail sequence (strictly stronger than concrete math), while bit-exact math/CRC stays strictly gated in Tier-1.
+2. **Task-scoped operating-point `assume`s:**
+   - When a host-loaded configuration constant makes a multiply intractable in `bmc` but pinning it pushes a deep `cover` target out of reach, split the `.sby` `[script]` read per task (precedent: `ptp_vcxo_pi_servo.sby` passes `-DPTP_BMC_OPERATING_GAINS` to `bmc` only, pinning `kp_q`/`ki_q` to `KP_DEF`/`KI_DEF`, while keeping `cover` free-gain at depth `48` so DAC-rail covers hit at step `12`).
+3. **Elaboration shrinking via `chparam`:**
+   - When control FSMs are width- or channel-count-independent, elaborate small formal configurations via `chparam` (precedents: `m3a_pilot_top`, `tdm_crossbar_router`, `atomic_ctrl_regbank`, `spi_ctrl_bridge`, `lvds_expansion_link` at `N_CH=1, FRAME_SYMS=26`). Full-scale configurations remain covered by Tier-1 cocotb.
+
+### 8.2 SymbiYosys / Yosys / Icarus Pitfalls & Required Conventions
+
+- **Inline formal blocks only (`yosys#647`):** Include formal property files inside the RTL module via `` `ifdef FORMAL `include "<mod>_formal.sv" `endif `` instead of standalone wrappers with `dut.*` hierarchical references. When a module is composed inside a higher-level formal harness, guard the submodule's formal include (e.g., `` `ifndef M3A_TOP_FORMAL ``) so the parent harness owns the composed properties without pulling submodule assumptions/assertions in twice.
+- **Prune dead trees before SMT2 export:** Run `memory_map` (when register arrays are present) and `opt -fast` after `prep -top <mod>` in `.sby` scripts so arrays lower cleanly and dead datapath/CRC XOR trees are stripped from the SMT2 model.
+- **No `!== 1'bx` assertions in 2-state SMT formal:** Yosys/`smtbmc` models signals in 2-state logic, making `assert(^sig !== 1'bx)` false-by-construction. Keep 4-state X-propagation checks in the Icarus testbench.
+- **Guard uninitialized-register invariants with `if (f_pv)`:** Registers without power-on initializers are unconstrained in BMC before synchronous reset applies; guard assertions on those registers with `if (f_pv)` (skipping only the unreachable free-initial cycle) so step-0/step-1 false failures do not trigger.
+- **Default-assign `always_comb` temporaries:** Assign default values to every local temporary at the top of `always_comb` blocks so Yosys `proc_dlatch` does not infer spurious latches across branches (even when those wires are later pruned/cutpointed).
+- **Check preconditions on optional-mode assertions:** Guard mode-conditional invariants (e.g., `max_step_lsb != 16'd0` for slew clamping in `ptp_vcxo_pi_servo_formal.sv`) so disabled modes are not falsely asserted as active.
+- **Check `cover` reachability for tautological guards:** Never place an assertion/cover requiring `rst` inside an `if (... && !rst)` block (e.g., `c_reset_abort` in `m3a_pilot_top_formal.sv`).
+- **Icarus Verilog (`-g2012`) compatibility pitfalls:**
+  - Avoid part-selects directly on function calls (`fn(x)[23:0]`); return a sized vector (`reg signed [23:0]`) instead.
+  - Avoid passing unpacked array elements (`rbuf[i]`) directly as `output` arguments to `task automatic`; capture into a scalar temp first.
+  - Wrap sign-extending concatenations in `$signed(...)` before `>>>` (concatenations `{...}` are unsigned in IEEE 1800, silently turning `>>>` into a logical shift).
+  - Run loopback TX and RX loops concurrently inside `fork ... join` with an explicit simulation watchdog timeout so a missed frame never hangs CI to the job timeout.

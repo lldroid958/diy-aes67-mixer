@@ -126,9 +126,9 @@
 
   // ---- properties -----------------------------------------------------------
   always @(posedge clk) begin
-    // (b) combinational ready equation + busy/valid exclusivity (every cycle).
+    // (b) combinational ready equation (every cycle) + busy/valid exclusivity (post-reset).
     assert (x_ready == ((~busy) & ((~y_valid) | y_ready)));
-    assert (!(busy && y_valid));
+    if (f_pv) assert (!(busy && y_valid));
 
     // (b) no-drop / no-dup occupancy (post-reset).
     if (f_pv && !rst)

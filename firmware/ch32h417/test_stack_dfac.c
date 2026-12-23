@@ -599,6 +599,13 @@ static void test_retry_backoff(void)
     CHECK(count_scene_tx() == 5);
     CHECK(find_evt(DFAC_EVT_TX_EXHAUSTED, seq) >= 0);
     CHECK(ctrl.stat_exhausted == 1);
+    CHECK(ctrl.scene.phase == DFAC_SCENE_ERROR_SAFE);
+    CHECK(ctrl.chan[3].muted == 1);
+    CHECK(find_evt(DFAC_EVT_SCENE_ABORTED, seq) >= 0);
+    CHECK(dfac_send_heartbeat(&ctrl, 2, DFAC_ROLE_MASTER, DFAC_HB_PTP_LOCK,
+                              1u, 0u, 1150u) == DFAC_OK);
+    CHECK((g_tx[g_tx_n - 1].frame[DFAC_OFF_FLAGS] & DFAC_FLAG_SAFE_FALLBACK) !=
+          0);
     for (i = 0; i < (int)DFAC_TX_QUEUE_DEPTH; i++) {
         CHECK(ctrl.tx[i].in_use == 0);
     }

@@ -453,6 +453,27 @@ static void scene_abort(dfac_ctx_t *ctx, dfac_status_t reason)
          (uint8_t)reason, ctx->scene.seq, ctx->scene.target.epoch_id, NULL, 0u);
 }
 
+/* Conservative local safe-state on unconfirmed remote actuation (S7).
+ * ASSUMPTION: docs/05 sec.5/6 defer the exact safe-state policy (GAP-05),
+ * so on SCENE_RELAY TX exhaustion we freeze local relay writes, mute the
+ * affected channel index, and latch ERROR_SAFE. */
+static void enter_safe(dfac_ctx_t *ctx, dfac_status_t reason, uint8_t ch,
+                       uint32_t seq, uint32_t epoch)
+{
+    ctx->scene.phase = DFAC_SCENE_ERROR_SAFE;
+    ctx->scene.channel = ch;
+    ctx->scene.seq = seq;
+    ctx->scene.target.epoch_id = epoch;
+    if (ch < DFAC_MAX_CHANNELS) {
+        if (ctx->hal.mute != NULL) {
+            (void)ctx->hal.mute(ctx->hal.user, ch, 1u);
+        }
+        ctx->chan[ch].muted = 1u;
+    }
+    emit(ctx, DFAC_EVT_SCENE_ABORTED, ctx->unit_id, ch, (uint8_t)reason,
+         seq, epoch, NULL, 0u);
+}
+
 static void scene_start(dfac_ctx_t *ctx, uint8_t src_unit, uint32_t seq,
                         const dfac_scene_t *target, uint32_t now_ms)
 {
@@ -661,7 +682,7 @@ dfac_status_t dfac_send_heartbeat(dfac_ctx_t *ctx, uint8_t dst, uint8_t role,
     pl[1] = state_bits;
     put_u32(pl + 2, boot_id);
     put_u32(pl + 6, epoch);
-    if (ctx->link_up == 0u) {
+    if (ctx->link_up == 0u || ctx->scene.phase == DFAC_SCENE_ERROR_SAFE) {
         flags |= DFAC_FLAG_SAFE_FALLBACK;
     }
     st = dfac_encode((uint8_t)DFAC_MSG_HEARTBEAT, flags, ctx->next_seq++,
@@ -1001,10 +1022,27 @@ void dfac_tick(dfac_ctx_t *ctx, uint32_t now_ms)
             continue;
         }
         if (e->retries_done >= ctx->cfg.max_retries) {
+            uint8_t etype = e->type;
+            uint8_t edst = e->dst;
+            uint32_t eseq = e->seq;
+            uint8_t epl[DFAC_MAX_PAYLOAD];
+            uint16_t eplen = e->payload_len;
+
+            memcpy(epl, e->payload, eplen);
             e->in_use = 0u;
             ctx->stat_exhausted++;
-            emit(ctx, DFAC_EVT_TX_EXHAUSTED, e->dst, 0u,
-                 (uint8_t)DFAC_ST_LINK_LOST, e->seq, 0u, NULL, 0u);
+            emit(ctx, DFAC_EVT_TX_EXHAUSTED, edst, 0u,
+                 (uint8_t)DFAC_ST_LINK_LOST, eseq, 0u, NULL, 0u);
+            if (etype == (uint8_t)DFAC_MSG_SCENE_RELAY) {
+                /* S7: unacknowledged SCENE_RELAY -> local safe-state. */
+                dfac_scene_t sc;
+                if (dfac_scene_unpack(epl, eplen, &sc) == DFAC_OK) {
+                    enter_safe(ctx, DFAC_ST_LINK_LOST, sc.channel, eseq,
+                               sc.epoch_id);
+                } else {
+                    enter_safe(ctx, DFAC_ST_LINK_LOST, 0u, eseq, 0u);
+                }
+            }
             continue;
         }
         (void)tx_send(ctx, e, (uint8_t)(e->flags | DFAC_FLAG_IS_RETRY));

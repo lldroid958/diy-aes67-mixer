@@ -1,0 +1,40 @@
+# -----------------------------------------------------------------------------
+# channel_meter_and_hit_det — SymbiYosys formal (bmc + cover), smtbmc z3.
+#
+# Properties live in fpga/sim/channel_meter_and_hit_det_formal.sv, `included
+#   inside the RTL under `ifdef FORMAL (repo pattern; NO dut.* hierarchical
+#   references, yosys#647). Numeric bit-exactness is owned by the cocotb
+#   scoreboard; this harness proves reset/clear/clip/refractory/handshake
+#   control-plane invariants + anti-vacuity covers.
+#
+# Elaborated formal-friendly via chparam: NUM_CHANNELS=2, DATA_W=8,
+#   CLIP_THRESH=127, ENV_GATE=15 (=round(0.12*2^7)), REFRACTORY_SAMPLES=3,
+#   HIT_CNT_W=8. Properties are parameter-generic.
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby -f fpga/sim/channel_meter_and_hit_det.sby bmc cover
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 20
+bmc: timeout 300
+cover: mode cover
+cover: depth 24
+cover: timeout 300
+
+[engines]
+smtbmc --nomem z3
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/channel_meter_and_hit_det.sv
+chparam -set NUM_CHANNELS 2 -set DATA_W 8 -set CLIP_THRESH 127 -set ENV_GATE 15 -set REFRACTORY_SAMPLES 3 -set HIT_CNT_W 8 channel_meter_and_hit_det
+prep -top channel_meter_and_hit_det
+
+[files]
+fpga/rtl/channel_meter_and_hit_det.sv         fpga/rtl/channel_meter_and_hit_det.sv
+fpga/sim/channel_meter_and_hit_det_formal.sv  fpga/sim/channel_meter_and_hit_det_formal.sv

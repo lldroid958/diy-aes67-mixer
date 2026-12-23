@@ -175,7 +175,7 @@ module spi_ctrl_bridge #(
   logic [6:0]     shift_q;
   logic [7:0]     cmd_q, addr_q, len_q, crc_q;
   logic           frame_live, frame_dead, frame_ok_q, rx_done, wr_valid_q;
-  logic [7:0]     pay_buf [0:PAY_BYTES-1];
+  logic [PAY_BYTES*8-1:0] pay_buf;
 
   wire logic [7:0] rx_byte = {shift_q, mosi_q[2]};
   wire logic       is_crc_byte = (cmd_q[7] && (byte_cnt == 3)) ||
@@ -202,10 +202,12 @@ module spi_ctrl_bridge #(
 
   wire logic [7:0]    replay_addr = base_r + {{(8-NW){1'b0}}, widx};
   wire logic [NW+1:0] replay_idx  = {widx, 2'b00};
-  wire logic [31:0]   replay_word = {pay_buf[replay_idx],
-                                     pay_buf[replay_idx + 1],
-                                     pay_buf[replay_idx + 2],
-                                     pay_buf[replay_idx + 3]};
+  wire logic [31:0]   replay_word = {
+    pay_buf[(replay_idx    )*8 +: 8],
+    pay_buf[(replay_idx + 1)*8 +: 8],
+    pay_buf[(replay_idx + 2)*8 +: 8],
+    pay_buf[(replay_idx + 3)*8 +: 8]
+  };
   wire logic          replay_start = cs_rise & frame_live & wr_valid_q &
                                      ~frame_dead & ~cmd_q[7] & (state == R_IDLE);
 
@@ -250,7 +252,7 @@ module spi_ctrl_bridge #(
       cmd_q <= 8'd0; addr_q <= 8'd0; len_q <= 8'd0; crc_q <= 8'd0;
       frame_live <= 1'b0; frame_dead <= 1'b0; frame_ok_q <= 1'b0;
       rx_done <= 1'b0; wr_valid_q <= 1'b0;
-      for (int i = 0; i < PAY_BYTES; i++) pay_buf[i] <= 8'd0;
+      pay_buf <= {(PAY_BYTES*8){1'b0}};
       rd_go <= 1'b0; rd_err_q <= 1'b0; tx_done <= 1'b0; pref_en <= 1'b0;
       tx_bit_cnt <= 3'd0; tx_byte_cnt <= {TBW{1'b0}};
       tx_shreg <= 32'd0; rd_word_q <= 32'd0; tx_crc_q <= 8'd0; tx_crc_sh <= 8'd0;
@@ -313,7 +315,7 @@ module spi_ctrl_bridge #(
               end
             end else if (!cmd_q[7] && frame_ok_q &&
                          (byte_cnt < (3 + len_q))) begin
-              pay_buf[byte_cnt - 3] <= rx_byte; // payload buffer (no writes yet)
+              pay_buf[(byte_cnt - 3)*8 +: 8] <= rx_byte; // payload buffer (no writes yet)
             end
             if (is_crc_byte) begin
               rx_done <= 1'b1;

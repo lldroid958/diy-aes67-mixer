@@ -237,8 +237,15 @@ module tb_spi_ctrl_bridge;
                       reg_wr_be, reg_commit_req, reg_commit_epoch,
                       reg_rd_addr, reg_rd_sel_shadow, active_regs,
                       active_epoch, commit_pending, commit_applied,
-                      shadow_dirty, drop_conflict_cnt, reg_rd_data}))
+                      shadow_dirty, drop_conflict_cnt, reg_rd_data})) begin
+        $display("XDEBUG: miso=%b irq_n=%b wr_en=%b wr_addr=%b wr_data=%h wr_be=%b creq=%b cepoch=%h raddr=%b rsel=%b aepoch=%h cpend=%b cappl=%b sdirty=%b drop=%h rdata=%h",
+                 spi_miso, irq_n, reg_wr_en, reg_wr_addr, reg_wr_data,
+                 reg_wr_be, reg_commit_req, reg_commit_epoch,
+                 reg_rd_addr, reg_rd_sel_shadow, active_epoch,
+                 commit_pending, commit_applied, shadow_dirty,
+                 drop_conflict_cnt, reg_rd_data);
         $fatal(1, "FAIL: X/Z on outputs @%0t", $time);
+      end
     end
   endtask
 
@@ -295,6 +302,7 @@ module tb_spi_ctrl_bridge;
   endtask
 
   logic [31:0] st;
+  logic [7:0] rxb_tmp;
   logic [7:0] golden [0:19];
   int i;
 
@@ -369,7 +377,7 @@ module tb_spi_ctrl_bridge;
     wbuf[0] = 32'hBBBB_BBBB;
     build_write(8'h0C, 1, 1'b0);
     spi_cs_n = 1'b0; #(HALF_NS);
-    for (i = 0; i < 5; i++) spi_byte(txbuf[i], rxbuf[i]);
+    for (i = 0; i < 5; i++) begin spi_byte(txbuf[i], rxb_tmp); rxbuf[i] = rxb_tmp; end
     #(HALF_NS); spi_cs_n = 1'b1; #(600);
     chk(wr_pulses == wr_before, "S4 abort must not write");
     chk(rb.sh[12*32 +: 32] == 32'd0, "S4 shadow untouched");
@@ -442,7 +450,7 @@ module tb_spi_ctrl_bridge;
     wbuf[0] = 32'hABCD_1234;
     build_write(8'h10, 1, 1'b0);
     spi_cs_n = 1'b0; #(HALF_NS);
-    for (i = 0; i < 4; i++) spi_byte(txbuf[i], rxbuf[i]);
+    for (i = 0; i < 4; i++) begin spi_byte(txbuf[i], rxb_tmp); rxbuf[i] = rxb_tmp; end
     @(negedge clk);
     rst = 1'b1;
     spi_sclk = 1'bx; spi_cs_n = 1'bx; spi_mosi = 1'bx; audio_tick = 1'bx;
@@ -466,7 +474,7 @@ module tb_spi_ctrl_bridge;
     build_write(8'h11, 1, 1'b0);
     txbuf[8] = 8'h00;                       // one extra byte after CRC
     spi_cs_n = 1'b0; #(HALF_NS);
-    for (i = 0; i < 9; i++) spi_byte(txbuf[i], rxbuf[i]);
+    for (i = 0; i < 9; i++) begin spi_byte(txbuf[i], rxb_tmp); rxbuf[i] = rxb_tmp; end
     #(HALF_NS); spi_cs_n = 1'b1; #(600);
     chk(wr_pulses == wr_before, "S9 extra-clock frame must be dropped");
     chk(rb.sh[17*32 +: 32] == 32'd0, "S9 shadow untouched");

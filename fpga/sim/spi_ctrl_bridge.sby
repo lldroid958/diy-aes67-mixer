@@ -32,15 +32,19 @@ prove: mode prove
 prove: depth 6
 prove: timeout 900
 cover: mode cover
-cover: depth 220
-cover: timeout 900
+cover: depth 210
+cover: timeout 600
 
 [engines]
 smtbmc z3
 
 [script]
-read -formal -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
-chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge
+bmc: read -formal -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
+prove: read -formal -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
+cover: read -formal -DCOVER_FAST -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv
+bmc: chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge
+prove: chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge
+cover: chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 2 spi_ctrl_bridge
 prep -top spi_ctrl_bridge
 memory_map
 opt -fast

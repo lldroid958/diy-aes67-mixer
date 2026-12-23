@@ -38,6 +38,43 @@
     assume (f_init_cnt == 2'd2 || rst == 1'b1);
   end
 
+`ifdef COVER_FAST
+  // Cover-only Mode-0 SPI cadence (sound: restricts witnesses only;
+  // NEVER enabled in bmc or prove). Eliminates exponential SCLK/reset/CS
+  // branching so all 11 bit-serial covers resolve quickly in smtbmc z3.
+  reg       f_sclk_tog = 1'b0;
+  reg       f_prev_cs  = 1'b1;
+  reg [1:0] f_cs_edges = 2'd0;
+  reg       f_started  = 1'b0;
+  always @(posedge clk) begin
+    if (f_init_cnt == 2'd2) begin
+      assume (rst == 1'b0);
+      f_started <= 1'b1;
+      if (!f_started) begin
+        assume (spi_cs_n == 1'b0);
+        assume (spi_sclk == 1'b0);
+        f_sclk_tog <= 1'b1;
+        f_prev_cs  <= 1'b0;
+        f_cs_edges <= 2'd0;
+      end else begin
+        if (f_sclk_tog || (f_cs_edges == 2'd2))
+          assume (spi_cs_n == f_prev_cs);
+        assume (spi_sclk == (~spi_cs_n & f_sclk_tog));
+        f_sclk_tog <= ~f_sclk_tog;
+        if (spi_cs_n != f_prev_cs) f_cs_edges <= f_cs_edges + 2'd1;
+        f_prev_cs <= spi_cs_n;
+      end
+    end else begin
+      assume (spi_cs_n == 1'b1);
+      assume (spi_sclk == 1'b0);
+      f_sclk_tog <= 1'b0;
+      f_prev_cs  <= 1'b1;
+      f_cs_edges <= 2'd0;
+      f_started  <= 1'b0;
+    end
+  end
+`endif
+
   // ---- W1C / set event wires -------------------------------------------------
   wire f_w1c_crc   = (state == R_WR) && bridge_r && (base_r == 8'h80) && replay_word[0];
   wire f_w1c_proto = (state == R_WR) && bridge_r && (base_r == 8'h80) && replay_word[1];
@@ -85,7 +122,7 @@
         assert (!crc_err_q && !proto_err_q && !commit_done_q);
         assert (!reg_commit_req && spi_miso == 1'b0 && irq_n == 1'b1);
         assert (!reg_wr_en);
-        for (int k = 0; k < PAY_BYTES; k++) assert (pay_buf[k] == 8'd0);
+        assert (pay_buf == {(PAY_BYTES*8){1'b0}});
       end
 
       if (!f_p_rst) begin

@@ -12,6 +12,7 @@ SPEC_FILES := \
 
 check:
 	$(PYTHON) tools/check_params.py
+	$(PYTHON) -m unittest tools/test_ci_plan.py
 
 export:
 	$(PYTHON) tools/export_json.py

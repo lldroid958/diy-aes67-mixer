@@ -4,12 +4,43 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: "Bypass cache and path filters and run all targets"
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    # Nightly uncached sweep at 04:00 SGT (UTC+8)
+    - cron: "0 20 * * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      run_rtl: ${{ steps.plan.outputs.run_rtl }}
+      run_formal: ${{ steps.plan.outputs.run_formal }}
+      run_pdf: ${{ steps.plan.outputs.run_pdf }}
+      rtl_matrix: ${{ steps.plan.outputs.rtl_matrix }}
+      formal_matrix: ${{ steps.plan.outputs.formal_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        name: Compute path filters and per-target cache keys
+        run: |
+          python3 tools/ci_plan.py \
+            --event "${{ github.event_name }}" \
+            --base-ref "${{ github.base_ref }}" \
+            --force-all "${{ inputs.force_all == true }}" \
+            --github-output "$GITHUB_OUTPUT"
+
   check:
     runs-on: ubuntu-latest
     steps:
@@ -23,6 +54,8 @@ jobs:
         run: |
           python3 tools/check_params.py
           python3 tools/export_json.py
+      - name: Run CI planner unit tests
+        run: python3 -m unittest -v tools/test_ci_plan.py
       - name: Run frozen Gate A1 (Tier-2 SVF/TPT) verification
         run: python3 -m unittest fpga/golden/svf_tpt/test_tier2_svf.py
       - name: Run Gate A1 (Tier-2 Compressor) verification
@@ -114,7 +147,8 @@ jobs:
 
   pdf:
     runs-on: ubuntu-latest
-    needs: check
+    needs: [plan, check]
+    if: needs.plan.outputs.run_pdf == 'true'
     steps:
       - uses: actions/checkout@v4
       - name: Install pandoc & weasyprint
@@ -128,300 +162,130 @@ jobs:
           name: diy-aes67-mixer-spec-pdf
           path: build/diy-aes67-mixer-spec.pdf
 
-  rtl-tier1:
+  rtl-tier1-run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [dsp, hb, crossbar, crossbar_wd_small, pcie, gate_b1, ptp_servo, tdm_framer, atomic_ctrl, failover]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install Verilator, Icarus Verilog, and cocotb
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y verilator iverilog
-          pip install pyyaml numpy "cocotb>=1.8,<2.0"
-      - name: Run 4-state Icarus reset/X-propagation tests
-        if: matrix.suite == 'dsp'
-        run: |
-          mkdir -p build
-          python3 fpga/sim/gen_comp_luts.py
-          iverilog -g2012 -o build/tb_svf_reset.vvp \
-            fpga/rtl/svf_tpt_band.sv fpga/sim/tb_svf_reset.sv
-          vvp build/tb_svf_reset.vvp | tee build/tb_svf_reset.log
-          grep -q "TB_SVF_RESET: PASS" build/tb_svf_reset.log
-          iverilog -g2012 -I fpga/rtl -o build/tb_comp_reset.vvp \
-            fpga/rtl/compressor_core.sv fpga/sim/tb_comp_reset.sv
-          vvp build/tb_comp_reset.vvp | tee build/tb_comp_reset.log
-          grep -q "TB_COMP_RESET: PASS" build/tb_comp_reset.log
-          iverilog -g2012 -o build/tb_hb_reset.vvp \
-            fpga/rtl/halfband_fir.sv fpga/sim/tb_hb_reset.sv
-          vvp build/tb_hb_reset.vvp | tee build/tb_hb_reset.log
-          grep -q "TB_HB_RESET: PASS" build/tb_hb_reset.log
-          iverilog -g2012 -o build/tb_crossbar_reset.vvp \
-            fpga/rtl/tdm_crossbar_router.sv fpga/sim/tb_crossbar_reset.sv
-          vvp build/tb_crossbar_reset.vvp | tee build/tb_crossbar_reset.log
-          grep -q "TB_CROSSBAR_RESET: PASS" build/tb_crossbar_reset.log
-      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (SVF, COMP, Cascade)
-        if: matrix.suite == 'dsp'
-        run: |
-          check_xml() {
-            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
-          }
-          COCOTB_RESULTS_FILE=build/results_svf.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=svf_tpt_band \
-            VERILOG_SOURCES="$PWD/fpga/rtl/svf_tpt_band.sv" \
-            MODULE=test_tier1_svf PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_svf EXTRA_ARGS="-Wno-fatal"
-          check_xml build/results_svf.xml
-          COCOTB_RESULTS_FILE=build/results_comp.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=compressor_core \
-            VERILOG_SOURCES="$PWD/fpga/rtl/compressor_core.sv" \
-            MODULE=test_tier1_comp PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_comp EXTRA_ARGS="+incdir+$PWD/fpga/rtl -Wno-fatal"
-          check_xml build/results_comp.xml
-          COCOTB_RESULTS_FILE=build/results_cascade.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=biquad_cascade_5band \
-            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv" \
-            MODULE=test_tier1_cascade PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_cascade EXTRA_ARGS="-Wno-fatal"
-          check_xml build/results_cascade.xml
-          COCOTB_RESULTS_FILE=build/results_cascade_tdm.xml NUM_CHANNELS=2 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=biquad_cascade_5band \
-            VERILOG_SOURCES="$PWD/fpga/rtl/biquad_cascade_5band.sv" \
-            MODULE=test_tier1_cascade PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_cascade_tdm EXTRA_ARGS="-GNUM_CHANNELS=2 -Wno-fatal"
-          check_xml build/results_cascade_tdm.xml
-      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (Half-Band FIR)
-        if: matrix.suite == 'hb'
-        run: |
-          mkdir -p build
-          check_xml() {
-            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
-          }
-          COCOTB_RESULTS_FILE=build/results_hb.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=halfband_fir \
-            VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
-            MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_hb EXTRA_ARGS="-Wno-fatal"
-          check_xml build/results_hb.xml
-          COCOTB_RESULTS_FILE=build/results_hb_tdm.xml NUM_CHANNELS=2 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=halfband_fir \
-            VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
-            MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_hb_tdm EXTRA_ARGS="-GNUM_CHANNELS=2 -Wno-fatal"
-          check_xml build/results_hb_tdm.xml
-          COCOTB_RESULTS_FILE=build/results_hb_fold.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=halfband_fir \
-            VERILOG_SOURCES="$PWD/fpga/rtl/halfband_fir.sv" \
-            MODULE=test_tier1_hb PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_hb_fold EXTRA_ARGS="-GSEQ_CYCLES_PER_PAIR=3 -Wno-fatal"
-          check_xml build/results_hb_fold.xml
-      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (TDM Crossbar default)
-        if: matrix.suite == 'crossbar'
-        run: |
-          mkdir -p build
-          check_xml() {
-            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
-          }
-          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_crossbar.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
-            VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
-            MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_crossbar EXTRA_ARGS="-Wno-fatal"
-          check_xml build/results_crossbar.xml
-      - name: Run Tier-1 bit-exact Verilator + cocotb scoreboards (TDM Crossbar wd & small)
-        if: matrix.suite == 'crossbar_wd_small'
-        run: |
-          mkdir -p build
-          check_xml() {
-            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
-          }
-          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_crossbar_wd.xml CROSSBAR_RAMP=4 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
-            VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
-            MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_crossbar_wd EXTRA_ARGS="-GRAMP_SAMPLES=4 -Wno-fatal"
-          check_xml build/results_crossbar_wd.xml
-          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_crossbar_small.xml CROSSBAR_N_SRC=4 CROSSBAR_N_DST=3 CROSSBAR_RAMP=8 CROSSBAR_SEQ=3 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=tdm_crossbar_router \
-            VERILOG_SOURCES="$PWD/fpga/rtl/tdm_crossbar_router.sv" \
-            MODULE=test_tier1_crossbar PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_crossbar_small \
-            EXTRA_ARGS="-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal"
-          check_xml build/results_crossbar_small.xml
-      - name: PCIe Insert — Icarus reset/X-prop + Tier-1 bit-exact cocotb scoreboard
-        if: matrix.suite == 'pcie'
-        run: |
-          mkdir -p build
-          check_xml() {
-            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
-          }
-          iverilog -g2012 -o build/tb_pcie_insert_reset.vvp \
-            fpga/rtl/pcie_insert_wrapper.sv fpga/sim/tb_pcie_insert_reset.sv
-          vvp build/tb_pcie_insert_reset.vvp | tee build/tb_pcie_insert_reset.log
-          grep -q "TB_PCIE_INSERT_RESET: PASS" build/tb_pcie_insert_reset.log
-          PYTHONUNBUFFERED=1 COCOTB_RESULTS_FILE=build/results_pcie.xml PCIE_N_CH=32 PCIE_FS=48000 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=pcie_insert_wrapper \
-            VERILOG_SOURCES="$PWD/fpga/rtl/pcie_insert_wrapper.sv" \
-            MODULE=test_tier1_pcie_insert PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_pcie EXTRA_ARGS="-Wno-fatal"
-          check_xml build/results_pcie.xml
-      - name: Gate B1 M3A wrapper — Icarus end-to-end test
-        if: matrix.suite == 'gate_b1'
-        run: |
-          mkdir -p build
-          python3 fpga/sim/gen_comp_luts.py
-          iverilog -g2012 -I fpga/rtl -o build/tb_gate_b1_wrapper.vvp \
-            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
-            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
-            fpga/rtl/gate_b1_uart_trx.sv fpga/rtl/gate_b1_m3a_wrapper.sv \
-            fpga/sim/tb_gate_b1_wrapper.sv
-          vvp build/tb_gate_b1_wrapper.vvp | tee build/tb_gate_b1_wrapper.log
-          grep -q "TB_GATE_B1_WRAPPER: PASS" build/tb_gate_b1_wrapper.log
-      - name: PTP VCXO PI servo — Icarus closed-loop test
-        if: matrix.suite == 'ptp_servo'
-        run: |
-          mkdir -p build
-          iverilog -g2012 -o build/tb_ptp_vcxo_servo.vvp \
-            fpga/rtl/ptp_vcxo_pi_servo.sv fpga/sim/tb_ptp_vcxo_servo.sv
-          vvp build/tb_ptp_vcxo_servo.vvp | tee build/tb_ptp_vcxo_servo.log
-          grep -q "TB_PTP_VCXO_SERVO: PASS" build/tb_ptp_vcxo_servo.log
-      - name: TDM8/I2S framer — Icarus loopback & golden-pad monitor (TX MSB fix)
-        if: matrix.suite == 'tdm_framer'
-        run: |
-          mkdir -p build
-          iverilog -g2012 -o build/tb_tdm8_i2s_framer.vvp \
-            fpga/rtl/tdm8_i2s_framer.sv fpga/sim/tb_tdm8_i2s_framer.sv
-          vvp build/tb_tdm8_i2s_framer.vvp | tee build/tb_tdm8_i2s_framer.log
-          grep -q "TB_TDM8_I2S_FRAMER: PASS" build/tb_tdm8_i2s_framer.log
-      - name: Atomic control regbank — Icarus directed + reference-model scoreboard
-        if: matrix.suite == 'atomic_ctrl'
-        run: |
-          mkdir -p build
-          iverilog -g2012 -o build/tb_atomic_ctrl_regbank.vvp \
-            fpga/rtl/atomic_ctrl_regbank.sv fpga/sim/tb_atomic_ctrl_regbank.sv
-          vvp build/tb_atomic_ctrl_regbank.vvp | tee build/tb_atomic_ctrl_regbank.log
-          grep -q "TB_ATOMIC_CTRL_REGBANK: PASS" build/tb_atomic_ctrl_regbank.log
-          iverilog -g2012 -o build/tb_spi_ctrl_bridge.vvp \
-            fpga/rtl/atomic_ctrl_regbank.sv fpga/rtl/spi_ctrl_bridge.sv \
-            fpga/sim/tb_spi_ctrl_bridge.sv
-          vvp build/tb_spi_ctrl_bridge.vvp | tee build/tb_spi_ctrl_bridge.log
-          grep -q "TB_SPI_CTRL_BRIDGE: PASS" build/tb_spi_ctrl_bridge.log
-      - name: Unit failover crossfader — Icarus directed test
-        if: matrix.suite == 'failover'
-        run: |
-          mkdir -p build
-          iverilog -g2012 -o build/tb_unit_failover_crossfader.vvp \
-            fpga/rtl/unit_failover_crossfader.sv fpga/sim/tb_unit_failover_crossfader.sv
-          vvp build/tb_unit_failover_crossfader.vvp | tee build/tb_unit_failover_crossfader.log
-          grep -q "TB_UNIT_FAILOVER_CROSSFADER: PASS" build/tb_unit_failover_crossfader.log
-
-  rtl-tier1-m3a:
-    runs-on: ubuntu-latest
+    needs: [plan]
+    if: needs.plan.outputs.run_rtl == 'true'
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        config: [4ch, 32ch]
+      matrix: ${{ fromJson(needs.plan.outputs.rtl_matrix) }}
     steps:
+      - id: rtl-cache
+        name: Restore RTL pass stamp
+        if: inputs.force_all != true && github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/rtl-${{ matrix.target }}.ok
+          key: ${{ matrix.cache_key }}
+      - name: Cache hit
+        if: steps.rtl-cache.outputs.cache-hit == 'true'
+        run: echo "Cache hit for ${{ matrix.cache_key }}; skipping toolchain install and simulation."
       - uses: actions/checkout@v4
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
       - uses: actions/setup-python@v5
+        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'sim'
         with:
           python-version: "3.12"
       - name: Install Verilator, Icarus Verilog, and cocotb
+        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'sim'
         run: |
           sudo apt-get update
           sudo apt-get install -y verilator iverilog
           pip install pyyaml numpy "cocotb>=1.8,<2.0"
-      - name: Generate COMP LUTs and run M3A 4-state Icarus reset test
-        if: matrix.config == '4ch'
+      - name: Install Icarus Verilog and Python deps
+        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'iverilog'
         run: |
-          mkdir -p build
-          python3 fpga/sim/gen_comp_luts.py
-          iverilog -g2012 -I fpga/rtl -o build/tb_m3a_reset.vvp \
-            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
-            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
-            fpga/sim/tb_m3a_reset.sv
-          vvp build/tb_m3a_reset.vvp | tee build/tb_m3a_reset.log
-          grep -q "TB_M3A_RESET: PASS" build/tb_m3a_reset.log
-      - name: Run M3A Tier-1 Verilator + cocotb scoreboards (4ch 48k/96k/wd)
-        if: matrix.config == '4ch'
+          sudo apt-get update
+          sudo apt-get install -y iverilog python3 python3-numpy
+      - name: Run RTL target ${{ matrix.target }}
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
         run: |
-          check_xml() {
-            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
-          }
-          SRCS="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv"
-          COCOTB_RESULTS_FILE=build/results_m3a.xml \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_m3a EXTRA_ARGS="+incdir+$PWD/fpga/rtl -Wno-fatal"
-          check_xml build/results_m3a.xml
-          COCOTB_RESULTS_FILE=build/results_m3a_96k.xml M3A_FS=96000 M3A_RAMP=192 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_m3a_96k EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GFS_HZ=96000 -GRAMP_SAMPLES=192 -Wno-fatal"
-          check_xml build/results_m3a_96k.xml
-          COCOTB_RESULTS_FILE=build/results_m3a_wd.xml M3A_RAMP=4 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_m3a_wd EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GRAMP_SAMPLES=4 -Wno-fatal"
-          check_xml build/results_m3a_wd.xml
-      - name: Run M3A Tier-1 Verilator + cocotb scoreboards (32ch pilot)
-        if: matrix.config == '32ch'
-        run: |
-          mkdir -p build
-          python3 fpga/sim/gen_comp_luts.py
-          SRCS="$PWD/fpga/rtl/biquad_cascade_5band.sv $PWD/fpga/rtl/compressor_core.sv $PWD/fpga/rtl/tdm_crossbar_router.sv $PWD/fpga/rtl/m3a_pilot_top.sv"
-          COCOTB_RESULTS_FILE=build/results_m3a_32ch.xml M3A_NUM_CHANNELS=32 M3A_N_SRC=32 M3A_N_DST=32 \
-          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
-            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=m3a_pilot_top \
-            VERILOG_SOURCES="$SRCS" MODULE=test_tier1_m3a PYTHONPATH="$PWD/fpga/sim" \
-            SIM_BUILD=build/sim_m3a_32ch EXTRA_ARGS="+incdir+$PWD/fpga/rtl -GNUM_CHANNELS=32 -GN_SRC=32 -GN_DST=32 -Wno-fatal"
-          python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" build/results_m3a_32ch.xml
+          make -f "fpga/sim/targets/${{ matrix.target }}.mk"
+          mkdir -p .ci-cache
+          echo "${{ matrix.cache_key }}" > ".ci-cache/rtl-${{ matrix.target }}.ok"
+      - name: Save RTL pass stamp (uncached sweep)
+        if: inputs.force_all == true || github.event_name == 'schedule'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache/rtl-${{ matrix.target }}.ok
+          key: ${{ matrix.cache_key }}
 
-  rtl-formal:
+  rtl-tier1:
+    needs: [plan, rtl-tier1-run]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     steps:
+      - name: Verify gate status
+        run: |
+          if [ "${{ needs.plan.outputs.run_rtl }}" = "false" ]; then
+            echo "No relevant changes; rtl-tier1-run matrix skipped cleanly."
+            exit 0
+          fi
+          if [ "${{ needs.rtl-tier1-run.result }}" != "success" ]; then
+            echo "rtl-tier1-run result: ${{ needs.rtl-tier1-run.result }}"
+            exit 1
+          fi
+
+  rtl-formal-run:
+    runs-on: ubuntu-latest
+    needs: [plan]
+    if: needs.plan.outputs.run_formal == 'true'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.formal_matrix) }}
+    steps:
+      - id: formal-cache
+        name: Restore formal pass stamp
+        if: inputs.force_all != true && github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/formal-${{ matrix.target }}.ok
+          key: ${{ matrix.cache_key }}
+      - name: Cache hit
+        if: steps.formal-cache.outputs.cache-hit == 'true'
+        run: echo "Cache hit for ${{ matrix.cache_key }}; skipping formal toolchain install and run."
       - uses: actions/checkout@v4
+        if: steps.formal-cache.outputs.cache-hit != 'true'
       - name: Install Yosys, Z3, and SymbiYosys
+        if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys z3 git make python3 python3-numpy python3-yaml
           git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
           sudo make -C /tmp/sby install
-      - name: Generate COMP LUTs (needed by m3a_pilot_top formal harness)
-        run: python3 fpga/sim/gen_comp_luts.py
-      - name: Run SymbiYosys formal (svf_tpt_band, compressor_core, halfband_fir & tdm_crossbar_router)
+      - name: Run formal target ${{ matrix.target }}
+        if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
-          sby -f fpga/sim/svf_tpt_band.sby
-          sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
-          sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby
-          sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby
-      - name: Run SymbiYosys formal (m3a_pilot_top, ptp_vcxo_pi_servo, tdm8_i2s_framer, atomic_ctrl_regbank, unit_failover_crossfader, spi_ctrl_bridge)
+          mkdir -p build
+          if [ "${{ matrix.gen_comp_luts }}" = "true" ]; then
+            python3 fpga/sim/gen_comp_luts.py
+          fi
+          sby --prefix "build/${{ matrix.target }}_formal" -f "fpga/sim/${{ matrix.target }}.sby"
+          mkdir -p .ci-cache
+          echo "${{ matrix.cache_key }}" > ".ci-cache/formal-${{ matrix.target }}.ok"
+      - name: Save formal pass stamp (uncached sweep)
+        if: inputs.force_all == true || github.event_name == 'schedule'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache/formal-${{ matrix.target }}.ok
+          key: ${{ matrix.cache_key }}
+
+  rtl-formal:
+    needs: [plan, rtl-formal-run]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify gate status
         run: |
-          sby --prefix build/m3a_formal -f fpga/sim/m3a_pilot_top.sby bmc cover
-          sby --prefix build/ptp_servo_formal -f fpga/sim/ptp_vcxo_pi_servo.sby bmc cover
-          sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby
-          sby --prefix build/atomic_ctrl_formal -f fpga/sim/atomic_ctrl_regbank.sby
-          sby --prefix build/failover_formal -f fpga/sim/unit_failover_crossfader.sby
-          sby --prefix build/spi_ctrl_formal -f fpga/sim/spi_ctrl_bridge.sby
+          if [ "${{ needs.plan.outputs.run_formal }}" = "false" ]; then
+            echo "No relevant changes; rtl-formal-run matrix skipped cleanly."
+            exit 0
+          fi
+          if [ "${{ needs.rtl-formal-run.result }}" != "success" ]; then
+            echo "rtl-formal-run result: ${{ needs.rtl-formal-run.result }}"
+            exit 1
+          fi

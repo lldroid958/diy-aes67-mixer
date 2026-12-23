@@ -111,7 +111,7 @@
         assert (bit_cnt == 3'd0 && byte_cnt == {BCW{1'b0}} && shift_q == 7'd0);
         assert (cmd_q == 8'd0 && addr_q == 8'd0 && len_q == 8'd0 && crc_q == 8'd0);
         assert (!frame_live && !frame_dead && !frame_ok_q && !rx_done && !wr_valid_q);
-        assert (!rd_go && !rd_err_q && !tx_done && !pref_en);
+        assert (!rd_go && !rd_err_q && !tx_done && !tx_trail_q && !pref_en);
         assert (tx_bit_cnt == 3'd0 && tx_byte_cnt == {TBW{1'b0}});
         assert (tx_shreg == 32'd0 && rd_word_q == 32'd0 && tx_crc_q == 8'd0 && tx_crc_sh == 8'd0);
         assert (tx_load_cnt == {NW{1'b0}} && pidx == {NW{1'b0}} && pstate == P_IDLE);

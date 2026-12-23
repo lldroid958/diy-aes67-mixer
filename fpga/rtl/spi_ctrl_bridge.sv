@@ -183,7 +183,7 @@ module spi_ctrl_bridge #(
   wire logic [NW-1:0] nwords = len_q[NW+1:2];        // LEN/4 (LEN validated <= 4*MAX_WORDS)
 
   // ---- read TX / prefetch state ------------------------------------------------
-  logic            rd_go, rd_err_q, tx_done, pref_en;
+  logic            rd_go, rd_err_q, tx_done, tx_trail_q, pref_en;
   logic [2:0]      tx_bit_cnt;
   logic [TBW-1:0]  tx_byte_cnt;
   logic [31:0]     tx_shreg, rd_word_q;
@@ -253,7 +253,7 @@ module spi_ctrl_bridge #(
       frame_live <= 1'b0; frame_dead <= 1'b0; frame_ok_q <= 1'b0;
       rx_done <= 1'b0; wr_valid_q <= 1'b0;
       pay_buf <= {(PAY_BYTES*8){1'b0}};
-      rd_go <= 1'b0; rd_err_q <= 1'b0; tx_done <= 1'b0; pref_en <= 1'b0;
+      rd_go <= 1'b0; rd_err_q <= 1'b0; tx_done <= 1'b0; tx_trail_q <= 1'b0; pref_en <= 1'b0;
       tx_bit_cnt <= 3'd0; tx_byte_cnt <= {TBW{1'b0}};
       tx_shreg <= 32'd0; rd_word_q <= 32'd0; tx_crc_q <= 8'd0; tx_crc_sh <= 8'd0;
       tx_load_cnt <= {NW{1'b0}}; pidx <= {NW{1'b0}}; pstate <= P_IDLE;
@@ -385,7 +385,12 @@ module spi_ctrl_bridge #(
             tx_crc_sh <= rd_err_q ? 8'hFF : tx_crc_q;      // trailer value
         end
       end else if (sclk_fall && cs_active && rd_go && tx_done && !rd_err_q) begin
-        proto_err_q <= 1'b1;                    // extra clocks after read frame
+        if (!tx_trail_q) begin
+          tx_trail_q <= 1'b1;                   // absorb Mode-0 trailing SCLK fall of final CRC bit
+          spi_miso   <= 1'b0;
+        end else begin
+          proto_err_q <= 1'b1;                  // extra clocks after read frame
+        end
       end
 
       // ---- read prefetch (regbank readback latency 1, 3-cycle handshake) -----
@@ -439,7 +444,7 @@ module spi_ctrl_bridge #(
         frame_ok_q <= 1'b0; rx_done <= 1'b0; wr_valid_q <= 1'b0;
         cmd_q <= 8'd0; addr_q <= 8'd0; len_q <= 8'd0; crc_q <= 8'd0;
         bit_cnt <= 3'd0; byte_cnt <= {BCW{1'b0}}; shift_q <= 7'd0;
-        rd_go <= 1'b0; rd_err_q <= 1'b0; tx_done <= 1'b0; pref_en <= 1'b0;
+        rd_go <= 1'b0; rd_err_q <= 1'b0; tx_done <= 1'b0; tx_trail_q <= 1'b0; pref_en <= 1'b0;
         tx_bit_cnt <= 3'd0; tx_byte_cnt <= {TBW{1'b0}};
         tx_shreg <= 32'd0; tx_crc_q <= 8'd0; tx_crc_sh <= 8'd0;
         tx_load_cnt <= {NW{1'b0}}; pidx <= {NW{1'b0}}; pstate <= P_IDLE;

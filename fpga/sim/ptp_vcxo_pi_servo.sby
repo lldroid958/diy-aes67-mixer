@@ -1,0 +1,28 @@
+# SymbiYosys job: ptp_vcxo_pi_servo control-plane formal
+# Run from repo root:
+#   sby --prefix build/ptp_servo_formal -f fpga/sim/ptp_vcxo_pi_servo.sby bmc cover
+# Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 64
+bmc: timeout 900
+cover: mode cover
+cover: depth 48
+cover: timeout 900
+
+[engines]
+smtbmc --nomem z3
+
+[script]
+read -formal ptp_vcxo_pi_servo.sv
+chparam -set RATE_SHIFT 0 -set PHASE_CLAMP_NS 4095 -set LOCK_COUNT 4 -set P_BLANK_UPDATES 2 ptp_vcxo_pi_servo
+prep -top ptp_vcxo_pi_servo
+
+[files]
+fpga/sim/ptp_vcxo_pi_servo_formal.sv
+fpga/rtl/ptp_vcxo_pi_servo.sv

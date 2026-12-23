@@ -185,7 +185,7 @@ module tdm_crossbar_router #(
   always_comb begin
     for (int ss = 0; ss < N_SRC; ss++) begin
       x_clamped[ss] = x_in[ss*DW +: DW];
-      if (x_in[ss*DW +: DW] == 24'sh800000) x_clamped[ss] = 24'sh7FFFFF;
+      if (x_in[ss*DW +: DW] == 24'sh800000) x_clamped[ss] = 24'sh800001;
     end
   end
 

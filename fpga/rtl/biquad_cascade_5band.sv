@@ -169,7 +169,7 @@ module biquad_cascade_5band #(
 
   // input symmetric clamp (mirrors quantize_signal clip, no flag)
   wire logic signed [DW-1:0] x_clamped =
-      (x_in == 24'sh800000) ? 24'sh7FFFFF : x_in;
+      (x_in == 24'sh800000) ? 24'sh800001 : x_in;
 
   // ---- shared SVF/TPT datapath (verbatim transcription of svf_tpt_band) -----
   logic signed [SW-1:0] s1_cur, s2_cur, s1_next, s2_next;

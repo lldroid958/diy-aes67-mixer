@@ -1,0 +1,28 @@
+# SymbiYosys job: tdm8_i2s_framer
+# Run from repo root:
+#   sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby bmc cover
+# NOTE: review flagged dut.* hierarchical refs & assert->assume on tx_data in
+# tdm8_i2s_framer_formal.sv before enabling in CI.
+# Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 120
+cover: mode cover
+cover: depth 220
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -sv tdm8_i2s_framer.sv
+read -formal -sv tdm8_i2s_framer_formal.sv
+prep -top tdm8_i2s_framer_formal
+
+[files]
+fpga/rtl/tdm8_i2s_framer.sv
+fpga/sim/tdm8_i2s_framer_formal.sv

@@ -81,8 +81,8 @@ Smaller packages (`FTG256`, `CSG324`) only expose `3` I/O banks (`~72` different
 | **Bank 216 (GTP)** | **PCIe Gen2 ×1 (`GAP-11`)** to M4 Mac mini (TB4) or Windows PC (`COM-MTHC6` PEG 4.0) VST3 Host (`32×32` @ `96 kHz`, [docs/14](14-m4-mac-thunderbolt-pcie-vst3-host.md)) + `3` spare GTP lanes | `1.0 V` / `1.2 V` (`MGTAVCC`/`MGTAVTT`) | `MGTREFCLK0_216` (`100 MHz` HCSL, `F6/E6`) |
 | **Bank 14** | PHY 1 (`RGMII` recommended, or `SGMII`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
 | **Bank 15** | PHY 2 (`RGMII` recommended, or spare `2.5 V` if Linux forwards control) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 16** | Spare / Co-Located Stacking Link 2 (`LVDS_25`) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
-| **Bank 34** | **Retained WMAS Baseband LVDS** (`4×` TX + `4×` RX + `TX/RX_CLK` = `10/24` pairs) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
+| **Bank 16** | **Open LVDS Port 2** — Co-Located Stacking Link 2 **or** 3rd-Party Expansion (`LVDS_25`, buffered + ESD, [docs/16](16-open-lvds-expansion-and-devkit.md)) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
+| **Bank 34** | **Open LVDS Port 1** — Retained WMAS Baseband LVDS **or** 3rd-Party Expansion (`4×` TX + `4×` RX + `TX/RX_CLK` = `10/24` pairs, buffered + ESD, [docs/16](16-open-lvds-expansion-and-devkit.md)) | `2.5 V` | `1` MRCC/SRCC pair (`BUFIO + BUFR`) for `RX_CLK` |
 | **Bank 35** | System Control, Codecs, `PCIE_PERST_N` & `CH32H417` `32×32` USB (`SPI`, `TDM8`/`I2S`, resets, LEDs, UART, ref clocks) | `3.3 V` *(match `CH32H417`/codecs)* | Global / `MMCM` clock inputs |
 
 #### Bank 35 `CH32H417` `32×32` USB + Codec Pin Budget (`50` I/Os)

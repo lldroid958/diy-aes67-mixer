@@ -367,8 +367,10 @@ module tb_spi_ctrl_bridge;
     wr_single(8'h85, 32'd0, 1'b0);          // COMMIT-only bridge register
     chk(commit_pending == 1'b1, "S3 COMMIT reg armed");
     tick;
-    for (i = 0; i < 4; i++)
-      chk(active_regs[(8+i)*32 +: 32] == wbuf[i], "S3 atomic burst apply");
+    chk(active_regs[8*32  +: 32] == 32'h1111_1111, "S3 atomic burst apply w0");
+    chk(active_regs[9*32  +: 32] == 32'h2222_2222, "S3 atomic burst apply w1");
+    chk(active_regs[10*32 +: 32] == 32'h3333_3333, "S3 atomic burst apply w2");
+    chk(active_regs[11*32 +: 32] == 32'h4444_4444, "S3 atomic burst apply w3");
     chk(active_epoch == 16'd1, "S3 active epoch 1");
     chk(applied_pulses == 2, "S3 applied count");
 

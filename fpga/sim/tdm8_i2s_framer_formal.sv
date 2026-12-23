@@ -12,8 +12,8 @@
 //   (b) PAD: whenever the current-counter effective bit is in the pad region
 //       (tx_eff_bit >= AUDIO_BITS) the wire bit sd_out is 0.  [UNCHANGED gate]
 //   (c) rx_valid holds under backpressure; tx_data held while stalled (assume).
-//   (d) 2-state cleanliness of the serial outputs / handshakes.
-// Numeric bit-exactness is owned by the Icarus TB (tb_tdm8_i2s_framer.sv).
+// Numeric bit-exactness and 4-state X-prop are owned by the Icarus TB
+// (tb_tdm8_i2s_framer.sv).
 //
 // Run (repo root): sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby
 // -----------------------------------------------------------------------------
@@ -55,13 +55,8 @@
         assume(tx_data == $past(tx_data));
       end
 
-      // (d) 2-state cleanliness (meaningful in 4-state Icarus TB; trivially
-      //     true under 2-state formal — kept verbatim, not a weakening).
-      assert(^bclk_out !== 1'bx);
-      assert(^fsync_out !== 1'bx);
-      assert(^sd_out !== 1'bx);
-      assert(^tx_ready !== 1'bx);
-      assert(^rx_valid !== 1'bx);
+      // 4-state X-prop is gated by the passing Icarus TB (tb_tdm8_i2s_framer.sv);
+      // `!== 1'bx` is false-by-construction in 2-state SMT formal.
     end
 
     // reachability covers (anti-vacuity)

@@ -84,7 +84,7 @@ class FarEnd:
         self.crc = CRC_INIT
         self.frame_no = 0
         self.injections = []          # [frames_ahead, symbol_idx, xor_mask]
-        self.records = {}             # seq -> {av,samples,hdr,t_ns,corrupt}
+        self.records = {}             # seq -> {av,samples,hdr,t_ps,corrupt}
         self.audit = []               # ordered (seq, av, samples) pre-corruption
         self.hdr_nibs = []
         self.pay_nibs = []
@@ -165,7 +165,7 @@ class FarEnd:
                             hdr = (hdr << 4) | x
                         self._cur_hdr = hdr
                         self._cur_seq = hdr & 0xFF
-                        self._cur_t = get_sim_time(units="ns")
+                        self._cur_t = get_sim_time(units="ps")
                     if idx == IDX_CRC_FIRST - 1:
                         samples = []
                         for c in range(N_CH):
@@ -176,7 +176,7 @@ class FarEnd:
                         av = (self._cur_hdr >> HDR_AV_BIT) & 1
                         self.records[self._cur_seq] = {
                             "av": av, "samples": samples, "hdr": self._cur_hdr,
-                            "t_ns": self._cur_t, "corrupt": self._cur_corrupt}
+                            "t_ps": self._cur_t, "corrupt": self._cur_corrupt}
                         self.audit.append((self._cur_seq, av, samples))
                         while len(self.records) > 4096:
                             self.records.pop(next(iter(self.records)))
@@ -232,7 +232,7 @@ async def rx_monitor(dut, state):
         data = int(dut.rx_data.value)
         hdr = int(dut.rx_hdr.value)
         sf = int(dut.superframe_sync.value)
-        t = get_sim_time(units="ns")
+        t = get_sim_time(units="ps")
         seq = hdr & 0xFF
         if prev is not None and prev["v"] and not prev["r"]:
             assert v == 1, "rx_valid dropped while stalled"
@@ -244,7 +244,7 @@ async def rx_monitor(dut, state):
             state["rx_log"].append({
                 "seq": seq, "av": (hdr >> HDR_AV_BIT) & 1,
                 "samples": unpack_samples(data), "hdr": hdr,
-                "t_ns": t, "sf": pending_sf})
+                "t_ps": t, "sf": pending_sf})
             if pending_sf:
                 state["sf_times"].append(t)
         prev = {"v": v, "r": r, "data": data, "hdr": hdr, "seq": seq}
@@ -390,9 +390,9 @@ async def test_loopback_superframes(dut):
     sf = state["sf_times"]
     assert len(sf) >= 2, "superframe_sync markers missing"
     for a, b in zip(sf, sf[1:]):
-        assert int(b - a) == FRAMES_PER_SF * FRAME_CLKS * CLK_NS, \
-            "superframe spacing != FRAMES_PER_SF frames"
-    lat = [int(e["t_ns"] - fe.records[e["seq"]]["t_ns"])
+        assert (b - a) == FRAMES_PER_SF * FRAME_CLKS * CLK_NS * 1000, \
+            "superframe spacing %d ps != %d ps (sf=%r)" % (b - a, FRAMES_PER_SF * FRAME_CLKS * CLK_NS * 1000, sf)
+    lat = [e["t_ps"] - fe.records[e["seq"]]["t_ps"]
            for e in state["rx_log"] if e["av"]]
     assert len(lat) >= FRAMES_PER_SF
     assert len(set(lat)) == 1, "non-deterministic round-trip latency: %r" % sorted(set(lat))
@@ -408,6 +408,9 @@ async def test_crc_single_bit(dut):
     dut.prsnt_n.value = 0
     await wait_link(dut, True)
     state["rx_log"].clear()
+    # Wait 1 clean frame so rx_log has a baseline entry before the first drop
+    for _ in range(FRAME_CLKS):
+        await RisingEdge(dut.clk)
     n_inj = 5
     for _ in range(n_inj):
         await fe.wait_frame_start()

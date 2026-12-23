@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 // ptp_vcxo_pi_servo_formal -- SymbiYosys (yosys / smtbmc / z3) control-plane
 //   formal block, `included inside ptp_vcxo_pi_servo under `ifdef FORMAL.
-// Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+// Harness fixes: reset-window guard on the sat mutual-exclusion assert, and
+//   slew-limit precondition (max_step_lsb != 0). sby re-run: PENDING_VERIFICATION.
 // -----------------------------------------------------------------------------
 
   reg [1:0] f_init_cnt = 2'd0;
@@ -9,6 +10,18 @@
     if (f_init_cnt != 2'd2) f_init_cnt <= f_init_cnt + 2'd1;
     assume (f_init_cnt == 2'd2 || rst_n == 1'b0);
   end
+
+  // Operating-point stimulus (BMC task only: -DPTP_BMC_OPERATING_GAINS).
+  // kp_q/ki_q are host-loaded config constants (tb_ptp_vcxo_servo.sv KP_DEF/
+  // KI_DEF). Pinning makes err*kp / err*ki constant-coefficient -> BMC tractable.
+  // Cover task leaves gains free so the DAC-rail covers stay reachable (~step 12).
+  // max_step_lsb stays free. No assertion is relaxed.
+`ifdef PTP_BMC_OPERATING_GAINS
+  always @(posedge clk) begin
+    assume (kp_q == 16'd12886);
+    assume (ki_q == 16'd966);
+  end
+`endif
 
   reg f_pv = 1'b0;
   reg        f_p_rst_n, f_p_sv, f_p_hold, f_p_gm;
@@ -44,7 +57,10 @@
   always @(posedge clk) begin
     assert (sat_hi_c == (dac_raw > DAC_HI));
     assert (sat_lo_c == (dac_raw < RAW_ZERO));
-    assert (!(sat_hi_q && sat_lo_q));
+    // Reset-window guard: sat_hi_q/sat_lo_q are unconstrained in the BMC initial
+    // state (sync reset not yet applied). Mutual exclusion holds in every
+    // reachable post-reset state; skip only the free-initial step (f_pv==0).
+    if (f_pv) assert (!(sat_hi_q && sat_lo_q));
     assert (dac_q <= 16'hFFFF);
   end
 
@@ -69,9 +85,13 @@
           assert (blank_cnt_q == f_p_blank);
           assert (dac_valid_q == 1'b0);
         end else if (f_p_sv) begin
-          f_diff = $signed({2'b00, dac_q}) - $signed({2'b00, f_p_dac});
-          assert (f_diff <= $signed({2'b00, f_p_step}));
-          assert (f_diff >= -$signed({2'b00, f_p_step}));
+          // Slew limit is only enforced when max_step_lsb != 0 (RTL treats
+          // max_step==0 as unlimited slew). Check under its precondition.
+          if (f_p_step != 16'd0) begin
+            f_diff = $signed({2'b00, dac_q}) - $signed({2'b00, f_p_dac});
+            assert (f_diff <= $signed({2'b00, f_p_step}));
+            assert (f_diff >= -$signed({2'b00, f_p_step}));
+          end
           assert (sat_hi_q == f_p_sat_hi_c);
           assert (sat_lo_q == f_p_sat_lo_c);
           assert (!sat_hi_q || (f_p_target == 16'hFFFF));

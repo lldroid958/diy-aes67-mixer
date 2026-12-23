@@ -233,7 +233,9 @@ module lvds_expansion_link #(
           end else if (tx_sym_cnt < 12+PAY_NIBS) begin
             tx_lane_data <= tx_sreg[SREG_W-1 -: 4];
             tx_sreg      <= {tx_sreg[SREG_W-5:0], 4'h0};
+`ifndef FORMAL
             tx_crc       <= crc16_nib(tx_crc, tx_sreg[SREG_W-1 -: 4]);
+`endif
           end else if (tx_sym_cnt < 16+PAY_NIBS) begin
             tx_lane_data <= tx_crc[15:12];
             tx_crc       <= {tx_crc[11:0], 4'h0};
@@ -262,8 +264,17 @@ module lvds_expansion_link #(
 
   assign sync_next   = {rx_sync_shift[11:0], rx_lane_data};
   assign crc_rx_next = {rx_crc_rx[11:0], rx_lane_data};
+`ifdef FORMAL
+  // Control-plane formal abstracts CRC-16 match (halfband/compressor/crossbar
+  // precedent; CRC bit-exactness is owned by Tier-1 cocotb + Icarus TB) while
+  // keeping the real PROTO_VER_MAJOR check intact.
+  (* anyseq *) logic f_crc_ok;
+  assign frame_good  = f_crc_ok &&
+                       (rx_sreg[SREG_W-1 -: 4] == PROTO_VER_MAJOR);
+`else
   assign frame_good  = (crc_rx_next == rx_crc_calc) &&
                        (rx_sreg[SREG_W-1 -: 4] == PROTO_VER_MAJOR);
+`endif
   assign tx_oe = link_up && !prsnt_n;  // fail-fast OE gate (docs/16 §4)
 
   always_ff @(posedge clk) begin
@@ -339,7 +350,9 @@ module lvds_expansion_link #(
               if (rx_sym_cnt < RX_CRC_LAST) begin
                 if (rx_sym_cnt < 8+PAY_NIBS) begin
                   rx_sreg     <= {rx_sreg[SREG_W-5:0], rx_lane_data};
+`ifndef FORMAL
                   rx_crc_calc <= crc16_nib(rx_crc_calc, rx_lane_data);
+`endif
                 end else begin
                   rx_crc_rx <= crc_rx_next;
                 end
@@ -365,8 +378,13 @@ module lvds_expansion_link #(
                   end
                   rx_state <= RX_ARMED;
                 end else begin
+`ifdef FORMAL
+                  if (!f_crc_ok)
+                    crc_err_cnt <= sat_inc(crc_err_cnt);
+`else
                   if (crc_rx_next != rx_crc_calc)
                     crc_err_cnt <= sat_inc(crc_err_cnt);
+`endif
                   if (link_up) begin
                     if ((rx_sreg[SREG_W-1 -: 4] != PROTO_VER_MAJOR) ||
                         (bad_streak == CRC_ERR_LIMIT-1)) begin

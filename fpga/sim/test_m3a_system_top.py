@@ -7,14 +7,14 @@ of unit_failover_crossfader.mix_clamp (round-nearest ties+inf, symmetric clamp) 
 not a float epsilon -- so the whole serial round-trip is bit-exact.
 
 Serial protocol proven (MODE=1 TDM/LJ, 24 audio bits MSB-first + 8 zero pad):
-  TX serial frame j (j>=1) = crossfade(beat j-1, unit_b[j-1], pos_at_tick[j-1]);
-  TX frame 0 = 0 (boot TX underrun). beat k = route_k(comp(eq(x[k]))). The pilot
-  pipeline (<< TDM frame period) makes the 1-frame loopback delay deterministic.
+  TX serial frame j (j>=2) = crossfade(beat j-2, unit_b[j-1], pos_at_tick[j-1]);
+  TX frames 0 and 1 = 0 (2 boot TX underruns). beat k = route_k(comp(eq(x[k]))).
+  The pilot pipeline (<< TDM frame period) makes the 2-frame loopback delay deterministic.
 
 Frame-atomic commit: atomic_ctrl_regbank swaps the ACTIVE bank at frame_tick;
 the wrapper replay + pilot unified scheduler make EQ/COMP/ROUTE effective for the
 first RX acceptance strictly after the apply edge. F_eff = (#frame_ticks seen when
-commit_applied pulses). Checking EVERY frame bit-exact against the atomic oracle
+commit_applied pulses) - 1. Checking EVERY frame bit-exact against the atomic oracle
 proves zero mid-frame tearing (any tear would mismatch).
 
 Run (Verilator + cocotb), repo root:
@@ -148,6 +148,7 @@ class Harness:
         self.audio = []
         self.ub_fun = lambda j: [0] * NC
         self.rx_f = 0
+        self.prev_desc_cnt = 0
 
     async def reset(self):
         d = self.d
@@ -177,6 +178,7 @@ class Harness:
         self.applied = []
         self.tx = []
         self.rx_f = 0
+        self.prev_desc_cnt = 0
         self.stop = False
         await RisingEdge(d.clk)
         assert int(d.commit_pending.value) == 0
@@ -212,6 +214,10 @@ class Harness:
         for i, (lo, hi) in enumerate(descs):
             await self.reg_wr(DESC_BASE + 2 * i, lo)
             await self.reg_wr(DESC_BASE + 2 * i + 1, hi)
+        for i in range(len(descs), self.prev_desc_cnt):
+            await self.reg_wr(DESC_BASE + 2 * i, 0)
+            await self.reg_wr(DESC_BASE + 2 * i + 1, 0)
+        self.prev_desc_cnt = len(descs)
         await self.commit(epoch)
 
     async def tick_mon(self):
@@ -236,6 +242,7 @@ class Harness:
         w = 0
         while not self.stop:
             await FallingEdge(d.rx_bclk_out)
+            await Timer(1, units="ns")
             if int(d.rst.value):
                 b = 0
                 continue
@@ -306,14 +313,15 @@ class Harness:
 
     def check_serial(self, beats, n_tx):
         """Bit-exact serial round-trip vs oracle beats + exact crossfader mirror."""
-        assert int(self.tx[0] == [0] * NC) or self.tx[0] == [0] * NC, "TX frame0 not zero"
+        assert self.tx[0] == [0] * NC, "TX frame0 not zero"
+        assert self.tx[1] == [0] * NC, "TX frame1 not zero"
         mism = []
-        for j in range(1, n_tx):
+        for j in range(2, n_tx):
             if j - 1 >= len(self.pos_at_tick):
                 break
             pos = self.pos_at_tick[j - 1]
             ub = self.ub_at_tick[j - 1]
-            bg = self.beat_global(j - 1, beats)
+            bg = self.beat_global(j - 2, beats)
             exp = [xf_mix(ub[c], bg[c], pos) for c in range(NC)]
             if self.tx[j] != exp:
                 mism.append((j, pos, exp, self.tx[j]))
@@ -377,14 +385,14 @@ async def test_unity_bypass_roundtrip(dut):
     await RisingEdge(dut.clk)
     beats = _beats_unity(xq)
     h.check_serial(beats, a0 + n + 2)
-    # steady-state unity wire: TX frame j == RX frame j-1 (pos == N)
-    for j in range(a0 + 6, a0 + n):
-        assert h.tx[j] == [_clamp(v) for v in xq[j - 1 - a0]], "unity wire not exact"
+    # steady-state unity wire: TX frame j == RX frame j-2 (pos == N)
+    for j in range(a0 + 6, a0 + n + 2):
+        assert h.tx[j] == [_clamp(v) for v in xq[j - 2 - a0]], "unity wire not exact"
     assert int(dut.active_is_backup.value) == 1
     assert int(dut.xfade_pos.value) == NXF
     assert int(dut.sat_sticky.value) == 0
     assert int(dut.rx_overrun_cnt.value) == 0
-    assert int(dut.tx_underrun_cnt.value) == 1
+    assert int(dut.tx_underrun_cnt.value) == 2
     dut._log.info("UNITY round-trip bit-exact; A0=%d underrun=%d" % (a0, int(dut.tx_underrun_cnt.value)))
 
 
@@ -428,7 +436,7 @@ async def test_atomic_eq_route_commit(dut):
     sw.append(desc(3, chan=0, src=1, wdata=UNITY))
     sw.append(desc(6))
     await h.load_descriptors(sw, live_ctrl=0x1, epoch=2)
-    f_eff2 = h.applied[-1]
+    f_eff2 = h.applied[-1] - 1
     f2 = f_eff2 - a0
     assert f2 >= RAMP, "route commit spacing < RAMP (f2=%d)" % f2
     await h.wait_tx(a0 + f2 + RAMP + 32)
@@ -468,23 +476,23 @@ async def test_failover_crossfade(dut):
     a0 = h.audio_start
     dut.unit_b_ok.value = 1
     # phase 1: primary passthrough (pos == 0)
-    await h.wait_tick(a0 + 12)
+    await h.wait_tx(a0 + 12)
     for j in range(a0 + 2, a0 + 12):
         assert h.pos_at_tick[j - 1] == 0
         assert h.tx[j] == [_clamp(v) for v in ub_fun(j - 1)], "primary passthrough not exact"
     # drop Unit B health -> watchdog timeout -> ramp to backup
     dut.unit_b_ok.value = 0
-    await h.wait_tick(a0 + 30)
+    await h.wait_tx(a0 + 30)
     assert int(dut.fault_latched.value) == 1
     assert int(dut.active_is_backup.value) == 1
     assert int(dut.xfade_pos.value) == NXF
     # backup endpoint: TX == local Unit A audio (unity identity chain)
     for j in range(a0 + 24, a0 + 30):
-        assert h.tx[j] == [_clamp(v) for v in xq[j - 1 - a0]], "backup endpoint not exact"
+        assert h.tx[j] == [_clamp(v) for v in xq[j - 2 - a0]], "backup endpoint not exact"
     # recover: Unit B healthy + clear_fault (latch mode)
     dut.unit_b_ok.value = 1
     await h.load_descriptors([], live_ctrl=0x4, epoch=3)  # clear_fault=1
-    await h.wait_tick(a0 + 48)
+    await h.wait_tx(a0 + 48)
     assert int(dut.active_is_backup.value) == 0
     assert int(dut.xfade_pos.value) == 0
     for j in range(a0 + 42, a0 + 48):

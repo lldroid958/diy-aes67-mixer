@@ -122,6 +122,7 @@ module tb_m3a_system_reset;
   integer rx_b = 0, rx_f = 0;
   reg [NC*24-1:0] rx_w = 0;
   always @(negedge rx_bclk) begin
+    #1;
     if (rst) begin
       rx_b = 0; rx_f = 0; rx_w = 0; rx_sd = 1'b0;
     end else begin
@@ -169,7 +170,7 @@ module tb_m3a_system_reset;
         errors = errors + 1; $display("FAIL: serial pins not 0 in reset t=%0t", $time);
       end
       if ({active_is_backup, fault_latched, xfade_pos, commit_pending, commit_applied,
-           shadow_dirty, sat_sticky, sat_any} !== 8'b0
+           shadow_dirty, sat_sticky, sat_any} !== 10'b0
           || sat_flag !== {NC{1'b0}} || sat_strip !== {NC{1'b0}}
           || gr_meter !== {NC*25{1'b0}} || active_epoch !== 16'd0
           || drop_conflict_cnt !== 16'd0 || reg_rdata !== 32'd0
@@ -294,25 +295,25 @@ module tb_m3a_system_reset;
     boot_load;
     wait_tx(NFRAMES + 2);
 
-    // unity loopback: TX frame j == RX frame j-1 once crossfade settled (pos==N)
+    // unity loopback: TX frame j == RX frame j-2 once crossfade settled (pos==N)
     if (active_is_backup !== 1'b1) begin
       errors = errors + 1; $display("FAIL: not on backup after force t=%0t", $time);
     end
     if (xfade_pos !== 3'd4) begin
       errors = errors + 1; $display("FAIL: xfade_pos != 4 t=%0t", $time);
     end
-    if (tx_cap[0] !== {NC*24{1'b0}}) begin
-      errors = errors + 1; $display("FAIL: TX frame0 not zero (boot underrun) t=%0t", $time);
+    if (tx_cap[0] !== {NC*24{1'b0}} || tx_cap[1] !== {NC*24{1'b0}}) begin
+      errors = errors + 1; $display("FAIL: TX frame0/1 not zero (boot underruns) t=%0t", $time);
     end
     for (j = NFRAMES - 8; j < NFRAMES; j = j + 1) begin
-      if (tx_cap[j] !== rx_vec[j-1]) begin
+      if (tx_cap[j] !== rx_vec[j-2]) begin
         errors = errors + 1;
         $display("FAIL: unity loopback frame %0d exp=%h got=%h t=%0t",
-                 j, rx_vec[j-1], tx_cap[j], $time);
+                 j, rx_vec[j-2], tx_cap[j], $time);
       end
     end
-    if (tx_underrun_cnt !== 32'd1) begin
-      errors = errors + 1; $display("FAIL: tx_underrun_cnt=%0d exp 1", tx_underrun_cnt);
+    if (tx_underrun_cnt !== 32'd2) begin
+      errors = errors + 1; $display("FAIL: tx_underrun_cnt=%0d exp 2", tx_underrun_cnt);
     end
     if (rx_overrun_cnt !== 32'd0) begin
       errors = errors + 1; $display("FAIL: rx_overrun_cnt=%0d exp 0", rx_overrun_cnt);
@@ -326,9 +327,10 @@ module tb_m3a_system_reset;
     boot_load;
     wait_tx(NFRAMES + 2);
     for (j = NFRAMES - 8; j < NFRAMES; j = j + 1)
-      if (tx_cap[j] !== rx_vec[j-1]) begin
+      if (tx_cap[j] !== rx_vec[j-2]) begin
         errors = errors + 1;
-        $display("FAIL: post-re-reset loopback frame %0d t=%0t", j, $time);
+        $display("FAIL: post-re-reset loopback frame %0d exp=%h got=%h t=%0t",
+                 j, rx_vec[j-2], tx_cap[j], $time);
       end
     chk_known_internal;
 

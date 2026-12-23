@@ -21,7 +21,7 @@ Canonical tracker for external-agent (e.g., Qwen) handoffs. Per [AGENTS.md](../A
 
 | ID | Task | Target Files | Status | Verification | PR |
 |---|---|---|---|---|---|
-| **B4-T1** | `M3A` Full-Chain System Integration (`tdm8_i2s_framer` ↔ `m3a_pilot_top` ↔ `atomic_ctrl_regbank` ↔ `unit_failover_crossfader`) | `fpga/rtl/m3a_system_top.sv`, `fpga/sim/tb_m3a_system_reset.sv`, `fpga/sim/test_m3a_system_top.py` | `DRAFTED` | — | — |
+| **B4-T1** | `M3A` Full-Chain System Integration (`tdm8_i2s_framer` ↔ `m3a_pilot_top` ↔ `atomic_ctrl_regbank` ↔ `unit_failover_crossfader`) | `fpga/rtl/m3a_system_top.sv`, `fpga/sim/tb_m3a_system_reset.sv`, `fpga/sim/test_m3a_system_top.py` | `PR_OPEN` | `PARAMS OK`, `py_compile` + frozen-oracle helper check PASS, 6 static-audit fixes applied; Icarus/Verilator sim `PENDING CI` (depends on B3-T1 `tdm8_i2s_framer` fix & CI target wiring) | `#58` |
 | **B4-T2** | `GAP-19` Open LVDS Expansion Link RTL & Compliance Testbench | `fpga/rtl/lvds_expansion_link.sv`, `fpga/sim/tb_lvds_expansion_reset.sv`, `fpga/sim/test_lvds_expansion_link.py`, `fpga/sim/lvds_expansion_link.{sby,_formal.sv}` | `DRAFTED` | — | — |
 | **B4-T3** | `M1`/`M2` `CH32H417` C99 `AES67` `RTP L24` Codec & Jitter-Buffer Tests | `firmware/ch32h417/aes67_rtp_l24.{h,c}`, `firmware/ch32h417/test_aes67_rtp_l24.c`, `tools/test_aes67_rtp_c_interop.py` | `DRAFTED` | — | — |
 

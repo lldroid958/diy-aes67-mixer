@@ -35,9 +35,10 @@
 //   Crossfader: registered mix at the beat handshake (0 sample-index shift;
 //          endpoints exact passthrough, single round site >>XFADE_SHIFT).
 //   Wrapper output skid: 1 clk. TX framer: 1 TDM frame serialization.
-//   End-to-end: TX serial frame j (j>=1) carries crossfade(beat j-1, unit_b[j-1]);
-//          TX frame 0 is zero (TX underrun at boot). One TDM frame loopback delay,
-//          deterministic because the pilot pipeline << frame period. Proven in TB.
+//   End-to-end: TX serial frame j (j>=2) carries crossfade(beat j-2, unit_b[j-1]);
+//          TX frames 0 and 1 are zero (2 boot TX underruns: frame 0 while RX frame 0
+//          deserializes, frame 1 while RX frame 0 traverses the pilot pipeline). Two
+//          TDM frames loopback delay, deterministic because pilot pipeline << frame period.
 //
 // GENERIC REGISTER BUS (into atomic_ctrl_regbank, NUM_REGS x DATA_W=32)
 //   reg_we/reg_addr/reg_wdata/reg_be write the SHADOW bank any cycle.
@@ -89,7 +90,7 @@
 // EMERGENCY PINS (independent of the control bus, safety path)
 //   hard_mute (input) -> pilot crossbar emergency zero. sat_clear (input) -> pilot
 //   sticky clear. sat_sticky / gr_meter / sat_flag / sat_strip / sat_any exported.
-//   gr_meter is aligned with the INTERNAL pilot beat (TX frame j carries beat j-1).
+//   gr_meter is aligned with the INTERNAL pilot beat (TX frame j carries beat j-2).
 // -----------------------------------------------------------------------------
 `default_nettype none
 
@@ -180,6 +181,7 @@ module m3a_system_top #(
   localparam int N_DESC = (NUM_REGS - DESC_BASE) / 2;     // descriptor pairs
   localparam int IDXW = (N_DESC > 1) ? $clog2(N_DESC) : 1;
   localparam int IDXPW = IDXW;
+  localparam logic [IDXPW-1:0] N_DESC_LAST = N_DESC - 1;
   localparam logic [1:0] RP_IDLE = 2'd0, RP_RUN = 2'd1;
 
   wire logic rst_n = ~rst;
@@ -241,7 +243,7 @@ module m3a_system_top #(
                    rp_state   <= RP_RUN;
                    replay_idx <= {IDXPW{1'b0}};
                  end
-        RP_RUN:  if (replay_idx == IDXPW'(N_DESC-1)) rp_state <= RP_IDLE;
+        RP_RUN:  if (replay_idx == N_DESC_LAST) rp_state <= RP_IDLE;
                  else replay_idx <= replay_idx + 1'b1;
         default: rp_state <= RP_IDLE;
       endcase
@@ -275,9 +277,9 @@ module m3a_system_top #(
           3'd1: begin cfg_we = 1'b1; cfg_block = 2'd0;
                       cfg_wdata = $signed({d_hi[2:0], d_lo}); end
           3'd2: begin cfg_we = 1'b1; cfg_block = 2'd1;
-                      cfg_wdata = $signed({{3{d_lo[31]}}, d_lo}); end
+                      cfg_wdata = $signed({{(COEFF_FRAC+2-32){d_lo[31]}}, d_lo}); end
           3'd3: begin cfg_we = 1'b1; cfg_block = 2'd2;
-                      cfg_wdata = $signed({{3{d_lo[31]}}, d_lo}); end
+                      cfg_wdata = $signed({{(COEFF_FRAC+2-32){d_lo[31]}}, d_lo}); end
           3'd4: begin cfg_commit = 1'b1; cfg_block = 2'd0; end
           3'd5: begin cfg_commit = 1'b1; cfg_block = 2'd1; end
           3'd6: begin cfg_commit = 1'b1; cfg_block = 2'd2; end

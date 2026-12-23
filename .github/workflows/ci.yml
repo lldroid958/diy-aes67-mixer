@@ -34,6 +34,27 @@ jobs:
             benchmarks/stm32h723-dsp/host_test.c \
             -o build/host_test -lm
           ./build/host_test
+      - name: Run DFAC & AES67 C99 host unit tests and Python self-tests
+        run: |
+          mkdir -p build
+          python3 tools/dfac_codec.py --self-test
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/stack_dfac.c firmware/ch32h417/test_stack_dfac.c \
+            -o build/test_stack_dfac
+          ./build/test_stack_dfac
+          python3 tools/aes67_rtp_codec.py --self-test
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/aes67_sdp_sap.c firmware/ch32h417/test_aes67_sdp_sap.c \
+            -o build/test_aes67_sdp_sap
+          ./build/test_aes67_sdp_sap
+          python3 tools/sim_ptp_vcxo_servo.py | tee build/sim_ptp_vcxo.log
+          grep -q "SIM_PTP_VCXO_SERVO: PASS" build/sim_ptp_vcxo.log
+          python3 tools/gen_spec_lock.py --self-test
+          python3 tools/gen_spec_lock.py --write build/export/spec.lock
+          python3 tools/gen_spec_lock.py --verify build/export/spec.lock
+          python3 tools/sim_latency_and_clock_budget.py --self-test
+          python3 tools/sim_afe_noise_budget.py --self-test
+          python3 tools/sim_drum_hit_detector.py --self-test
 
   pdf:
     runs-on: ubuntu-latest
@@ -57,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [dsp, hb, crossbar, crossbar_wd_small]
+        suite: [dsp, hb, crossbar, crossbar_wd_small, io]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -187,6 +208,51 @@ jobs:
             SIM_BUILD=build/sim_crossbar_small \
             EXTRA_ARGS="-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal"
           check_xml build/results_crossbar_small.xml
+      - name: Run I/O, servo, PCIe, Gate B1, regbank & failover Icarus TBs
+        if: matrix.suite == 'io'
+        run: |
+          mkdir -p build
+          python3 fpga/sim/gen_comp_luts.py
+          iverilog -g2012 -o build/tb_pcie_insert_reset.vvp \
+            fpga/rtl/pcie_insert_wrapper.sv fpga/sim/tb_pcie_insert_reset.sv
+          vvp build/tb_pcie_insert_reset.vvp | tee build/tb_pcie_insert_reset.log
+          grep -q "TB_PCIE_INSERT_RESET: PASS" build/tb_pcie_insert_reset.log
+          iverilog -g2012 -o build/tb_tdm8_i2s_framer.vvp \
+            fpga/rtl/tdm8_i2s_framer.sv fpga/sim/tb_tdm8_i2s_framer.sv
+          vvp build/tb_tdm8_i2s_framer.vvp | tee build/tb_tdm8_i2s_framer.log
+          grep -q "TB_TDM8_I2S_FRAMER: PASS" build/tb_tdm8_i2s_framer.log
+          iverilog -g2012 -o build/tb_ptp_vcxo_servo.vvp \
+            fpga/rtl/ptp_vcxo_pi_servo.sv fpga/sim/tb_ptp_vcxo_servo.sv
+          vvp build/tb_ptp_vcxo_servo.vvp | tee build/tb_ptp_vcxo_servo.log
+          grep -q "TB_PTP_VCXO_SERVO: PASS" build/tb_ptp_vcxo_servo.log
+          iverilog -g2012 -I fpga/rtl -o build/tb_gate_b1_wrapper.vvp \
+            fpga/rtl/biquad_cascade_5band.sv fpga/rtl/compressor_core.sv \
+            fpga/rtl/tdm_crossbar_router.sv fpga/rtl/m3a_pilot_top.sv \
+            fpga/rtl/gate_b1_uart_trx.sv fpga/rtl/gate_b1_m3a_wrapper.sv \
+            fpga/sim/tb_gate_b1_wrapper.sv
+          vvp build/tb_gate_b1_wrapper.vvp | tee build/tb_gate_b1_wrapper.log
+          grep -q "TB_GATE_B1_WRAPPER: PASS" build/tb_gate_b1_wrapper.log
+          iverilog -g2012 -o build/tb_atomic_ctrl_regbank.vvp \
+            fpga/rtl/atomic_ctrl_regbank.sv fpga/sim/tb_atomic_ctrl_regbank.sv
+          vvp build/tb_atomic_ctrl_regbank.vvp | tee build/tb_atomic_ctrl_regbank.log
+          grep -q "TB_ATOMIC_CTRL_REGBANK: PASS" build/tb_atomic_ctrl_regbank.log
+          iverilog -g2012 -o build/tb_unit_failover_crossfader.vvp \
+            fpga/rtl/unit_failover_crossfader.sv fpga/sim/tb_unit_failover_crossfader.sv
+          vvp build/tb_unit_failover_crossfader.vvp | tee build/tb_unit_failover_crossfader.log
+          grep -q "TB_UNIT_FAILOVER_CROSSFADER: PASS" build/tb_unit_failover_crossfader.log
+      - name: Run PCIe Insert Wrapper Tier-1 scoreboard
+        if: matrix.suite == 'io'
+        run: |
+          check_xml() {
+            python3 -c "import xml.etree.ElementTree as ET, sys; r=ET.parse(sys.argv[1]); t=r.findall('.//testcase'); f=r.findall('.//failure'); print(f'{sys.argv[1]}: {len(t)} tests, {len(f)} failures'); sys.exit(0 if (len(t)>0 and len(f)==0) else 1)" "$1"
+          }
+          COCOTB_RESULTS_FILE=build/results_pcie_insert.xml \
+          make -f "$(cocotb-config --makefiles)/Makefile.sim" \
+            SIM=verilator TOPLEVEL_LANG=verilog TOPLEVEL=pcie_insert_wrapper \
+            VERILOG_SOURCES="$PWD/fpga/rtl/pcie_insert_wrapper.sv" \
+            MODULE=test_tier1_pcie_insert PYTHONPATH="$PWD/fpga/sim" \
+            SIM_BUILD=build/sim_pcie_insert EXTRA_ARGS="-Wno-fatal"
+          check_xml build/results_pcie_insert.xml
 
   rtl-tier1-m3a:
     runs-on: ubuntu-latest
@@ -256,7 +322,7 @@ jobs:
 
   rtl-formal:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install Yosys, Z3, and SymbiYosys
@@ -271,3 +337,11 @@ jobs:
           sby --prefix build/comp_formal -f fpga/sim/compressor_core.sby prove cover
           sby --prefix build/hb_formal -f fpga/sim/halfband_fir.sby
           sby --prefix build/crossbar_formal -f fpga/sim/tdm_crossbar_router.sby
+      - name: Run SymbiYosys formal (m3a_pilot_top, ptp_vcxo_pi_servo, tdm8_i2s_framer, atomic_ctrl_regbank & unit_failover_crossfader)
+        run: |
+          python3 fpga/sim/gen_comp_luts.py
+          sby --prefix build/m3a_formal -f fpga/sim/m3a_pilot_top.sby bmc cover
+          sby --prefix build/ptp_servo_formal -f fpga/sim/ptp_vcxo_pi_servo.sby bmc cover
+          sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby bmc cover
+          sby --prefix build/atomic_ctrl_formal -f fpga/sim/atomic_ctrl_regbank.sby
+          sby --prefix build/failover_formal -f fpga/sim/unit_failover_crossfader.sby

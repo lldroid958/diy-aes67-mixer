@@ -1,9 +1,8 @@
-# SymbiYosys job: tdm8_i2s_framer
+# SymbiYosys job: tdm8_i2s_framer (repo convention: properties `included in RTL)
 # Run from repo root:
 #   sby --prefix build/tdm_framer_formal -f fpga/sim/tdm8_i2s_framer.sby bmc cover
-# NOTE: review flagged dut.* hierarchical refs & assert->assume on tx_data in
-# tdm8_i2s_framer_formal.sv before enabling in CI.
-# Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+# chparam pins the formal harness configuration (2 slots x 8 bits, 6 audio
+# bits, TDM/LJ, no fsync delay, CLK_PER_BCLK=2 -> FRAME_BCLK=16).
 
 [tasks]
 bmc
@@ -19,9 +18,9 @@ cover: depth 220
 smtbmc z3
 
 [script]
-read -formal -sv tdm8_i2s_framer.sv
-read -formal -sv tdm8_i2s_framer_formal.sv
-prep -top tdm8_i2s_framer_formal
+read -formal tdm8_i2s_framer.sv
+chparam -set MODE 1 -set N_SLOTS 2 -set SLOT_BITS 8 -set AUDIO_BITS 6 -set FSYNC_DELAY_BCLK 0 -set CLK_PER_BCLK 2 -set CNT_W 32 tdm8_i2s_framer
+prep -top tdm8_i2s_framer
 
 [files]
 fpga/rtl/tdm8_i2s_framer.sv

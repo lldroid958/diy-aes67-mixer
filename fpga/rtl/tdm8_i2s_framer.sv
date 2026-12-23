@@ -204,22 +204,44 @@ module tdm8_i2s_framer #(
             sd_out <= 1'b0;
           end
         end else begin
+          logic [BCLK_W-1:0] next_tx_bclk_cnt;
+          logic [SLOT_W-1:0] next_tx_slot_cnt;
+          logic [BIT_W-1:0]  next_tx_bit_cnt;
+          logic [SLOT_W-1:0] next_eff_slot;
+          logic [BIT_W-1:0]  next_eff_bit;
+
           if (tx_bit_cnt == SLOT_BITS - 1) begin
-            tx_bit_cnt  <= '0;
-            tx_slot_cnt <= tx_slot_cnt + 1'b1;
+            next_tx_bit_cnt  = '0;
+            next_tx_slot_cnt = tx_slot_cnt + 1'b1;
           end else begin
-            tx_bit_cnt <= tx_bit_cnt + 1'b1;
+            next_tx_bit_cnt  = tx_bit_cnt + 1'b1;
+            next_tx_slot_cnt = tx_slot_cnt;
           end
-          tx_bclk_cnt <= tx_bclk_cnt + 1'b1;
+          next_tx_bclk_cnt = tx_bclk_cnt + 1'b1;
+
+          tx_bit_cnt  <= next_tx_bit_cnt;
+          tx_slot_cnt <= next_tx_slot_cnt;
+          tx_bclk_cnt <= next_tx_bclk_cnt;
 
           if (MODE == 0) begin
-            fsync_out <= ((tx_bclk_cnt + 1'b1) >= (FRAME_BCLK / 2)) ? 1'b1 : 1'b0;
+            fsync_out <= (next_tx_bclk_cnt >= (FRAME_BCLK / 2)) ? 1'b1 : 1'b0;
           end else begin
             fsync_out <= 1'b0;
           end
 
-          if (tx_eff_active && (tx_eff_bit < AUDIO_BITS)) begin
-            sd_out <= tx_shift_buf[tx_eff_slot * AUDIO_BITS + (AUDIO_BITS - 1 - tx_eff_bit)];
+          if (EFF_DELAY == 0) begin
+            next_eff_slot = next_tx_slot_cnt;
+            next_eff_bit  = next_tx_bit_cnt;
+          end else if (next_tx_bit_cnt == '0) begin
+            next_eff_slot = next_tx_slot_cnt - 1'b1;
+            next_eff_bit  = SLOT_BITS - 1;
+          end else begin
+            next_eff_slot = next_tx_slot_cnt;
+            next_eff_bit  = next_tx_bit_cnt - 1'b1;
+          end
+
+          if (next_eff_bit < AUDIO_BITS) begin
+            sd_out <= tx_shift_buf[next_eff_slot * AUDIO_BITS + (AUDIO_BITS - 1 - next_eff_bit)];
           end else begin
             sd_out <= 1'b0;
           end
@@ -253,5 +275,11 @@ module tdm8_i2s_framer #(
       end
     end
   end
+
+`ifdef FORMAL
+  // Formal properties live in fpga/sim/tdm8_i2s_framer_formal.sv (include-style
+  // fragment, repo convention). Inactive in synthesis/Icarus/Verilator flows.
+  `include "tdm8_i2s_framer_formal.sv"
+`endif
 
 endmodule

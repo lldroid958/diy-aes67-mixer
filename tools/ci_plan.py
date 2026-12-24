@@ -26,8 +26,10 @@ else:
     from verification_lib.strength import verify_strength
     from verification_lib.manifest import REGISTRY, validate
 
-CACHE_VERSION = "v2"
-SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py", "tools/verification_lib/preflight.py", "tools/verification/policies.yaml")
+CACHE_VERSION = "v3"
+SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py", "tools/verification_lib/preflight.py", "tools/verification/policies.yaml",
+               "tools/verification_lib/simulator.py", "tools/verification_lib/formal.py",
+               "tools/verification_lib/results.py")
 IGNORED_TOP_DIRS = frozenset({"build", ".ci-cache", "__pycache__", ".git"})
 
 _MAKE_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(.*)$")
@@ -644,6 +646,11 @@ def build_plan(
     if changed_files is None and not force_all and event == "pull_request" and base_ref:
         changed_files = detect_changed_files(repo_root, base_ref)
     flags = compute_run_flags(event, force_all, changed_files, rtl_targets, formal_targets)
+    if event == "pull_request" and not force_all and changed_files is not None:
+        paths = {p.replace(chr(92), "/") for p in changed_files}
+        rtl_targets = [t for t in rtl_targets if paths.intersection(t.deps)]
+        formal_targets = [t for t in formal_targets if paths.intersection(t.deps)]
+        flags.update(run_rtl=bool(rtl_targets), run_formal=bool(formal_targets))
     return {
         **flags,
         "rtl_matrix": {"include": [t.to_matrix_entry() for t in rtl_targets]},

@@ -26,3 +26,19 @@ frontend rejects bind. Both ready inputs now come from the interface.
 M3A and PCIe environment variables are explicitly anyseq. Native SMT
 memories avoid unused mux branches after mapping non-power-of-two arrays.
 No change to proof depths, reset constraints, or assertions.
+
+## Running checks
+
+Use `python tools/verify.py check --changed` from a feature branch.
+The comparison uses origin/main plus tracked and untracked working changes.
+Use --base to compare stacked branches. Missing base selects all targets.
+Quick adds unit tests and preflight only, standard runs selected tasks,
+and --level full forbids selectors. Use rtl:crossbar for the entire group
+or a listed shard to replay one configuration. For example run
+`python tools/verify.py check rtl:ptp_vcxo_servo --seed 7`.
+Run `python tools/verify.py report` to print the latest completed run.
+Each invocation retains its own configurations, logs and SBY workspaces
+in build/verification. Run one invocation at a time per checkout because
+existing simulation recipes share build outputs. Use separate worktrees
+for parallel jobs. Native Windows executes Icarus recipes directly to avoid
+MSYS pipe crashes. Use Linux for the cocotb build until native validation.

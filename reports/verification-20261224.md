@@ -16,3 +16,11 @@ No HDL or CI claim follows from these tests.
 - sby -f -d build/control_test fpga/sim/atomic_ctrl_regbank.sby prove passed base and induction (SBY elapsed 7 seconds).
 - Width diagnostics are inventoried, numerical review pending. No complete regression claim.
 M3 python -m unittest tools.test_verify passed seven tests in 10.944 s. python tools/verify.py validate passed. Experimental PTP BMC design.log explicitly reports both product cutpoints. Results pending.
+
+## M4
+
+python -m unittest tools.test_verify.RunnerTests passed three tests including exhaustive crossbar shard membership and formal-only selection.
+python tools/verify.py check rtl:atomic_ctrl_regbank passed (4.895 s simulation subprocess).
+python tools/verify.py check rtl:ptp_vcxo_servo --seed 7 passed (0.686 s simulation subprocess).
+These are Icarus tests. No cocotb replay claim.
+Halfband BMC on Z3 reached assumption check at step 3. Windows did not terminate at the configured 300 s. Stopped its solver after the limit and SBY reported TIMEOUT. No pass or counterexample.

@@ -860,3 +860,4 @@ I would start with Milestones 1 and 2, then work through the formal proof engine
 M1 I/T/- see reports/verification-20261224.md. Independent CI pending.
 M2 partial I/T/- see Windows report. All targets passed preflight. Width review, broader macro and symbolic semantic checks and independent CI remain open.
 M3 partial I/T/- input review gate and ledger tested. Pending witness review, concrete arithmetic and integration validation, engine comparison and experimental result.
+M4 partial I/T/- affected CLI, shard tests and two Icarus runs passed. Cocotb failure replay, complete timing/reset/hold audit and full suite remain open. Halfband TIMEOUT recorded.

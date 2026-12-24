@@ -76,3 +76,27 @@ class StrengthTests(unittest.TestCase):
         from verification_lib.strength import verify_strength
         with self.assertRaisesRegex(ValueError, "strength review"):
             verify_strength(ROOT, [])
+
+
+class RunnerTests(unittest.TestCase):
+    def test_shards(self):
+        from verification_lib.simulator import shards
+        shards(ROOT)
+
+    def test_status(self):
+        from verification_lib.formal import status
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            self.assertEqual(status(path, 0), "ERROR")
+            for value in ("PASS", "FAIL", "UNKNOWN", "TIMEOUT", "ERROR"):
+                (path / "status").write_text(value + " 0 0")
+                self.assertEqual(status(path, int(value != "PASS")), value)
+            (path / "status").write_text("PASS")
+            self.assertEqual(status(path, 1), "ERROR")
+
+    def test_changed(self):
+        result = ci_plan.build_plan(ROOT, changed_files=["fpga/sim/ptp_vcxo_pi_servo.sby"])
+        self.assertEqual(result["rtl_matrix"]["include"], [])
+        self.assertEqual([t["target"] for t in result["formal_matrix"]["include"]],
+                         ["ptp_vcxo_pi_servo"])

@@ -58,3 +58,13 @@ seed 1, run 1798138618695472000 passed BMC in 267.25 s through step 23
 and cover in 24.61 s through witness step 9. No configuration changed.
 The previous timeout is retained. CI timing and reviewer approval remain
 open. The local Verilator crossbar object directory was also removed.
+
+## PR 75 runner compatibility
+
+[Run 51650502769](https://github.com/lldroid958/diy-aes67-mixer/actions/runs/51650502769)
+on afc1fb4 failed during Python setup in both FPGA matrices. Ubuntu 26.04
+lacked the requested x64 CPython 3.12.10 build. Missing artifact errors
+followed because no FPGA task ran. The Actions Python release manifest
+lists python-3.12.10-linux-24.04-x64.tar.gz. Pin both FPGA runners to
+Ubuntu 24.04 and test the workflow configuration. Keep the tool versions,
+matrix sizes, artifact requirements, timeouts and proof inputs unchanged.

@@ -164,7 +164,8 @@ jobs:
           path: build/diy-aes67-mixer-spec.pdf
 
   rtl-tier1-run:
-    runs-on: ubuntu-latest
+    # setup-python publishes CPython 3.12.10 for 24.04, not 26.04.
+    runs-on: ubuntu-24.04
     needs: [plan]
     if: needs.plan.outputs.run_rtl == 'true'
     timeout-minutes: 30
@@ -247,7 +248,7 @@ jobs:
           fi
 
   rtl-formal-run:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [plan]
     if: needs.plan.outputs.run_formal == 'true'
     timeout-minutes: 45

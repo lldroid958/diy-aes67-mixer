@@ -278,6 +278,7 @@ class TestCIPlan(unittest.TestCase):
         self.assertIn("pdf", jobs)
 
         for run_job in ("rtl-tier1-run", "rtl-formal-run"):
+            self.assertEqual(jobs[run_job]["runs-on"], "ubuntu-24.04")
             steps = jobs[run_job]["steps"]
             restore_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache@")]
             save_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache/save@")]

@@ -270,6 +270,8 @@ class TestCIPlan(unittest.TestCase):
         self.assertEqual(triggers["schedule"], [{"cron": "0 20 */6 * *"}])
 
         jobs = doc["jobs"]
+        planner = next(s for s in jobs["plan"]["steps"] if s.get("id") == "plan")
+        self.assertIn('--force-all "${{ github.event_name == \'pull_request\' ||', planner["run"])
         self.assertIn("rtl-tier1", jobs)
         self.assertIn("rtl-formal", jobs)
         self.assertIn("plan", jobs)
@@ -288,6 +290,8 @@ class TestCIPlan(unittest.TestCase):
             restore_if = restore_steps[0].get("if", "")
             self.assertIn("force_all", restore_if)
             self.assertIn("schedule", restore_if)
+            self.assertIn("github.event_name != 'pull_request'", restore_if)
+            self.assertIn("github.event_name == 'pull_request'", save_steps[0]["if"])
             self.assertTrue(
                 save_steps[0].get("continue-on-error"),
                 f"{run_job} cache/save must set continue-on-error: true",

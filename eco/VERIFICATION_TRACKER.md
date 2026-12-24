@@ -15,12 +15,12 @@ PR | Sections and acceptance gates | Existing at base | I/T/V
 
 - M3 implemented and tested on Windows. Channel meter BMC timed out with Z3. Bitwuzla passed at the same depth with the same memory lowering. Z3 cover passed unchanged. See reports/verification-20261224.md. Ledger review and independent validation remain open.
 - M3 LVDS Bitwuzla comparison and runner passed on Windows at all original bounds. Linux rerun and ledger sign-off remain open.
-- M4/M5 Debian 12 x86-64 QEMU worker provisioned locally. Linux cocotb includes the Verilator VPI library. Full affected results pending. The Windows hook still cannot execute Verilator.
-- M6 push and release remain blocked pending the affected sweep, independent review and outstanding acceptance rows. No exception approved.
+- M4/M5 Debian run stopped under the revised workflow. Two passes, eight timeouts and a Linux Icarus startup error. Local emulation removed. Icarus launcher fix tested with a fixture, Linux confirmation pending.
+- M5/M6 user-directed workflow change on 2026-12-25. Quick gate for feature pushes, single-target GCP authoring and full PR CI. The GCP helper's scope and shutdown were tested with mocks. Live cloud use, PR results and reviewer sign-off remain open. This changes when the matrix runs. No acceptance criterion is waived.
 
 ## Acceptance dashboard
 
-Updated 2026-12-24. Evidence lives in reports/verification-20261224.md.
+Updated 2026-12-25. See reports/verification-20261224.md and reports/verification-20261225.md.
 Branches are stacked in the order below. Commits are local review points.
 No independent acceptance or waiver has been recorded.
 
@@ -28,7 +28,7 @@ Criterion | Implementation and local evidence | Remaining gate
 ---|---|---
 Target coverage | 20 simulations and 14 formal jobs registered, explicit shared RTL links | Reconciled through bfd951e, PR 70 open
 Discovery | Both missing-registration tests and stale metadata rejected | Exercise new branch additions on CI
-Local workflow | check --changed --level quick ran unit tests and all preflights | Standard affected run across all affected jobs
+Local workflow | Quick gate before feature push, targeted debugging | Full PR matrix belongs to Actions
 CI | Same runner in both workflow matrices, workflow structure tests | Clean Linux execution including forced sweep
 Structural integrity | 34 formal task elaborations, real undriven negative control | Independent rerun
 setundef | Script allowlist and backend undriven diagnostics, negative tests | Backend audit across full sweep
@@ -37,7 +37,7 @@ Proof integrity | Reviewed inventory and scope table, PTP experiment isolated | 
 Simulation | Seed recorded, crossbar disjoint/exhaustive check, Icarus passes | Icarus replay tested, Windows Verilator link blocked, full harness review pending
 Performance | Time and sampled RSS evidence | Complete cohorts and memory limits on measured machines
 Regression | Sustained excursion test and four PTP samples | Calibrate class policies and validate CI history
-Toolchain | Windows archive digest, pinned Python and HDL probes | Linux, WSL and on-demand worker verification
+Toolchain | Pinned Linux and Windows tool probes passed | Linux Icarus rerun, independent CI and on-demand worker verification
 Agent compliance | AGENTS, opt-in pre-push hook, CODEOWNERS and CI checks | Hook enabled and main rejection tested here, live PR review pending
 Evidence | Per-task configs, logs, traces, reports and history | Confirm artifact uploads and retention
 Defect detection | Undriven wire, commit inversion, ready corruption, PCIe replay | Independent repeat in CI

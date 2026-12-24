@@ -93,6 +93,52 @@ class StrengthTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_linux_vvp_keeps_loader_and_venv(self):
+        import tempfile
+        from verification_lib.simulator import command, vvp_command
+        with tempfile.TemporaryDirectory() as d:
+            vvp = Path(d) / "vvp"
+            src = ('#!/bin/bash\nrelease_bindir="$(dirname "${BASH_SOURCE[0]}")"\n'
+                   'export PYTHONHOME="$release_topdir_abs"\n'
+                   'export PYTHONEXECUTABLE="$release_topdir_abs/bin/tabbypy3"\n'
+                   'exec "$release_bindir/loader" "$@"\n')
+            vvp.write_text(src)
+            cmd = vvp_command(str(vvp), ["-M", "with spaces"])
+            self.assertNotIn("PYTHON", cmd[2])
+            self.assertIn('dirname "$0"', cmd[2])
+            self.assertIn('exec "$release_bindir/loader" "$@"', cmd[2])
+            self.assertEqual(cmd[3:], [str(vvp.resolve()), "-M", "with spaces"])
+            self.assertEqual(vvp.read_text(), src)
+            vvp.write_bytes(b"\x7fELF")
+            self.assertEqual(vvp_command(str(vvp), ["-V"]), [str(vvp), "-V"])
+            with patch("sys.platform", "linux"), patch("os.name", "posix"):
+                args = command(ROOT, {"config":"fpga/sim/targets/channel_meter_and_hit_det.mk"})
+            self.assertIn("SIM_CMD_PREFIX=python tools/verification_lib/simulator.py --vvp", args)
+
+    def test_authoring_worker_scope_and_cleanup(self):
+        import gcp_verify
+        for target in ("rtl:crossbar", "rtl:channel_meter_and_hit_det", "formal:halfband_fir",
+                       "--changed", "rtl:cascade --level full"):
+            with patch.object(gcp_verify, "cloud") as cloud, self.assertRaises(ValueError):
+                gcp_verify.run(target, "test.bundle", "a" * 40)
+            cloud.assert_not_called()
+        for failure in (1, 2, 3, None):
+            outcomes = [None] * 5
+            if failure:
+                outcomes[failure] = RuntimeError("remote error")
+            with patch.object(gcp_verify, "cloud", side_effect=outcomes) as cloud:
+                if failure:
+                    with self.assertRaises(RuntimeError):
+                        gcp_verify.run("rtl:cascade", "test.bundle", "a" * 40)
+                else:
+                    gcp_verify.run("rtl:cascade", "test.bundle", "a" * 40)
+                calls = [call.args for call in cloud.call_args_list]
+                self.assertEqual(calls[0][:2], ("instances", "start"))
+                self.assertEqual(calls[1][-1], "--command=sudo shutdown -h +120")
+                self.assertEqual(calls[-1][:2], ("instances", "stop"))
+                if not failure:
+                    self.assertTrue(calls[3][-1].endswith("check rtl:cascade"))
+
     def test_missing_bridge_is_scoped_to_verilator(self):
         import tempfile
         from verification_lib.simulator import missing_verilator_bridge

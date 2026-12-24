@@ -60,7 +60,8 @@ def main():
                            excluded=[e["id"] for e in rows if e not in selected],
                            selection="affected" if args.changed else args.target or "all")
             if args.level == "quick":
-                subprocess.run([sys.executable, "-m", "unittest", "tools.test_verify"], cwd=ROOT, check=True)
+                subprocess.run([sys.executable, "-m", "unittest", "tools.test_ci_plan",
+                                "tools.test_verify"], cwd=ROOT, check=True)
             else:
                 blocked = simulator.missing_verilator_bridge(ROOT, selected)
                 if blocked:

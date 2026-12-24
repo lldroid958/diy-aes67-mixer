@@ -36,7 +36,7 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 1. **Check live PRs & keep the handoff tracker conflict-free (`eco/HANDOFF_TRACKER.md`):** Before issuing or checking in any external-agent handoff, check both `gh pr list --state open` (live source of truth for open work) and `eco/HANDOFF_TRACKER.md` to ensure no overlap. **Do not** edit `eco/HANDOFF_TRACKER.md` inside feature PRs (parallel feature branches editing it cause stale views on `main` and merge conflicts); instead, update `eco/HANDOFF_TRACKER.md` only in dedicated tracker-sync PRs (or post-merge).
 2. **Read-only external access:** External agents (e.g., Qwen) read `https://github.com/lldroid958/diy-aes67-mixer` and return complete, runnable files (never assume write access).
 3. **Assumptions & zero fallbacks:** All non-repo estimates must be tagged `# ASSUMPTION:`, and `params/*.yaml` loaders must use zero silent fallbacks (`fallback_count == 0`).
-4. **Local verification before PR:** Every returned deliverable must pass tests locally before opening a PR.
+4. **Local verification before PR:** Run the quick gate and relevant targeted authoring checks in §5. Disclose failures and unrun tests. GitHub Actions owns full verification.
 5. **Protected layers:** Handoff tasks must never modify `spec/`, `params/`, `freeze/`, `reference/vectors/*.json`, or `fpga/golden/` without a formal ECO.
 
 ## 5. FPGA verification contract
@@ -45,11 +45,25 @@ Before RTL work, run `python tools/verify.py list`, identify the owners and
 related shards in the registry and read their assertions, assumptions,
 parameters, covers and ledger entries. Preserve coverage.
 
-After changes run `python tools/verify.py check --changed` in the pinned
-environment. Inspect each task, trace, skipped target and performance
-warning. Run the full suite before release. For local enforcement use
-`git config --local core.hooksPath .githooks` after checking existing hooks.
-CI repeats checks independently. Include the exact command, revision,
+Before feature pushes run `python tools/check_params.py` and
+`python tools/verify.py check --level quick` in the pinned Windows environment.
+Use `git config --local core.hooksPath .githooks` after checking existing hooks.
+Quick runs unit tests and preflight only. Do not run a full matrix locally
+before a commit or push. Shared tooling edits need no local Verilator bridge.
+Use a specific local formal or Icarus target when debugging it.
+
+Use GCP `cocotb-with-verilator` in `us-central1-f` only for targeted Verilator
+authoring. Run `python tools/gcp_verify.py rtl:<shard>` for one committed
+shard. Set a two-hour shutdown timer immediately after start and stop the VM
+in a finally block even on failure. Never sweep the VM. A manual affected
+run is allowed only for RTL/testbench-only changes, with a known base,
+no SHARED_DEPS and a verified selection of just the intended Verilator
+targets. See docs/18-verification-toolchain.md for replay and push rules.
+
+Open a feature or draft PR. GitHub Actions runs every simulation and formal
+job on PRs. Inspect each task, trace, skipped target and performance
+warning. Require green checks and proof-input review before merging.
+Include the exact command, revision,
 seed, actual outcomes, omitted tests and reasons in the PR. Explain every
 assumption, parameter, depth, timeout, engine and abstraction change with
 its source, evidence and coverage implications.

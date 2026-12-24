@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from xml.etree import ElementTree
 
 
@@ -100,10 +101,29 @@ def native_icarus(root, recipe):
         raise ValueError("missing Icarus gate")
 
 
+def vvp_command(exe, args):
+    """Keep the OSS CAD Suite loader but let cocotb embed the active Python."""
+    path = Path(exe).resolve()
+    with path.open("rb") as stream:
+        if stream.read(2) != b"#!":
+            return [exe, *args]
+    script = path.read_text()
+    if 'export PYTHONHOME="$release_topdir_abs"' not in script:
+        return [exe, *args]
+    # bash -c gets the original filename as $0, so relative loader paths
+    # still resolve against the suite. Leave the installed wrapper untouched.
+    script = script.replace("${BASH_SOURCE[0]}", "$0")
+    script = re.sub(r"^export (?:PYTHONEXECUTABLE|PYTHONHOME)=.*$",
+                    "", script, flags=re.M)
+    return ["bash", "-c", script, str(path), *args]
+
+
 def command(root, entry):
     if os.name == "nt" and "SIM=verilator" not in (root / entry["config"]).read_text():
         return [sys.executable, "tools/verification_lib/simulator.py", entry["config"]]
     cmd = ["make", "-f", entry["config"]]
+    if sys.platform == "linux" and "SIM=icarus" in (root / entry["config"]).read_text():
+        cmd.append("SIM_CMD_PREFIX=python tools/verification_lib/simulator.py --vvp")
     if os.name == "nt":
         if os.environ.get("VERILATOR_ROOT"):
             cmd.append("VERILATOR_ROOT=" + os.environ["VERILATOR_ROOT"].replace(chr(92), "/"))
@@ -144,5 +164,9 @@ def collect(root, recipe, out, previous=None):
 
 
 if __name__ == "__main__":
-    from pathlib import Path
+    if sys.argv[1] == "--vvp":
+        if sys.prefix != sys.base_prefix:
+            os.environ["VIRTUAL_ENV"] = sys.prefix
+        cmd = vvp_command(sys.argv[2], sys.argv[3:])
+        os.execvp(cmd[0], cmd)
     native_icarus(Path.cwd(), Path(sys.argv[1]).read_text())

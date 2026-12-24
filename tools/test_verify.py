@@ -47,6 +47,20 @@ class RegistryTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_elaboration_cannot_drop_obligations(self):
+        from verification_lib.preflight import property_counts
+        import tempfile
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "properties.txt"
+            path.write_text(r'parameter \FLAVOR "assume"')
+            for task in ("bmc", "prove", "cover"):
+                with self.assertRaises(ValueError):
+                    property_counts(path, task)
+            path.write_text(r'parameter \FLAVOR "assert"')
+            self.assertEqual(property_counts(path, "bmc")["assert"], 1)
+            with self.assertRaises(ValueError):
+                property_counts(path, "cover")
+
     def test_conversion_blocked(self):
         from verification_lib.preflight import structural
         for cmd in ("setundef -undriven -anyseq", "opt; setundef -zero", "write_aiger x"):

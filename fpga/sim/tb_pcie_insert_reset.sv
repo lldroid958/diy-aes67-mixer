@@ -545,6 +545,25 @@ module tb_pcie_insert_reset;
     end
     chk_known;
 
+    // a_disc_det counterexample scaled to the production block width.
+    // No samples have been sent, so the incoming sequence cannot commit.
+    do_reset;
+    rx1_valid = 1'b1;
+    rx1_seq = 16'h8000;
+    repeat (NW1-1) @(negedge clk);
+    rx1_seq = 16'd0;
+    @(negedge clk);
+    if (rx1_discard !== 1'b1 || dut1.stg_wc !== 1) begin
+      errors = errors + 1;
+      $display("FAIL: rejected final beat must pulse discard and restart staging");
+    end
+    rx1_valid = 1'b0;
+    @(negedge clk);
+    if (rx1_discard !== 1'b0) begin
+      errors = errors + 1;
+      $display("FAIL: discard must clear after one cycle");
+    end
+
     if (errors == 0) $display("TB_PCIE_INSERT_RESET: PASS (0 errors)");
     else             $display("TB_PCIE_INSERT_RESET: FAIL (%0d errors)", errors);
     $finish;

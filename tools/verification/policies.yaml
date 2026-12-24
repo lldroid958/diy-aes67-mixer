@@ -217,8 +217,8 @@
       "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:146:15: Operator MODDIVS expects 36 bits on the RHS, but RHS's VARREF 'DEN' generates 32 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:294:45: Operator ADD expects 32 bits on the RHS, but RHS's VARREF 'j_cnt' generates 3 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:295:45: Operator ADD expects 32 bits on the RHS, but RHS's VARREF 'j_cnt' generates 3 bits.",
-      "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:432:43: Operator EQ expects 32 bits on the RHS, but RHS's VARREF 'RX_LAST' generates 8 bits.",
-      "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:433:43: Operator EQ expects 32 bits on the RHS, but RHS's VARREF 'RX_LAST' generates 8 bits."
+      "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:435:43: Operator EQ expects 32 bits on the RHS, but RHS's VARREF 'RX_LAST' generates 8 bits.",
+      "%Warning-WIDTHEXPAND: fpga/rtl/pcie_insert_wrapper.sv:436:43: Operator EQ expects 32 bits on the RHS, but RHS's VARREF 'RX_LAST' generates 8 bits."
     ],
     "rtl:ptp_vcxo_servo/0": [
       "%Warning-WIDTHTRUNC: fpga/rtl/ptp_vcxo_pi_servo.sv:65:34: Operator VAR 'LOCK_MAX' expects 7 bits on the Initial value, but Initial value's VARREF 'LOCK_COUNT' generates 32 bits.",

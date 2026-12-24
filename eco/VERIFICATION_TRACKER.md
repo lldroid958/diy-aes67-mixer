@@ -4,12 +4,46 @@ Base 0d50f74. The attached specification below is normative including all subreq
 
 PR | Sections and acceptance gates | Existing at base | I/T/V
 ---|---|---|---
-1 | 2,3,9,13.1 registry, discovery, CLI list/validate, matrices, hashes, mocked tests | partial, planner discovery, hashes and formal include isolation exist | -/-/-
-2 | 4.5,5,13.2 structural integrity, setundef, backend, warnings and macro checks | partial, tools run in jobs without unified preflight | -/-/-
-3 | 4.1–4.4,4.6,12,13.3 proof integrity, depth, engines, contracts, ledger, experiments | partial, SBY tasks and harnesses exist | -/-/-
-4 | 2,6,9,13.4 local affected checks, CI parity, deterministic simulation and harness audit | partial, separate make targets and crossbar shards exist | -/-/-
-5 | 7,8,9,11,13.5 formal results, evidence, measured performance, regression, toolchain and cloud | partial, task timeouts and CI job caps exist, pins and history missing | -/-/-
-6 | 1,10,12–15 agent compliance, mutations, operational docs, independent full CI and all acceptance rows | partial, AGENTS and CI gates exist, mutation programme missing | -/-/-
+1 | 2,3,9,13.1 registry, discovery, CLI list/validate, matrices, hashes, mocked tests | partial, planner discovery, hashes and formal include isolation exist | I/T/-
+2 | 4.5,5,13.2 structural integrity, setundef, backend, warnings and macro checks | partial, tools run in jobs without unified preflight | partial/partial/-
+3 | 4.1–4.4,4.6,12,13.3 proof integrity, depth, engines, contracts, ledger, experiments | partial, SBY tasks and harnesses exist | partial/partial/-
+4 | 2,6,9,13.4 local affected checks, CI parity, deterministic simulation and harness audit | partial, separate make targets and crossbar shards exist | partial/partial/-
+5 | 7,8,9,11,13.5 formal results, evidence, measured performance, regression, toolchain and cloud | partial, task timeouts and CI job caps exist, pins and history missing | partial/partial/-
+6 | 1,10,12–15 agent compliance, mutations, operational docs, independent full CI and all acceptance rows | partial, AGENTS and CI gates exist, mutation programme missing | partial/partial/-
+
+## Acceptance dashboard
+
+Updated 2026-12-24. Evidence lives in reports/verification-20261224.md.
+Branches are stacked in the order below. Commits are local review points.
+No independent acceptance or waiver has been recorded.
+
+Criterion | Implementation and local evidence | Remaining gate
+---|---|---
+Target coverage | 20 simulations and 13 formal jobs registered, explicit shared RTL links | Recheck against merge base before PR
+Discovery | Both missing-registration tests and stale metadata rejected | Exercise new branch additions on CI
+Local workflow | check --changed --level quick ran unit tests and all preflights | Standard affected run across all affected jobs
+CI | Same runner in both workflow matrices, workflow structure tests | Clean Linux execution including forced sweep
+Structural integrity | 32 formal task elaborations, real undriven negative control | Independent rerun
+setundef | Script allowlist and backend undriven diagnostics, negative tests | Backend audit across full sweep
+Formal results | Status parser tests, real PASS, FAIL, TIMEOUT and ERROR | Solver UNKNOWN fixture integration
+Proof integrity | Reviewed inventory and scope table, PTP experiment isolated | Depth/witness audit, independent arithmetic and component contracts
+Simulation | Seed recorded, crossbar disjoint/exhaustive check, Icarus passes | Native cocotb linker blocker, seeded failure replay and full harness review
+Performance | Time and sampled RSS evidence | Complete cohorts and memory limits on measured machines
+Regression | Sustained excursion test and four PTP samples | Calibrate class policies and validate CI history
+Toolchain | Windows archive digest, pinned Python and HDL probes | Linux, WSL and on-demand worker verification
+Agent compliance | AGENTS, opt-in pre-push hook, CODEOWNERS and CI checks | Hook adoption and live PR review evidence
+Evidence | Per-task configs, logs, traces, reports and history | Confirm artifact uploads and retention
+Defect detection | Undriven wire, commit inversion, ready corruption, PCIe replay | Independent repeat in CI
+
+Review sequence | Local commit
+---|---
+M1 feat/verification-foundation | f11064b
+M2 feat/verification-preflight | 35cfe60
+M3 feat/verification-strength | 569a630
+M4 feat/verification-runner | 32d41b5
+M5 feat/verification-metrics | 5861a28
+M6 feat/verification-enforcement | 15560fb
+Follow-up fix/verification-solver-and-pcie | Solver comparisons and counterexample regression
 
 ## Blockers and scope
 

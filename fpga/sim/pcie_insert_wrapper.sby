@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# pcie_insert_wrapper -- SymbiYosys formal harness (bmc + cover), smtbmc z3.
+# pcie_insert_wrapper -- SymbiYosys formal harness (bmc + cover), task-specific SMTBMC (see engines).
 #
 # Properties: fpga/sim/pcie_insert_wrapper_formal.sv -- a TOP-LEVEL WRAPPER
 #   (m3a_pilot_top_formal.sv precedent) plus an explicitly attached property module.
@@ -12,7 +12,7 @@
 #
 # Elaborated at N_CH=1, B=8, L=20, DRY_L=20, R=4, RX_SLOTS=4, RX_SEQ_BITS=16 via
 #   the wrapper instantiation (B and L stay at their frozen contract values;
-#   32x32 numeric coverage is Tier-1).  Native SMT memories retain the dry line / RX slot
+#   32x32 numeric coverage is Tier-1).  Frontend mem2reg lowers the dry line / RX slot
 #   arrays.
 #
 # Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
@@ -34,10 +34,11 @@ cover: depth 64
 cover: timeout 900
 
 [engines]
-smtbmc z3
+bmc: smtbmc bitwuzla
+cover: smtbmc bitwuzla
 
 [script]
-read_verilog -sv -formal -defer -DPCIE_INSERT_PROPERTIES fpga/rtl/pcie_insert_wrapper.sv
+read_verilog -sv -formal -mem2reg -defer -DPCIE_INSERT_PROPERTIES fpga/rtl/pcie_insert_wrapper.sv
 read_verilog -sv -formal -defer -I fpga/sim fpga/sim/pcie_insert_wrapper_formal.sv
 prep -top pcie_insert_wrapper_formal
 opt -fast

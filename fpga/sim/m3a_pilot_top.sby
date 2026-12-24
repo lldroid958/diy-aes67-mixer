@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# m3a_pilot_top — SymbiYosys formal harness (bmc + cover), smtbmc z3.
+# m3a_pilot_top — SymbiYosys formal harness (bmc + cover), task-specific SMTBMC (see engines).
 #
 # Properties: fpga/sim/m3a_pilot_top_formal.sv (top wrapper + control-faithful
 #             biquad abstraction).  Numeric bit-exactness is Tier-1 / Gate B1
@@ -9,7 +9,7 @@
 # Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
 #   python3 fpga/sim/gen_comp_luts.py        # writes fpga/rtl/comp_luts.svh
 #   sby --prefix build/m3a_formal -f fpga/sim/m3a_pilot_top.sby bmc cover
-# Results: NOT RUN — PENDING LOCAL VERIFICATION (AGENTS.md Sec.2.1).
+# Results: see reports/verification-20261224.md.
 # -----------------------------------------------------------------------------
 
 [tasks]
@@ -25,7 +25,8 @@ cover: depth 48
 cover: timeout 600
 
 [engines]
-smtbmc z3
+bmc: smtbmc bitwuzla
+cover: smtbmc bitwuzla
 
 [script]
 read_verilog -sv -formal -DM3A_TOP_FORMAL -defer -I fpga/rtl fpga/rtl/compressor_core.sv fpga/rtl/tdm_crossbar_router.sv

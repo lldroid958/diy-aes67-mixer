@@ -40,3 +40,64 @@ The earlier atomic standard run returned TIMEOUT for BMC (stopped over-budget Z3
 - python tools/verify.py check rtl:crossbar_b --seed 7 returned ERROR. After correcting the Windows include path, the linker could not find cocotbvpi_verilator. The pinned Windows wheel lacks that library. No test executed.
 - PCIe BMC on Z3 returned TIMEOUT after stopping the solver beyond 900 seconds. M3A Z3 execution was interrupted during step 3, no status. Neither is a proof.
 - Experimental PTP cutpoint BMC, sby -f -d build/cut_test build/ptp_cut.sby bmc, passed through step 63 in 992 seconds. This temporary config added only the two cutpoints and structural check to the original script. It establishes no concrete multiplication claim.
+
+## Solver comparison and PCIe regression
+
+The Bitwuzla 0.9.1 experiments kept the original tasks, assertions, depths,
+reset policy and parameters. Use the named configs from the follow-up
+branch to reproduce the selected settings. All RSS numbers below are
+sampled process-tree MiB on Windows. Experiments ran alongside other work.
+These are measurements of individual runs, not calibrated CI budgets.
+
+Target and task | Result | Wall seconds | Peak MiB
+---|---|---:|---:
+atomic_ctrl_regbank BMC | PASS | 35.172 | 212.44
+m3a_pilot_top BMC | PASS | 45.266 | 205.47
+m3a_pilot_top cover | PASS, 19 covers | 45.500 | 139.18
+halfband_fir BMC with native arrays | TIMEOUT at experimental cap | 60.000 | 232.52
+halfband_fir BMC with frontend mem2reg | PASS | 69.172 | 325.88
+halfband_fir prove with frontend mem2reg | PASS | 51.547 | 207.59
+halfband_fir cover with frontend mem2reg | PASS, 13 covers | 38.469 | 142.95
+pcie_insert_wrapper BMC before discard repair | FAIL step 11 | 28.813 | 183.10
+pcie_insert_wrapper cover after repair | TIMEOUT at experimental cap | 120.047 | 278.88
+
+The experimental caps terminated diagnostics only. They did not replace
+the task limits. Run python tools/verify.py check formal:atomic_ctrl_regbank
+to repeat the complete atomic gate. It passed BMC in 22.813 s, induction
+in 12.375 s and cover in 4.406 s. Both mutations were still detected by
+python tools/mutations.py after the engine change.
+
+### Reproduce a_disc_det
+
+The failing witness was build/pcie_insert_wrapper_bw/engine_0/trace.vcd.
+On the failing final accepted beat the staging count was 7, staged sequence
+0x8000, new sequence 0 and commit permission 0. The restart arm set count
+to 1 and left discard 0. The property requires a one-cycle pulse.
+The RTL now emits this pulse while preserving the new first word.
+No assertion or assumption changed. The production-width regression
+scales the same pattern to 256 words. Replay with
+
+    iverilog -g2012 -o build/pcie_replay.vvp fpga/rtl/pcie_insert_wrapper.sv fpga/sim/tb_pcie_insert_reset.sv
+    vvp build/pcie_replay.vvp
+
+With RTL from 15560fb the new regression returned FAIL (one error).
+With repaired RTL it returned PASS (zero errors). The original 56-step
+BMC remains a separate acceptance gate. Two existing width warnings
+moved from lines 432/433 to 435/436 without message or column changes.
+
+### Follow-up outcomes
+
+PCIe with native arrays timed out after the repair. Frontend mem2reg
+plus Bitwuzla passed BMC (56 steps, 320.64 s, sampled 840.95 MiB)
+and all 17 cover statements (110.70 s, 382.99 MiB). The executable
+sections match the tested build/pcie_regs.sby. Reproduce with
+sby -f -d build/pcie_registers_bmc fpga/sim/pcie_insert_wrapper.sby bmc
+and the corresponding cover task. No parameter or property changes.
+python tools/verify.py check formal:halfband_fir and the same command
+for formal:m3a_pilot_top both passed all tasks. The preflight sweep
+produced 32 elaborated property inventories. The three PreflightTests
+passed including rejection of an assumptions-only inventory.
+
+# ASSUMPTION: Using Windows times as a planning proxy and 2.5x for a slow
+runner, PCIe is roughly 7–18 min, M3A 2–4 min, halfband 3–7 min and atomic
+1–2 min excluding installation. Re-measure on CI before release.

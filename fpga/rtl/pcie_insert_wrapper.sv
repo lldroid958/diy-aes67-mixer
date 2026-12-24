@@ -414,6 +414,9 @@ module pcie_insert_wrapper #(
       dma_rx_discard <= 1'b0;
       if (rx_fire) begin
         if (stg_wc != {RXW{1'b0}} && dma_rx_seq != stg_seq) begin
+          // Restart at word zero, but still report a rejected final beat.
+          if (stg_wc == RX_LAST && !rx_commit_ok)
+            dma_rx_discard <= 1'b1;
           stg_seq     <= dma_rx_seq;
           stg_word[0] <= rx_cl;
           stg_flag[0] <= rx_fl;

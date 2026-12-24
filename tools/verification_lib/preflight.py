@@ -37,7 +37,18 @@ def stage(root, config, task, work):
                 raise ValueError(f"two-state X test in {src}")
         shutil.copyfile(src, dest)
     (work / "check.ys").write_text(structural(section(source, "script", task)))
-    return ["yosys", "-s", "check.ys"]
+    return ["yosys", "-s", "check.ys", "-p", "tee -q -o properties.txt dump t:$check"]
+
+
+def property_counts(path, task):
+    """Inspect the actual elaborated cells including task-specific macros."""
+    text = path.read_text(encoding="utf8")
+    counts = {kind: text.count(f'parameter \\FLAVOR "{kind}"')
+              for kind in ("assert", "assume", "cover")}
+    required = "cover" if task == "cover" else "assert"
+    if not counts[required]:
+        raise ValueError(f"{path}: no active {required} cells for {task}")
+    return counts
 
 
 def lint(root, entry):
@@ -68,6 +79,9 @@ def check(root, entry, out):
             result = subprocess.run(cmd, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT)
         if result.returncode:
             raise RuntimeError(f"{cmd[0]} failed: {log}")
+        if entry["type"] == "formal":
+            counts = property_counts(cwd / "properties.txt", label)
+            (cwd / "counts.json").write_text(json.dumps(counts))
         if entry["type"] == "rtl":
             policy = json.loads((root / "tools/verification/policies.yaml").read_text())
             accepted = policy["existing"].get(entry["id"] + "/" + label, [])

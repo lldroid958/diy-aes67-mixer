@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+while read -r local_ref local_sha remote_ref remote_sha
+do
+    [ "$local_ref" != "(delete)" ] || continue
+    if [ "$remote_ref" = refs/heads/main ]; then
+        echo "Use a feature branch and PR." >&2
+        exit 1
+    fi
+    if [ "$local_sha" != "$(git rev-parse HEAD)" ] || [ -n "$(git status --porcelain)" ]; then
+        echo "Verify the clean checked-out revision being pushed." >&2
+        exit 1
+    fi
+    python tools/check_params.py
+    python tools/verify.py check --changed
+done

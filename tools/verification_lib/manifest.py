@@ -42,7 +42,17 @@ def metadata(root, plan):
     row = dict(type=plan.suite, config=config, rtl=rtl, expected="PASS",
                job_seconds=2700 if formal else 1800, exceptions=[])
     if formal:
+        headers = [line for line in source if line.startswith("[")]
+        if sorted(headers) != sorted(["[tasks]", "[options]", "[engines]", "[script]", "[files]"]):
+            raise ValueError(f"unexpected sections in {config}")
         tasks = section(source, "tasks")
+        for line in source:
+            if ":" in line and line.split(":")[0] not in tasks:
+                raise ValueError(f"unknown task prefix {line}")
+        for line in section(source, "files"):
+            path = line.split()[-1]
+            if path not in plan.deps or not (root / path).is_file():
+                raise ValueError(f"missing dependency {path}")
         if not tasks or len(set(tasks)) != len(tasks):
             raise ValueError(config)
         row["tasks"] = {}

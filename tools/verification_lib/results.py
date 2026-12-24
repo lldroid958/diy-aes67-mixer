@@ -63,7 +63,7 @@ def run(root, entry, plan, out, level, seed):
         result["status"] = next((t["status"] for t in result["tasks"] if t["status"] != "PASS"), "PASS")
         if any(v == "FAIL" for t in result["tasks"] for k,v in t.items() if k.endswith("_regression")):
             result["performance"] = "FAIL"
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, ImportError) as exc:
         result["error"] = str(exc)
     finally:
         save(out / "result.json", result)

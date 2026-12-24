@@ -551,9 +551,13 @@ def discover_rtl_targets(repo_root: Path) -> list[TargetPlan]:
 def discover_formal_targets(repo_root: Path) -> list[TargetPlan]:
     sim_dir = repo_root / "fpga" / "sim"
     plans: list[TargetPlan] = []
-    for sby_path in sorted(sim_dir.glob("*.sby")):
+    for sby_path in sorted(sim_dir.rglob("*.sby")):
+        if sby_path.parent != sim_dir:
+            raise ValueError(f"unregistered nested formal configuration: {sby_path}")
         target = sby_path.stem
         deps = parse_sby_target(sby_path, repo_root)
+        if target == "atomic_ctrl_regbank" and (repo_root / "tools/mutations.py").exists():
+            deps.add("tools/mutations.py")
         gen_comp_luts = "fpga/sim/gen_comp_luts.py" in deps
         meta = {"toolset": "formal", "gen_comp_luts": gen_comp_luts}
         hash16 = compute_target_hash("formal", target, deps, repo_root, metadata=meta)

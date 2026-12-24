@@ -24,6 +24,9 @@ def main():
     if args.command == "report":
         print((base / "run.json").read_text())
         return
+    if args.command == "check":
+        base.mkdir(parents=True, exist_ok=True)
+        results.save(base / "run.json", dict(status="INCOMPLETE", command=sys.argv))
     simulator.shards(ROOT)
     plan = ci_plan.build_plan(ROOT)
     if args.command in ("preflight", "check"):
@@ -51,7 +54,11 @@ def main():
             run_id = str(time.time_ns())
             out = base / run_id
             out.mkdir(parents=True)
-            summary = dict(run=run_id, level=args.level, selected=len(selected), results=[])
+            summary = dict(run=run_id, level=args.level, selected=len(selected), results=[],
+                           command=sys.argv, status="INCOMPLETE",
+                           revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+                           excluded=[e["id"] for e in rows if e not in selected],
+                           selection="affected" if args.changed else args.target or "all")
             if args.level == "quick":
                 subprocess.run([sys.executable, "-m", "unittest", "tools.test_verify"], cwd=ROOT, check=True)
             failed = False
@@ -60,12 +67,18 @@ def main():
                 record = results.run(ROOT, entry, index[target], out / target.replace(":", "_"),
                                      args.level, args.seed)
                 summary["results"].append(record)
+                if record["status"] not in ("PASS", "SKIPPED"):
+                    print("Evidence", out / target.replace(":", "_"))
+                    for task in record["tasks"]:
+                        print(task["task"], task["status"], task.get("limit") or "")
                 print(args.level, target, record["status"], record.get("error", record.get("reason", "")), flush=True)
                 failed |= record.get("performance") == "FAIL" or record["status"] != ("SKIPPED" if args.level == "quick" else "PASS")
                 results.save(out / "run.json", summary)
             if not selected:
                 summary["reason"] = "no affected targets"
                 print(summary["reason"])
+            summary["status"] = ("UNSUCCESSFUL" if failed else "SKIPPED" if not selected else
+                                 "QUICK_ONLY" if args.level == "quick" else "PASS")
             results.save(out / "run.json", summary)
             results.save(base / "run.json", summary)
             sys.exit(int(failed))

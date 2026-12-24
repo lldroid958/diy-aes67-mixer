@@ -1,5 +1,6 @@
 """Install into an active venv and verify the pinned FPGA tools."""
 import hashlib
+import functools
 import importlib.metadata
 import json
 import platform
@@ -31,6 +32,7 @@ def install():
     subprocess.run(["tar", "-xzf", str(archive), "-C", str(dest)], check=True)
 
 
+@functools.lru_cache(maxsize=1)
 def versions():
     actual = {"python": platform.python_version(), "platform": platform.system()}
     for package in LOCK["packages"]:

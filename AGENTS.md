@@ -38,3 +38,24 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 3. **Assumptions & zero fallbacks:** All non-repo estimates must be tagged `# ASSUMPTION:`, and `params/*.yaml` loaders must use zero silent fallbacks (`fallback_count == 0`).
 4. **Local verification before PR:** Every returned deliverable must pass tests locally before opening a PR.
 5. **Protected layers:** Handoff tasks must never modify `spec/`, `params/`, `freeze/`, `reference/vectors/*.json`, or `fpga/golden/` without a formal ECO.
+
+## 5. FPGA verification contract
+
+Before RTL work, run `python tools/verify.py list`, identify the owners and
+related shards in the registry and read their assertions, assumptions,
+parameters, covers and ledger entries. Preserve coverage.
+
+After changes run `python tools/verify.py check --changed` in the pinned
+environment. Inspect each task, trace, skipped target and performance
+warning. Run the full suite before release. For local enforcement use
+`git config --local core.hooksPath .githooks` after checking existing hooks.
+CI repeats checks independently. Include the exact command, revision,
+seed, actual outcomes, omitted tests and reasons in the PR. Explain every
+assumption, parameter, depth, timeout, engine and abstraction change with
+its source, evidence and coverage implications.
+
+Never suppress an undriven signal with setundef, weaken assertions,
+add unjustified assumptions, silently reduce parameters, raise timeouts
+as a first response, or treat abstract or bounded results as stronger
+guarantees. UNKNOWN, TIMEOUT, ERROR and SKIPPED establish no proof.
+Changes to proof inputs require a ledger diff and reviewer sign-off.

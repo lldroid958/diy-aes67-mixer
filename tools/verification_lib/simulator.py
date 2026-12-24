@@ -54,6 +54,8 @@ def command(root, entry):
         return [sys.executable, "tools/verification_lib/simulator.py", entry["config"]]
     cmd = ["make", "-f", entry["config"]]
     if os.name == "nt":
+        if os.environ.get("VERILATOR_ROOT"):
+            cmd.append("VERILATOR_ROOT=" + os.environ["VERILATOR_ROOT"].replace(chr(92), "/"))
         git = shutil.which("git")
         if git:
             from pathlib import Path

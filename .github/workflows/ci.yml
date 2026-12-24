@@ -287,6 +287,11 @@ jobs:
           path: build/verification/history.jsonl
           key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: history-${{ matrix.cache_key }}-
+      - name: Check structural and behavioral negative controls
+        if: steps.formal-cache.outputs.cache-hit != 'true' && matrix.target == 'atomic_ctrl_regbank'
+        run: |
+          build/verify-env/bin/python -m unittest tools.test_verify.PreflightTests
+          build/verify-env/bin/python tools/mutations.py
       - name: Run formal target ${{ matrix.target }}
         if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
@@ -303,7 +308,9 @@ jobs:
         if: always() && steps.formal-cache.outputs.cache-hit != 'true'
         with:
           name: verification-formal-${{ matrix.target }}
-          path: build/verification
+          path: |
+            build/verification
+            build/mutations
           if-no-files-found: error
       - name: Save formal pass stamp (uncached sweep)
         if: inputs.force_all == true || github.event_name == 'schedule'

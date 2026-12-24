@@ -862,3 +862,7 @@ M2 partial I/T/- see Windows report. All targets passed preflight. Width review,
 M3 partial I/T/- input review gate and ledger tested. Pending witness review, concrete arithmetic and integration validation, engine comparison and experimental result.
 M4 partial I/T/- affected CLI, shard tests and two Icarus runs passed. Cocotb failure replay, complete timing/reset/hold audit and full suite remain open. Halfband TIMEOUT recorded.
 M5 partial I/T/- pinned Windows tools and samples verified, CI and Linux/cloud unverified. Missing measured cohorts, calibrated memory caps and cross-platform replay. See M5 evidence.
+
+## Enforcement and current blockers
+
+M6 partial I/T/-. Mutation checks and local gate scripts implemented. Review reports/verification-20261224.md. CI installation, independent full run, cloud machine and real cocotb failure replay remain unvalidated. Windows cocotb lacks the Verilator VPI library. WSL virtualization unavailable. Timed-out proofs remain open. No exception approved. The local hook is opt-in for each checkout. No release or merge authorized by these results.

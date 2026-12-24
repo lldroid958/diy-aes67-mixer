@@ -60,6 +60,20 @@ run is allowed only for RTL/testbench-only changes, with a known base,
 no SHARED_DEPS and a verified selection of just the intended Verilator
 targets. See docs/18-verification-toolchain.md for replay and push rules.
 
+Fallback PowerShell wrapper (only if `tools/gcp_verify.py` is unavailable or bypassed):
+
+```powershell
+gcloud compute instances start cocotb-with-verilator --zone=us-central1-f
+if ($?) {
+  try {
+    gcloud compute ssh cocotb-with-verilator --zone=us-central1-f --command="sudo shutdown -h +120"
+    gcloud compute ssh cocotb-with-verilator --zone=us-central1-f --command="source ~/cocotb-env/bin/activate && cd ~/diy-aes67-mixer && python tools/verify.py check rtl:<shard>"
+  } finally {
+    gcloud compute instances stop cocotb-with-verilator --zone=us-central1-f
+  }
+}
+```
+
 Open a feature or draft PR. GitHub Actions runs every simulation and formal
 job on PRs. Inspect each task, trace, skipped target and performance
 warning. Require green checks and proof-input review before merging.

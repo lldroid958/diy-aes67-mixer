@@ -86,6 +86,19 @@ class PreflightTests(unittest.TestCase):
 
 
 class StrengthTests(unittest.TestCase):
+    def test_experiment_replaces_bmc_only(self):
+        from experiment import experiment_config
+        from verification_lib.manifest import section
+        source = (ROOT / "fpga/sim/ptp_vcxo_pi_servo.sby").read_text()
+        for engine in ("abc bmc3", "smtbmc --nomem z3"):
+            config = experiment_config(source, engine)
+            lines = [s for s in config.splitlines() if s and not s.startswith("#")]
+            self.assertEqual(section(lines, "engines", "bmc"), [engine])
+            self.assertEqual(section(lines, "engines", "cover"), ["smtbmc --nomem z3"])
+            self.assertEqual(config.count("bmc: cutpoint w:p_prod w:i_prod"), 1)
+        with self.assertRaises(ValueError):
+            experiment_config(source.replace("bitwuzla", "abc"), "abc bmc3")
+
     def test_unreviewed_change(self):
         from verification_lib.strength import verify_strength
         with self.assertRaisesRegex(ValueError, "strength review"):

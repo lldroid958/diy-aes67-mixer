@@ -880,7 +880,7 @@
           "depth": "64",
           "timeout": "1200",
           "engines": [
-            "smtbmc --nomem z3"
+            "smtbmc --nomem bitwuzla"
           ],
           "parameters": [
             "chparam -set RATE_SHIFT 0 -set PHASE_CLAMP_NS 4095 -set LOCK_COUNT 4 -set P_BLANK_UPDATES 2 ptp_vcxo_pi_servo"
@@ -946,7 +946,7 @@
           "depth": "75",
           "timeout": "600",
           "engines": [
-            "smtbmc z3"
+            "smtbmc bitwuzla"
           ],
           "parameters": [
             "chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 2 spi_ctrl_bridge"
@@ -1132,7 +1132,7 @@
           "depth": "40",
           "timeout": "300",
           "engines": [
-            "smtbmc z3"
+            "smtbmc bitwuzla"
           ],
           "parameters": [
             "chparam -set HB_TIMEOUT_CYCLES 8 -set RECOVER_HOLD_SAMPLES 4 unit_failover_crossfader"

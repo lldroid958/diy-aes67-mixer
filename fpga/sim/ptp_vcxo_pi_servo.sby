@@ -1,7 +1,7 @@
 # SymbiYosys job: ptp_vcxo_pi_servo control-plane formal
 # Run from repo root:
 #   sby --prefix build/ptp_servo_formal -f fpga/sim/ptp_vcxo_pi_servo.sby bmc cover
-# Results: PENDING CI (no sby/yosys/z3 on this Windows host).
+# BMC uses Bitwuzla. Cover retains Z3. See reports/formal-20261225.md.
 
 [tasks]
 bmc
@@ -16,7 +16,8 @@ cover: depth 48
 cover: timeout 900
 
 [engines]
-smtbmc --nomem z3
+bmc: smtbmc --nomem bitwuzla
+cover: smtbmc --nomem z3
 
 [script]
 bmc: read -formal -DPTP_BMC_OPERATING_GAINS ptp_vcxo_pi_servo.sv

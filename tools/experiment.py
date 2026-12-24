@@ -8,6 +8,18 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def experiment_config(source, engine):
+    """Change only the BMC engine and cutpoints in the experimental copy."""
+    prep = "prep -top ptp_vcxo_pi_servo"
+    bmc = "bmc: smtbmc --nomem bitwuzla"
+    if source.count(prep) != 1 or source.splitlines().count(bmc) != 1:
+        raise ValueError("PTP configuration changed")
+    return source.replace(prep, prep + """
+bmc: select -assert-count 2 w:p_prod w:i_prod
+bmc: cutpoint w:p_prod w:i_prod
+bmc: check -assert""").replace(bmc, "bmc: " + engine)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--engine", choices=["smtbmc --nomem z3", "abc bmc3"],
@@ -19,14 +31,8 @@ def main():
     out = ROOT / "build/experiments" / str(time.time_ns())
     out.mkdir(parents=True)
     config = out / "cut.sby"
-    prep = "prep -top " + name
     source = (ROOT / f"fpga/sim/{name}.sby").read_text()
-    if source.count(prep) != 1:
-        raise ValueError("PTP configuration changed")
-    config.write_text(source.replace(prep, prep + """
-bmc: select -assert-count 2 w:p_prod w:i_prod
-bmc: cutpoint w:p_prod w:i_prod
-bmc: check -assert""").replace("smtbmc --nomem z3", args.engine))
+    config.write_text(experiment_config(source, args.engine))
     start = time.monotonic()
     result = subprocess.run(["sby", "-f", "-d", str(out / "task"), str(config), "bmc"], cwd=ROOT)
     print("EXPERIMENT ONLY", args.engine, time.monotonic() - start, out)

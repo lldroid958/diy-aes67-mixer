@@ -267,7 +267,7 @@ class TestCIPlan(unittest.TestCase):
         self.assertEqual(triggers["push"]["branches"], ["main"])
         self.assertIn("pull_request", triggers)
         self.assertEqual(triggers["workflow_dispatch"]["inputs"]["force_all"]["type"], "boolean")
-        self.assertEqual(triggers["schedule"], [{"cron": "0 20 * * *"}])
+        self.assertEqual(triggers["schedule"], [{"cron": "0 20 */6 * *"}])
 
         jobs = doc["jobs"]
         self.assertIn("rtl-tier1", jobs)

@@ -15,6 +15,7 @@ PR | Sections and acceptance gates | Existing at base | I/T/V
 
 - M3 implemented and tested on Windows. Channel meter BMC timed out with Z3. Bitwuzla passed at the same depth with the same memory lowering. Z3 cover passed unchanged. See reports/verification-20261224.md. Ledger review and independent validation remain open.
 - M3 LVDS Bitwuzla comparison and runner passed on Windows at all original bounds. Linux rerun and ledger sign-off remain open.
+- M3 targeted PTP and failover BMC and SPI cover repairs in d25650f passed all tasks on Windows. Biquad replay passed unchanged on ece7df8. See reports/formal-20261225.md. Slow-runner timing, proof review and independent PR validation remain open.
 - M4/M5 Debian run stopped under the revised workflow. Two passes, eight timeouts and a Linux Icarus startup error. Local emulation removed. Icarus launcher fix tested with a fixture, Linux confirmation pending.
 - M5/M6 user-directed workflow change on 2026-12-25. Quick gate for feature pushes, single-target GCP authoring and full PR CI. The GCP helper's scope and shutdown were tested with mocks. Live cloud use, PR results and reviewer sign-off remain open. This changes when the matrix runs. No acceptance criterion is waived.
 
@@ -56,7 +57,7 @@ Follow-up fix/verification-solver-and-pcie | Solver comparisons and counterexamp
 
 At bfd951e PR 68 is merged. All 20 make targets and 14 SBY files are registered. PR 70 remains open. WSL reports disabled virtualisation and no distribution. Pinned native HDL tools installed in ignored build storage. Do not infer validation from unit tests.
 
-## Latest verification update
+## Earlier integration results before the 25 December workflow change
 
 The dated report supersedes the earlier running notes below. Solver fixes af49db4 and main integration f7cc147 are local. Atomic register bank, halfband and M3A tasks passed before integration. PCIe passed both tasks with the register-lowered script. M3A BMC and cover both passed again after integration. Biquad passed after integration. All 14 Icarus benches passed. The channel meter passed both cocotb configurations and a deliberate ready error replayed twice. No aggregate standard or full PASS. Thirteen Verilator jobs require the missing bridge. No external PRs opened and no exceptions granted.
 

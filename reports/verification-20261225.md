@@ -45,3 +45,16 @@ returned PARAMS OK (11/4/6/0). `python tools/verify.py check --level quick`
 returned QUICK_ONLY, run 1798138099622299900, default seed 1. All 25 unit
 tests passed in 215.953 s and all 34 target preflights passed. Actual
 simulation and formal tasks are deliberately marked SKIPPED at this level.
+
+## Follow-up evidence
+
+See [task-specific solver comparisons](formal-20261225.md) for the PTP,
+SPI and failover reruns in d25650f. The strength and experimental-engine
+tests passed. Registry validation counted 20 simulation and 14 formal
+targets. The parameter check returned PARAMS OK.
+
+On ece7df8, `python tools/verify.py check formal:biquad_cascade_5band`,
+seed 1, run 1798138618695472000 passed BMC in 267.25 s through step 23
+and cover in 24.61 s through witness step 9. No configuration changed.
+The previous timeout is retained. CI timing and reviewer approval remain
+open. The local Verilator crossbar object directory was also removed.

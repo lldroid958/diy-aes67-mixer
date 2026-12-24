@@ -63,7 +63,7 @@ def metadata(root, plan):
             if (len(options) != len(opts) or options.get("mode") != task
                     or task not in {"bmc", "prove", "cover"}
                     or int(options["depth"]) <= 0 or int(options.get("timeout", 1)) <= 0
-                    or not engines or any(e not in ("smtbmc bitwuzla", "smtbmc z3", "smtbmc --nomem z3", "abc bmc3", "abc pdr") for e in engines)):
+                    or not engines or any(e not in ("smtbmc bitwuzla", "smtbmc z3", "smtbmc --nomem z3", "smtbmc --nomem bitwuzla", "abc bmc3", "abc pdr") for e in engines)):
                 raise ValueError(f"invalid task {config}:{task}")
             row["tasks"][task] = dict(options, engines=engines,
                 parameters=[s for s in section(source, "script", task) if s.startswith("chparam")])

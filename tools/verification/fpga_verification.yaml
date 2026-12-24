@@ -599,7 +599,7 @@
           "depth": "20",
           "timeout": "300",
           "engines": [
-            "smtbmc --nomem z3"
+            "smtbmc --nomem bitwuzla"
           ],
           "parameters": [
             "chparam -set NUM_CHANNELS 2 -set DATA_W 8 -set CLIP_THRESH 127 -set ENV_GATE 15 -set REFRACTORY_SAMPLES 3 -set HIT_CNT_W 8 channel_meter_and_hit_det"

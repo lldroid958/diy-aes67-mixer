@@ -11,6 +11,12 @@ PR | Sections and acceptance gates | Existing at base | I/T/V
 5 | 7,8,9,11,13.5 formal results, evidence, measured performance, regression, toolchain and cloud | partial, task timeouts and CI job caps exist, pins and history missing | partial/partial/-
 6 | 1,10,12–15 agent compliance, mutations, operational docs, independent full CI and all acceptance rows | partial, AGENTS and CI gates exist, mutation programme missing | partial/partial/-
 
+## Affected verification follow-up
+
+- M3 implemented and tested on Windows. Channel meter BMC timed out with Z3. Bitwuzla passed at the same depth with the same memory lowering. Z3 cover passed unchanged. See reports/verification-20261224.md. Ledger review and independent validation remain open.
+- M4/M5 Debian 12 x86-64 QEMU worker provisioned locally. Linux cocotb includes the Verilator VPI library. Full affected results pending. The Windows hook still cannot execute Verilator.
+- M6 push and release remain blocked pending the affected sweep, independent review and outstanding acceptance rows. No exception approved.
+
 ## Acceptance dashboard
 
 Updated 2026-12-24. Evidence lives in reports/verification-20261224.md.

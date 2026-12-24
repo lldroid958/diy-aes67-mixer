@@ -165,7 +165,7 @@
   "channel_meter_and_hit_det": {
     "inputs": {
       "fpga/rtl/channel_meter_and_hit_det.sv": "9d1f74d7f2b0ea6ad98f5d55d9d0d052ff8a5db2a176d5fdb44a4c9f74b09b02",
-      "fpga/sim/channel_meter_and_hit_det.sby": "af2af3259c8ba5b0b52404ee32ef5b304597553f07ec709af45a8b9b9fac85a4",
+      "fpga/sim/channel_meter_and_hit_det.sby": "e5064df029b0ec44e1a15ce22e7ec3f349a01fb2da2dc7914f85b03dd1dfa879",
       "fpga/sim/channel_meter_and_hit_det_formal.sv": "a166e9be62484c8ac742b5d166075d83a5ff2f30a42f2c05346232a52593fbc2"
     },
     "properties": [

@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# channel_meter_and_hit_det — SymbiYosys formal (bmc + cover), smtbmc z3.
+# channel_meter_and_hit_det — SymbiYosys formal (BMC Bitwuzla, cover Z3).
 #
 # Properties live in fpga/sim/channel_meter_and_hit_det_formal.sv, `included
 #   inside the RTL under `ifdef FORMAL (repo pattern; NO dut.* hierarchical
@@ -28,7 +28,8 @@ cover: depth 24
 cover: timeout 300
 
 [engines]
-smtbmc --nomem z3
+bmc: smtbmc --nomem bitwuzla
+cover: smtbmc --nomem z3
 
 [script]
 read -formal -Ifpga/sim fpga/rtl/channel_meter_and_hit_det.sv

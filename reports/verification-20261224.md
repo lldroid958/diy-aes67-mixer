@@ -123,3 +123,26 @@ runner, PCIe is roughly 7–18 min, M3A 2–4 min, halfband 3–7 min and atomic
 Unrun after integration: full Verilator regression, remaining formal jobs
 outside the named results, hardware workflow and independent Linux/cloud
 verification. The Windows toolchain limitation still blocks overall acceptance.
+
+## Channel meter solver comparison on Windows
+
+Seed 1, parent 139399d. Ran python tools/verify.py check formal:channel_meter_and_hit_det.
+Run 1798121027952525100 reached assertion step 19 and hit the 300 s wall
+limit at 300.015 s. Z3 cover passed. The timeout establishes no proof.
+
+In isolated copies of the same SBY, smtbmc --nomem bitwuzla passed BMC in
+19 s and smtbmc bitwuzla with arrays passed in 82 s (SBY elapsed clocks).
+Kept --nomem and selected Bitwuzla only for BMC. The registry parser accepts
+that exact additional engine string. The ledger diff changes only the SBY
+digest. No RTL, property, assumption, parameter, abstraction, clock,
+lowering, timeout or depth changed. Reviewer sign-off remains open.
+
+Reran the command with this diff applied to 139399d. Run 1798121425190512700
+passed BMC depth 20 through step 19 in 16.50 s (112.25 MiB sampled peak).
+Z3 cover depth 24 passed in 8.86 s (84.93 MiB), latest witness step 6.
+Preflight counted 33 assertions, one assumption and eight covers.
+This is bounded evidence. No induction result is claimed.
+python tools/check_params.py returned PARAMS OK (11/4/6/0).
+
+# ASSUMPTION: 1x to 2.5x measured task time gives 25 to 64 seconds
+excluding setup on a native runner. Software emulation is outside that estimate.

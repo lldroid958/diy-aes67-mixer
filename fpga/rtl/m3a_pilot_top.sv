@@ -208,8 +208,12 @@ module m3a_pilot_top #(
   // ---- strip bank: EQ -> COMP per channel (frozen modules, verbatim) ----------
   for (genvar c = 0; c < NUM_CHANNELS; c++) begin : g_strip
     localparam logic [CFGW-1:0] CID = c;
-    wire logic eq_we     = cfg_we     & (cfg_block == BLK_EQ)   & (cfg_chan == CID);
-    wire logic eq_commit = cfg_commit & (cfg_block == BLK_EQ)   & (cfg_chan == CID);
+    // Guard cfg_band < NUM_BANDS (5): out-of-range bands must not index the
+    // strip's per-band coeff RAM (mirrors the COMP/EQ full-width channel decode).
+    wire logic eq_we     = cfg_we     & (cfg_block == BLK_EQ)   & (cfg_chan == CID)
+                           & (cfg_band < 3'(NUM_BANDS));
+    wire logic eq_commit = cfg_commit & (cfg_block == BLK_EQ)   & (cfg_chan == CID)
+                           & (cfg_band < 3'(NUM_BANDS));
     wire logic cp_we     = cfg_we     & (cfg_block == BLK_COMP) & (cfg_chan == CID);
     wire logic cp_commit = cp_commit_r[c];
 
@@ -279,7 +283,10 @@ module m3a_pilot_top #(
       .x_in(xb_x), .x_valid(hold_valid), .x_ready(xb_xready),
       .y_out(y_out), .sat_flag(sat_flag), .y_valid(y_valid), .y_ready(y_ready),
       .hard_mute(hard_mute),
-      .route_we(cfg_we & (cfg_block == BLK_ROUTE)),
+      // Guard cfg_chan < N_DST: CFGW can exceed DSTW (NUM_CHANNELS > N_DST), so
+      // an unguarded cfg_chan[DSTW-1:0] would alias an out-of-range dst onto a
+      // valid one. Out-of-range ROUTE writes are ignored (consistent with EQ/COMP).
+      .route_we(cfg_we & (cfg_block == BLK_ROUTE) & (int'(cfg_chan) < N_DST)),
       .route_dst(cfg_chan[DSTW-1:0]), .route_src(cfg_src),
       .route_wdata(cfg_wdata[31:0]), .route_commit(route_commit_r)
   );

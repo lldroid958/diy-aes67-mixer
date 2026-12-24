@@ -1,0 +1,59 @@
+# -----------------------------------------------------------------------------
+# biquad_cascade_5band — SymbiYosys formal harness (bmc: abc bmc3, cover: smtbmc z3).
+#
+# DIRECT proof of the real fpga/rtl/biquad_cascade_5band.sv (the `return`->funcname
+# fix makes it Yosys-parseable; no control stand-in is used).  Properties live in
+# fpga/sim/biquad_cascade_5band_formal.sv, `included inside the module under
+# `ifdef FORMAL.  The 89-bit SVF datapath is abstracted to $anyseq there (the
+# svf_tpt_band.sv precedent) so the proofs hold for ALL arithmetic outputs; numeric
+# bit-exactness is Gate A2/B1 (test_tier1_cascade.py / test_tier1_m3a.py).
+#
+# ENGINE SPLIT: `bmc` uses `abc bmc3` (bit-level SAT BMC via yosys-abc), avoiding
+# z3's incremental SMT slowdown on the 5-band x 2-channel double-buffer control state.
+# `bmc: techmap` expands 5-bit `byp_work` `$shiftx` muxes before `bmc: setundef
+# -undriven -anyseq` lowers out-of-range 'x branches and undriven nets cleanly
+# for AIGER export without constraining uninitialized FFs.
+# `cover` stays on `smtbmc z3` (ABC does not process cover statements); it passes
+# in ~8-9s at NUM_CHANNELS=2.
+#
+# Elaborated at NUM_CHANNELS=2 (exercises per-channel commit independence),
+# SEQ_CYCLES_PER_BAND=1, COEFF_FRAC=6 (formal-friendly opaque coeff width;
+# frozen Gate A1 COEFF_FRAC=33 arithmetic bit-exactness is owned by Tier-1)
+# via chparam, with memory_map + opt -fast (halfband / crossbar precedent).
+#
+# Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
+#   sby --prefix build/biquad_formal -f fpga/sim/biquad_cascade_5band.sby bmc cover
+#
+# [files] are copied to <work>/src/ by basename (sby reference), so the script
+# reads bare filenames and the `include resolves next to the RTL.
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 24
+bmc: timeout 600
+cover: mode cover
+cover: depth 32
+cover: timeout 600
+
+[engines]
+bmc: abc bmc3
+cover: smtbmc z3
+
+[script]
+read -formal biquad_cascade_5band.sv
+chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band
+prep -top biquad_cascade_5band
+memory_map
+opt -fast
+bmc: techmap
+bmc: opt -fast
+bmc: setundef -undriven -anyseq
+
+[files]
+fpga/sim/biquad_cascade_5band_formal.sv
+fpga/rtl/biquad_cascade_5band.sv

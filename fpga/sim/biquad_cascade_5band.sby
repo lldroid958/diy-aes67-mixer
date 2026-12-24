@@ -10,8 +10,10 @@
 #
 # ENGINE SPLIT: `bmc` uses `abc bmc3` (bit-level SAT BMC via yosys-abc), avoiding
 # z3's incremental SMT slowdown on the 5-band x 2-channel double-buffer control state.
+# `setundef -undriven -anyseq` lowers out-of-bounds 5-band mux 'x constants and
+# undriven nets cleanly for AIGER export without constraining uninitialized FFs.
 # `cover` stays on `smtbmc z3` (ABC does not process cover statements); it passes
-# in ~8s at NUM_CHANNELS=2.
+# in ~8-9s at NUM_CHANNELS=2.
 #
 # Elaborated at NUM_CHANNELS=2 (exercises per-channel commit independence),
 # SEQ_CYCLES_PER_BAND=1, COEFF_FRAC=6 (formal-friendly opaque coeff width;
@@ -47,6 +49,7 @@ chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band
 prep -top biquad_cascade_5band
 memory_map
 opt -fast
+setundef -undriven -anyseq
 
 [files]
 fpga/sim/biquad_cascade_5band_formal.sv

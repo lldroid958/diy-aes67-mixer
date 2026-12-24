@@ -256,6 +256,7 @@ module tb_hb_reset;
     end
   endtask
 
+  reg signed [23:0] g_cmp [0:511];
   task automatic cmp(input integer n);  // compare yq[0..n-1] against g_cmp
     integer k;
     begin
@@ -268,7 +269,6 @@ module tb_hb_reset;
     end
   endtask
 
-  reg signed [23:0] g_cmp [0:511];
   task automatic set_cmp_interp_imp; begin for(i=0;i<64;i=i+1) g_cmp[i]=g_iy_imp[i]; end endtask
   task automatic set_cmp_iy_r;       begin for(i=0;i<48;i=i+1) g_cmp[i]=g_iy_r[i];   end endtask
   task automatic set_cmp_dy_c;       begin for(i=0;i<21;i=i+1) g_cmp[i]=g_dy_c[i];   end endtask

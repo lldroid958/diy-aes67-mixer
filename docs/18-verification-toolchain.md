@@ -70,3 +70,14 @@ History compares the same hash, platform, versions and seed against the
 first three successful samples. Two consecutive severe excursions fail
 the performance gate independently of functional status. Thresholds in
 policies.yaml are provisional. Do not size a VM from a single sample.
+
+## Native Windows limitations and replay
+
+The pinned Windows cocotb wheel provides Icarus VPI but lacks the
+Verilator bridge. A standard selection needing the missing library fails
+environment preflight and records the affected IDs. On this worker run
+python tools/verify.py check rtl:channel_meter_and_hit_det --seed 7
+to exercise both Icarus configurations. Run python tools/replay_meter_mutation.py
+to repeat the ready defect in an isolated build directory. Each trial
+requires the specified reset assertion, a failing XML case and matching
+simulated failure times. Use a Linux worker for the Verilator shards.

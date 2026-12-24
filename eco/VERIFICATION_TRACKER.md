@@ -19,19 +19,19 @@ No independent acceptance or waiver has been recorded.
 
 Criterion | Implementation and local evidence | Remaining gate
 ---|---|---
-Target coverage | 20 simulations and 13 formal jobs registered, explicit shared RTL links | Recheck against merge base before PR
+Target coverage | 20 simulations and 14 formal jobs registered, explicit shared RTL links | Reconciled through bfd951e, PR 70 open
 Discovery | Both missing-registration tests and stale metadata rejected | Exercise new branch additions on CI
 Local workflow | check --changed --level quick ran unit tests and all preflights | Standard affected run across all affected jobs
 CI | Same runner in both workflow matrices, workflow structure tests | Clean Linux execution including forced sweep
-Structural integrity | 32 formal task elaborations, real undriven negative control | Independent rerun
+Structural integrity | 34 formal task elaborations, real undriven negative control | Independent rerun
 setundef | Script allowlist and backend undriven diagnostics, negative tests | Backend audit across full sweep
 Formal results | Status parser tests, real PASS, FAIL, TIMEOUT and ERROR | Solver UNKNOWN fixture integration
 Proof integrity | Reviewed inventory and scope table, PTP experiment isolated | Depth/witness audit, independent arithmetic and component contracts
-Simulation | Seed recorded, crossbar disjoint/exhaustive check, Icarus passes | Native cocotb linker blocker, seeded failure replay and full harness review
+Simulation | Seed recorded, crossbar disjoint/exhaustive check, Icarus passes | Icarus replay tested, Windows Verilator link blocked, full harness review pending
 Performance | Time and sampled RSS evidence | Complete cohorts and memory limits on measured machines
 Regression | Sustained excursion test and four PTP samples | Calibrate class policies and validate CI history
 Toolchain | Windows archive digest, pinned Python and HDL probes | Linux, WSL and on-demand worker verification
-Agent compliance | AGENTS, opt-in pre-push hook, CODEOWNERS and CI checks | Hook adoption and live PR review evidence
+Agent compliance | AGENTS, opt-in pre-push hook, CODEOWNERS and CI checks | Hook enabled and main rejection tested here, live PR review pending
 Evidence | Per-task configs, logs, traces, reports and history | Confirm artifact uploads and retention
 Defect detection | Undriven wire, commit inversion, ready corruption, PCIe replay | Independent repeat in CI
 
@@ -47,7 +47,11 @@ Follow-up fix/verification-solver-and-pcie | Solver comparisons and counterexamp
 
 ## Blockers and scope
 
-Main has 20 make targets and 13 SBY files after sharding and additions. Cover all of them. Open PRs 68 and 70 have separate changes including biquad and system targets. Reconcile again when merged. WSL reports disabled virtualisation and no distribution. Native HDL tools absent from PATH. Do not infer validation from unit tests.
+At bfd951e PR 68 is merged. All 20 make targets and 14 SBY files are registered. PR 70 remains open. WSL reports disabled virtualisation and no distribution. Pinned native HDL tools installed in ignored build storage. Do not infer validation from unit tests.
+
+## Latest verification update
+
+The dated report supersedes the earlier running notes below. Solver fixes af49db4 and main integration f7cc147 are local. Atomic register bank, halfband and M3A tasks passed before integration. PCIe passed both tasks with the register-lowered script. M3A BMC and cover both passed again after integration. Biquad passed after integration. All 14 Icarus benches passed. The channel meter passed both cocotb configurations and a deliberate ready error replayed twice. No aggregate standard or full PASS. Thirteen Verilator jobs require the missing bridge. No external PRs opened and no exceptions granted.
 
 ## Normative request
 Yes. Having analysed the repository and compared the Gemini, Qwen and Opus recommendations, I would approach this as a **redesign of the verification engineering system**, not simply an improvement to the test scripts.
@@ -899,4 +903,4 @@ M5 partial I/T/- pinned Windows tools and samples verified, CI and Linux/cloud u
 
 ## Enforcement and current blockers
 
-M6 partial I/T/-. Mutation checks and local gate scripts implemented. Review reports/verification-20261224.md. CI installation, independent full run, cloud machine and real cocotb failure replay remain unvalidated. Windows cocotb lacks the Verilator VPI library. WSL virtualization unavailable. Timed-out proofs remain open. No exception approved. The local hook is opt-in for each checkout. No release or merge authorized by these results.
+M6 partial I/T/-. Mutation checks and local gate scripts implemented. Review reports/verification-20261224.md. CI installation, independent full run, cloud machine and real cocotb failure replay remain unvalidated. Windows cocotb lacks the Verilator VPI library. WSL virtualization unavailable. Timed-out proofs remain open. No exception approved. The local hook is enabled for this checkout. Other clones must activate it. No release or merge authorized by these results.

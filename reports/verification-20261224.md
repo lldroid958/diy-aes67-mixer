@@ -110,3 +110,16 @@ runner, PCIe is roughly 7–18 min, M3A 2–4 min, halfband 3–7 min and atomic
 - python -m unittest tools.test_ci_plan tools.test_verify passed 21 tests in 155.944 s. python tools/check_params.py printed PARAMS OK. The additional missing-library test passed separately.
 - All 14 standalone Icarus recipes with a PASS marker passed locally after moving g_cmp above its first use in tb_hb_reset.sv. These runs cover only the Icarus portions of mixed recipes.
 - python tools/verify.py check --changed selected all 34 targets. Environment preflight reported ERROR for 13 Verilator targets because the Windows wheel lacks the Verilator VPI library. Remaining targets were skipped in that invocation. A separate Linux sweep is pending.
+
+## Post-integration checks
+
+- python tools/verify.py check formal:m3a_pilot_top passed on the merged RTL. BMC took 24.797 s and cover took 35.844 s.
+- python tools/verify.py check rtl:channel_meter_and_hit_det --seed 7 passed both Icarus/cocotb XML gates (7 cases each) in addition to the reset bench.
+- python tools/replay_meter_mutation.py observed the expected reset ready assertion twice at 10.001 ns with seed 7. Both isolated trials produced a failure XML and matching log.
+- python -m unittest tools.test_verify.EvidenceTests tools.test_verify.RunnerTests passed five tests including missing, stale, empty and failed XML.
+- python tools/verify.py validate reported 20 simulation and 14 formal targets. python tools/check_params.py returned PARAMS OK with counts 11/4/6/0.
+- The local pre-push hook was enabled after confirming no active custom hook. A simulated main update was rejected with exit 1. No network push or live workflow run was performed.
+
+Unrun after integration: full Verilator regression, remaining formal jobs
+outside the named results, hardware workflow and independent Linux/cloud
+verification. The Windows toolchain limitation still blocks overall acceptance.

@@ -37,6 +37,9 @@ def run(root, entry, plan, out, level, seed):
                    else simulator.command(root, entry))
             task["command"] = cmd
             log = out / (name + ".log")
+            if not is_formal:
+                recipe = (root / config).read_text()
+                previous = {p:p.stat().st_mtime_ns for p in simulator.xml_inputs(root, recipe) if p.is_file()}
             with log.open("w") as stream:
                 task.update(metrics.execute(cmd, root, stream,
                     dict(os.environ, RANDOM_SEED=str(seed), COCOTB_RANDOM_SEED=str(seed),
@@ -52,9 +55,13 @@ def run(root, entry, plan, out, level, seed):
                 if "Treating undriven bit" in text:
                     task.update(status="ERROR", error="backend introduced undriven bits")
             else:
-                task["tests"] = simulator.collect(root, (root / config).read_text(), out)
-                task["status"] = "PASS" if not task["returncode"] else (
-                    "FAIL" if any(t["failed"] for t in task["tests"]) else "ERROR")
+                task["tests"] = simulator.collect(root, recipe, out, previous)
+                if any(t["failed"] for t in task["tests"]):
+                    task["status"] = "FAIL"
+                elif task["returncode"] or any(t["skipped"] for t in task["tests"]):
+                    task["status"] = "ERROR"
+                else:
+                    task["status"] = "PASS"
             if task["status"] == "PASS":
                 regression.record(root, result, task, policy)
                 if any(v in ("WARN", "FAIL") for k,v in task.items() if k.endswith("_regression")):

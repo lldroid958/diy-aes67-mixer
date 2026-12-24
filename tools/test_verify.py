@@ -93,6 +93,19 @@ class StrengthTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_missing_bridge_is_scoped_to_verilator(self):
+        import tempfile
+        from verification_lib.simulator import missing_verilator_bridge
+        entries = json.loads((ROOT / REGISTRY).read_text())["targets"]
+        with tempfile.TemporaryDirectory() as directory, patch("importlib.metadata.distribution") as dist:
+            dist.return_value.locate_file.return_value = Path(directory)
+            blocked = missing_verilator_bridge(ROOT, entries)
+            self.assertIn("rtl:cascade", blocked)
+            self.assertNotIn("rtl:channel_meter_and_hit_det", blocked)
+            self.assertNotIn("formal:atomic_ctrl_regbank", blocked)
+            Path(directory, "libcocotbvpi_verilator.so").touch()
+            self.assertEqual(missing_verilator_bridge(ROOT, entries), [])
+
     def test_shards(self):
         from verification_lib.simulator import shards
         shards(ROOT)
@@ -134,3 +147,22 @@ class PerformanceTests(unittest.TestCase):
                              ROOT, stream, os.environ, 0.3)
         self.assertEqual(result["limit"], "wall time")
         self.assertGreater(result["peak_memory_mb"], 0)
+
+class EvidenceTests(unittest.TestCase):
+    def test_xml_freshness_and_failure(self):
+        import tempfile
+        from verification_lib.simulator import collect
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "build").mkdir()
+            xml = root / "build/test.xml"
+            recipe = "COCOTB_RESULTS_FILE=build/test.xml"
+            with self.assertRaises(ValueError):
+                collect(root, recipe, root)
+            xml.write_text("<testsuite/>")
+            with self.assertRaises(ValueError):
+                collect(root, recipe, root)
+            xml.write_text("<testsuite><testcase><error/></testcase></testsuite>")
+            with self.assertRaises(ValueError):
+                collect(root, recipe, root, {xml.resolve():xml.stat().st_mtime_ns})
+            self.assertTrue(collect(root, recipe, root)[0]["failed"])

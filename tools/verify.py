@@ -61,6 +61,19 @@ def main():
                            selection="affected" if args.changed else args.target or "all")
             if args.level == "quick":
                 subprocess.run([sys.executable, "-m", "unittest", "tools.test_verify"], cwd=ROOT, check=True)
+            else:
+                blocked = simulator.missing_verilator_bridge(ROOT, selected)
+                if blocked:
+                    reason = "Installed cocotb lacks the Verilator VPI library"
+                    summary.update(status="ERROR", reason=reason)
+                    for entry in selected:
+                        unavailable = entry["id"] in blocked
+                        summary["results"].append(dict(
+                            target=entry["id"], status="ERROR" if unavailable else "SKIPPED",
+                            reason=reason if unavailable else "Environment preflight failed before execution"))
+                    results.save(out / "run.json", summary)
+                    results.save(base / "run.json", summary)
+                    sys.exit(f"{reason}. Affected targets: {', '.join(blocked)}. See {out}")
             failed = False
             for entry in selected:
                 target = entry["id"]

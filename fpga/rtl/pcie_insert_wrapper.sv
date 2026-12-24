@@ -443,6 +443,35 @@ module pcie_insert_wrapper #(
     end
   end
 
+`ifdef PCIE_INSERT_PROPERTIES
+  // Observe internal nets directly. Native Yosys cannot elaborate bind.
+  pcie_insert_props u_props (
+    .y_ready(y_ready), .dma_tx_ready(dma_tx_ready),
+    .clk(clk), .rst(rst),
+    .in_fire(in_fire), .out_fire(out_fire), .tx_fire(tx_fire), .rx_fire(rx_fire),
+    .smp_cnt(smp_cnt), .started(started), .j_cnt(j_cnt), .play_blk(play_blk),
+    .tx_j(tx_j), .tx_blk(tx_blk), .wr_ptr(wr_ptr),
+    .st(st), .k(k), .a_start(a_start), .a_cur(a_cur),
+    .boundary(boundary), .blk_ok(blk_ok), .live(live),
+    .rd_slot(rd_slot), .stg_wc(stg_wc), .stg_seq(stg_seq),
+    .rx_commit_ok(rx_commit_ok), .dma_rx_seq(dma_rx_seq),
+    .f_slot_valid({slot_valid[3], slot_valid[2], slot_valid[1], slot_valid[0]}),
+    .f_slot_seq({slot_seq[3], slot_seq[2], slot_seq[1], slot_seq[0]}),
+    .f_slot_arr({slot_arr[3], slot_arr[2], slot_arr[1], slot_arr[0]}),
+    .f_dry_flat({dry_mem[19][0], dry_mem[18][0], dry_mem[17][0], dry_mem[16][0],
+                 dry_mem[15][0], dry_mem[14][0], dry_mem[13][0], dry_mem[12][0],
+                 dry_mem[11][0], dry_mem[10][0], dry_mem[9][0],  dry_mem[8][0],
+                 dry_mem[7][0],  dry_mem[6][0],  dry_mem[5][0],  dry_mem[4][0],
+                 dry_mem[3][0],  dry_mem[2][0],  dry_mem[1][0],  dry_mem[0][0]}),
+    .hold0(hold_q[0]), .wet_sel0(wet_sel[0]), .x_cl0(x_clamped[0]),
+    .y_out(y_out), .sat_flag0(sat_flag[0]), .y_valid(y_valid), .x_ready(x_ready),
+    .dma_tx_data(dma_tx_data), .dma_tx_smp(dma_tx_smp), .dma_tx_blk(dma_tx_blk),
+    .dma_tx_last(dma_tx_last), .dma_tx_valid(dma_tx_valid),
+    .dma_rx_ready(dma_rx_ready), .dma_rx_discard(dma_rx_discard),
+    .wd_state(wd_state), .wd_a_q(wd_a_q),
+    .miss_pulse(miss_pulse), .recov_pulse(recov_pulse)
+);
+`endif
 endmodule
 
 `default_nettype wire

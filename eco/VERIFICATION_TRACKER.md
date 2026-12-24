@@ -858,3 +858,4 @@ I would start with Milestones 1 and 2, then work through the formal proof engine
 
 **The end state should be simple:** an AI agent or developer changes an RTL module, runs one command, gets a clear explanation of what failed, and can fix the problem without waiting 15–40 minutes for CI to tell them something the local machine could have detected.
 M1 I/T/- see reports/verification-20261224.md. Independent CI pending.
+M2 partial I/T/- see Windows report. All targets passed preflight. Width review, broader macro and symbolic semantic checks and independent CI remain open.

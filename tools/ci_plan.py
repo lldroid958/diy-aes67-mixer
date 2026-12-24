@@ -25,7 +25,7 @@ else:
     from verification_lib.manifest import REGISTRY, validate
 
 CACHE_VERSION = "v2"
-SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py")
+SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py", "tools/verification_lib/preflight.py", "tools/verification/policies.yaml")
 IGNORED_TOP_DIRS = frozenset({"build", ".ci-cache", "__pycache__", ".git"})
 
 _MAKE_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(.*)$")

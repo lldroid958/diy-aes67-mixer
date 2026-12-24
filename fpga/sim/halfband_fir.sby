@@ -33,7 +33,7 @@ smtbmc z3
 [script]
 read -formal -Ifpga/sim fpga/rtl/halfband_fir.sv
 prep -top halfband_fir
-memory_map
+# Keep native SMT arrays. Mapping creates undriven non-power-of-two mux leaves.
 opt -fast
 
 [files]

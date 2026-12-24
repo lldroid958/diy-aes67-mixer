@@ -114,33 +114,33 @@ module m3a_pilot_top_formal (
   localparam int UPSTREAM_MAX  = 3;   // EQ(1) + COMP(1) + skid(1)
   localparam logic [1:0] BLK_EQ = 2'd0, BLK_COMP = 2'd1, BLK_ROUTE = 2'd2;
 
-  // ---- free stimulus (undriven regs => $anyseq) ------------------------------
-  reg  [NC*DW-1:0] x_in;
-  reg              x_valid;
+  // ---- free stimulus (independent symbolic environment inputs) ------------------------------
+  (* anyseq *) reg  [NC*DW-1:0] x_in;
+  (* anyseq *) reg              x_valid;
   wire             x_ready;
   wire [ND*DW-1:0] y_out;
   wire             y_valid;
-  reg              y_ready;
+  (* anyseq *) reg              y_ready;
   wire [ND-1:0]    sat_flag;
   wire [NC-1:0]    sat_strip;
   wire             sat_any;
   wire             sat_sticky;
-  reg              sat_clear;
+  (* anyseq *) reg              sat_clear;
   wire [NC*GW-1:0] gr_meter;
-  reg              hard_mute;
-  reg  [NC-1:0]    bypass_eq;
-  reg  [NC*NB-1:0] bypass_band;
-  reg  [NC-1:0]    bypass_comp;
-  reg              cfg_we;
-  reg  [1:0]       cfg_block;
-  reg  [CFGW-1:0]  cfg_chan;
-  reg  [2:0]       cfg_band;
-  reg  [SRCW-1:0]  cfg_src;
-  reg  [2:0]       cfg_addr;
-  reg  signed [34:0] cfg_wdata;   // COEFF_FRAC+2 = 35
-  reg  [2:0]       cfg_ftype;
-  reg              cfg_det;
-  reg              cfg_commit;
+  (* anyseq *) reg              hard_mute;
+  (* anyseq *) reg  [NC-1:0]    bypass_eq;
+  (* anyseq *) reg  [NC*NB-1:0] bypass_band;
+  (* anyseq *) reg  [NC-1:0]    bypass_comp;
+  (* anyseq *) reg              cfg_we;
+  (* anyseq *) reg  [1:0]       cfg_block;
+  (* anyseq *) reg  [CFGW-1:0]  cfg_chan;
+  (* anyseq *) reg  [2:0]       cfg_band;
+  (* anyseq *) reg  [SRCW-1:0]  cfg_src;
+  (* anyseq *) reg  [2:0]       cfg_addr;
+  (* anyseq *) reg  signed [34:0] cfg_wdata;   // COEFF_FRAC+2 = 35
+  (* anyseq *) reg  [2:0]       cfg_ftype;
+  (* anyseq *) reg              cfg_det;
+  (* anyseq *) reg              cfg_commit;
 
   // ---- DUT internals exposed as ports by the .sby `expose` step --------------
   wire             hold_valid;

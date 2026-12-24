@@ -44,3 +44,28 @@ class RegistryTests(unittest.TestCase):
     def test_registry_hashed(self):
         for plan in self.plans:
             self.assertIn(REGISTRY, plan.deps)
+
+
+class PreflightTests(unittest.TestCase):
+    def test_conversion_blocked(self):
+        from verification_lib.preflight import structural
+        for cmd in ("setundef -undriven -anyseq", "opt; setundef -zero", "write_aiger x"):
+            with self.assertRaises(ValueError):
+                structural(["prep -top t", cmd])
+
+    def test_undriven(self):
+        import shutil
+        import tempfile
+        from verification_lib.preflight import structural
+        if not shutil.which("yosys"):
+            self.skipTest("needs Yosys")
+        with tempfile.TemporaryDirectory() as work:
+            for attr, expected in [("", False), ("(* anyseq *)", True)]:
+                Path(work, "t.sv").write_text(
+                    f"module t(output y); {attr} wire x; assign y=x; endmodule")
+                cmd = structural(["read -formal t.sv", "prep -top t"])
+                result = subprocess.run(["yosys", "-p", cmd], cwd=work,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                if not expected:
+                    self.assertIn("no driver", result.stdout + result.stderr)

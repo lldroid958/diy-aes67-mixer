@@ -32,7 +32,7 @@ read_verilog -sv -formal -DM3A_TOP_FORMAL -defer -I fpga/rtl fpga/rtl/compressor
 read_verilog -sv -formal -defer -I fpga/rtl fpga/rtl/m3a_pilot_top.sv
 read_verilog -sv -formal -defer -I fpga/rtl -I fpga/sim fpga/sim/m3a_pilot_top_formal.sv
 prep -top m3a_pilot_top_formal
-memory_map
+# Preserve native SMT memories for the non-power-of-two eq_dirty array.
 opt -fast
 
 [files]

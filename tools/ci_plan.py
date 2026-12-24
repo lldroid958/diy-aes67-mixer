@@ -19,8 +19,13 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CACHE_VERSION = "v1"
-SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py")
+if __package__:
+    from .verification_lib.manifest import REGISTRY, validate
+else:
+    from verification_lib.manifest import REGISTRY, validate
+
+CACHE_VERSION = "v2"
+SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py")
 IGNORED_TOP_DIRS = frozenset({"build", ".ci-cache", "__pycache__", ".git"})
 
 _MAKE_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(.*)$")
@@ -630,6 +635,9 @@ def build_plan(
 ) -> dict[str, object]:
     rtl_targets = discover_rtl_targets(repo_root)
     formal_targets = discover_formal_targets(repo_root)
+    ordered = validate(repo_root, rtl_targets + formal_targets)
+    rtl_targets = [t for t in ordered if t.suite == "rtl"]
+    formal_targets = [t for t in ordered if t.suite == "formal"]
     if changed_files is None and not force_all and event == "pull_request" and base_ref:
         changed_files = detect_changed_files(repo_root, base_ref)
     flags = compute_run_flags(event, force_all, changed_files, rtl_targets, formal_targets)

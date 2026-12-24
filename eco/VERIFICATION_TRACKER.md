@@ -857,3 +857,4 @@ These are related, but they are not interchangeable.
 I would start with Milestones 1 and 2, then work through the formal proof engineering in Milestone 3. That gives us a dependable foundation before we start changing individual proofs.
 
 **The end state should be simple:** an AI agent or developer changes an RTL module, runs one command, gets a clear explanation of what failed, and can fix the problem without waiting 15–40 minutes for CI to tell them something the local machine could have detected.
+M1 I/T/- see reports/verification-20261224.md. Independent CI pending.

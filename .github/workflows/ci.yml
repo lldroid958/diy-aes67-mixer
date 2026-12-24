@@ -35,6 +35,7 @@ jobs:
       - id: plan
         name: Compute path filters and per-target cache keys
         run: |
+          python3 tools/verify.py validate
           python3 tools/ci_plan.py \
             --event "${{ github.event_name }}" \
             --base-ref "${{ github.base_ref }}" \
@@ -55,7 +56,7 @@ jobs:
           python3 tools/check_params.py
           python3 tools/export_json.py
       - name: Run CI planner unit tests
-        run: python3 -m unittest -v tools/test_ci_plan.py
+        run: python3 -m unittest -v tools/test_ci_plan.py tools/test_verify.py
       - name: Run frozen Gate A1 (Tier-2 SVF/TPT) verification
         run: python3 -m unittest fpga/golden/svf_tpt/test_tier2_svf.py
       - name: Run Gate A1 (Tier-2 Compressor) verification

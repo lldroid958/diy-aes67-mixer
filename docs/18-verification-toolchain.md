@@ -42,3 +42,31 @@ in build/verification. Run one invocation at a time per checkout because
 existing simulation recipes share build outputs. Use separate worktrees
 for parallel jobs. Native Windows executes Icarus recipes directly to avoid
 MSYS pipe crashes. Use Linux for the cocotb build until native validation.
+
+## Pinned worker setup
+
+On a clean Linux x64 laptop, WSL distribution or existing cloud VM,
+use the Python version recorded in tools/verification/toolchain.yaml.
+
+    python -m venv build/verify-env
+    . build/verify-env/bin/activate
+    python tools/verify_config.py install
+    export PATH="$VIRTUAL_ENV/bin:$PWD/build/cad/oss-cad-suite/bin:$PATH"
+    python tools/verify_config.py
+    python tools/verify.py check --changed
+
+On Windows activate build/verify-env/Scripts/Activate.ps1, install as
+above and use the Windows paths in Preflight. The installer verifies
+the release digest before extraction. Do not put suite Python ahead of
+the cocotb environment. The native Python version and all HDL versions
+are checked before standard execution. CI invokes the same runner and
+uploads build/verification on uncached jobs, including failures.
+
+Results retain each task's own status. TIMEOUT includes external resource
+limits. UNKNOWN remains inconclusive. A missing status is ERROR. The
+maximum logged solver step is progress only. RSS samples sum the process
+tree roughly every 50 ms and can double count shared pages or miss spikes.
+History compares the same hash, platform, versions and seed against the
+first three successful samples. Two consecutive severe excursions fail
+the performance gate independently of functional status. Thresholds in
+policies.yaml are provisional. Do not size a VM from a single sample.

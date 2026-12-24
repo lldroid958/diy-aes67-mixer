@@ -61,7 +61,7 @@ def main():
                                      args.level, args.seed)
                 summary["results"].append(record)
                 print(args.level, target, record["status"], record.get("error", record.get("reason", "")), flush=True)
-                failed |= record["status"] != ("SKIPPED" if args.level == "quick" else "PASS")
+                failed |= record.get("performance") == "FAIL" or record["status"] != ("SKIPPED" if args.level == "quick" else "PASS")
                 results.save(out / "run.json", summary)
             if not selected:
                 summary["reason"] = "no affected targets"

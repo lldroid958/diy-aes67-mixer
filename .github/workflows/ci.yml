@@ -50,7 +50,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Python deps
-        run: pip install pyyaml numpy
+        run: pip install pyyaml numpy psutil==7.2.2
       - name: Validate params & export JSON
         run: |
           python3 tools/check_params.py
@@ -184,27 +184,44 @@ jobs:
         run: echo "Cache hit for ${{ matrix.cache_key }}; skipping toolchain install and simulation."
       - uses: actions/checkout@v4
         if: steps.rtl-cache.outputs.cache-hit != 'true'
+      - id: pins
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
+        run: echo "python=$(jq -r .python tools/verification/toolchain.yaml)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
-        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'sim'
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
         with:
-          python-version: "3.12"
-      - name: Install Verilator, Icarus Verilog, and cocotb
-        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'sim'
+          python-version: ${{ steps.pins.outputs.python }}
+      - name: Install verified OSS CAD Suite and simulation venv
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y verilator iverilog
-          pip install pyyaml numpy "cocotb>=1.8,<2.0"
-      - name: Install Icarus Verilog and Python deps
-        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'iverilog'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y iverilog python3 python3-numpy
+          python -m venv build/verify-env
+          build/verify-env/bin/python tools/verify_config.py install
+          echo "$PWD/build/cad/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "$PWD/build/verify-env/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: history-${{ matrix.cache_key }}-
       - name: Run RTL target ${{ matrix.target }}
         if: steps.rtl-cache.outputs.cache-hit != 'true'
         run: |
-          make -f "fpga/sim/targets/${{ matrix.target }}.mk"
+          build/verify-env/bin/python tools/verify.py check "rtl:${{ matrix.target }}"
           mkdir -p .ci-cache
           echo "${{ matrix.cache_key }}" > ".ci-cache/rtl-${{ matrix.target }}.ok"
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('build/verification/history.jsonl') != ''
+        continue-on-error: true
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.rtl-cache.outputs.cache-hit != 'true'
+        with:
+          name: verification-rtl-${{ matrix.target }}
+          path: build/verification
+          if-no-files-found: error
       - name: Save RTL pass stamp (uncached sweep)
         if: inputs.force_all == true || github.event_name == 'schedule'
         continue-on-error: true
@@ -250,23 +267,44 @@ jobs:
         run: echo "Cache hit for ${{ matrix.cache_key }}; skipping formal toolchain install and run."
       - uses: actions/checkout@v4
         if: steps.formal-cache.outputs.cache-hit != 'true'
-      - name: Install Yosys, Z3, and SymbiYosys
+      - id: pins
+        if: steps.formal-cache.outputs.cache-hit != 'true'
+        run: echo "python=$(jq -r .python tools/verification/toolchain.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.formal-cache.outputs.cache-hit != 'true'
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+      - name: Install verified OSS CAD Suite and simulation venv
         if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys z3 git make python3 python3-numpy python3-yaml
-          git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
-          sudo make -C /tmp/sby install
+          python -m venv build/verify-env
+          build/verify-env/bin/python tools/verify_config.py install
+          echo "$PWD/build/cad/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "$PWD/build/verify-env/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        if: steps.formal-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: history-${{ matrix.cache_key }}-
       - name: Run formal target ${{ matrix.target }}
         if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p build
-          if [ "${{ matrix.gen_comp_luts }}" = "true" ]; then
-            python3 fpga/sim/gen_comp_luts.py
-          fi
-          sby --prefix "build/${{ matrix.target }}_formal" -f "fpga/sim/${{ matrix.target }}.sby"
+          build/verify-env/bin/python tools/verify.py check "formal:${{ matrix.target }}"
           mkdir -p .ci-cache
           echo "${{ matrix.cache_key }}" > ".ci-cache/formal-${{ matrix.target }}.ok"
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('build/verification/history.jsonl') != ''
+        continue-on-error: true
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.formal-cache.outputs.cache-hit != 'true'
+        with:
+          name: verification-formal-${{ matrix.target }}
+          path: build/verification
+          if-no-files-found: error
       - name: Save formal pass stamp (uncached sweep)
         if: inputs.force_all == true || github.event_name == 'schedule'
         continue-on-error: true

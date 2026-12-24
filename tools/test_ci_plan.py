@@ -280,6 +280,10 @@ class TestCIPlan(unittest.TestCase):
             restore_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache@")]
             save_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache/save@")]
             self.assertEqual(len(restore_steps), 1, f"{run_job} expected 1 cache restore step")
+            history = [s for s in save_steps if s["with"]["path"] == "build/verification/history.jsonl"]
+            self.assertEqual(len(history), 1)
+            self.assertIn("matrix.cache_key", history[0]["with"]["key"])
+            save_steps = [s for s in save_steps if s not in history]
             self.assertEqual(len(save_steps), 1, f"{run_job} expected 1 cache save step")
             restore_if = restore_steps[0].get("if", "")
             self.assertIn("force_all", restore_if)

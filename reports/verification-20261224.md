@@ -24,3 +24,10 @@ python tools/verify.py check rtl:atomic_ctrl_regbank passed (4.895 s simulation 
 python tools/verify.py check rtl:ptp_vcxo_servo --seed 7 passed (0.686 s simulation subprocess).
 These are Icarus tests. No cocotb replay claim.
 Halfband BMC on Z3 reached assumption check at step 3. Windows did not terminate at the configured 300 s. Stopped its solver after the limit and SBY reported TIMEOUT. No pass or counterexample.
+
+## M5
+
+python tools/verify_config.py passed with pinned Python 3.12.10, cocotb 1.9.2 and the Windows suite. Get-FileHash on the release archive matched the GitHub digest. Linux pending.
+python tools/verify.py check rtl:ptp_vcxo_servo --seed 7 measured 3.266 s, sampled peak RSS 30.828125 MiB (hash 2c0dd0ad9ba292d3 before CI history changes). Baseline PENDING.
+python -m unittest tools.test_verify.PerformanceTests tools.test_ci_plan passed ten tests. After history wiring, workflow structure and performance tests passed again, three tests. python tools/check_params.py printed PARAMS OK.
+The earlier atomic standard run returned TIMEOUT for BMC (stopped over-budget Z3 at step 24), PASS for induction and PASS for cover. Aggregate TIMEOUT. Isolated halfband ABC experiment rejected after AIG mapping treated undriven bits as anyseq. Experiment stopped, ERROR.

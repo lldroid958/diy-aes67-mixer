@@ -262,5 +262,18 @@
       "%Warning-WIDTHTRUNC: fpga/rtl/unit_failover_crossfader.sv:86:33: Operator VAR 'HOLD_MAX' expects 5 bits on the Initial value, but Initial value's VARREF 'RECOVER_HOLD_SAMPLES' generates 32 bits."
     ]
   },
-  "reason": "Grandfather only exact pre-existing width diagnostics at the measured parameterization pending numerical review. Existing bit-exact gates remain mandatory. New locations, messages and duplicates fail."
+  "reason": "Grandfather only exact pre-existing width diagnostics at the measured parameterization pending numerical review. Existing bit-exact gates remain mandatory. New locations, messages and duplicates fail.",
+  "performance": {
+    "note": "# ASSUMPTION: provisional ratios pending measured calibration.",
+    "formal": {
+      "samples": 3,
+      "warn_ratio": 1.5,
+      "fail_ratio": 3
+    },
+    "rtl": {
+      "samples": 3,
+      "warn_ratio": 1.4,
+      "fail_ratio": 2.5
+    }
+  }
 }

@@ -29,7 +29,9 @@ else:
 CACHE_VERSION = "v3"
 SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py", "tools/verification_lib/preflight.py", "tools/verification/policies.yaml",
                "tools/verification_lib/simulator.py", "tools/verification_lib/formal.py",
-               "tools/verification_lib/results.py")
+               "tools/verification_lib/results.py", "tools/verification_lib/metrics.py",
+               "tools/verification_lib/regression.py", "tools/verify_config.py",
+               "tools/verification/toolchain.yaml")
 IGNORED_TOP_DIRS = frozenset({"build", ".ci-cache", "__pycache__", ".git"})
 
 _MAKE_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(.*)$")

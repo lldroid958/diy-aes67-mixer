@@ -100,3 +100,23 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["rtl_matrix"]["include"], [])
         self.assertEqual([t["target"] for t in result["formal_matrix"]["include"]],
                          ["ptp_vcxo_pi_servo"])
+
+
+class PerformanceTests(unittest.TestCase):
+    def test_sustained(self):
+        from verification_lib.regression import compare
+        policy = dict(samples=3, warn_ratio=1.5, fail_ratio=3)
+        self.assertEqual(compare([], 50, policy), "PENDING")
+        self.assertEqual(compare([5, 5, 6], 20, policy), "WARN")
+        self.assertEqual(compare([5, 5, 6, 20], 20, policy), "FAIL")
+        self.assertEqual(compare([5, 5, 6, 20], 5, policy), "OK")
+
+    def test_timeout(self):
+        from verification_lib.metrics import execute
+        import os
+        import tempfile
+        with tempfile.TemporaryFile() as stream:
+            result = execute([sys.executable, "-c", "import time; time.sleep(30)"],
+                             ROOT, stream, os.environ, 0.3)
+        self.assertEqual(result["limit"], "wall time")
+        self.assertGreater(result["peak_memory_mb"], 0)

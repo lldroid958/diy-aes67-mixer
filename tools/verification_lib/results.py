@@ -2,7 +2,9 @@ import json
 import os
 import shutil
 import subprocess
-import time
+import re
+from verify_config import versions
+from . import metrics, regression
 from . import formal, preflight, simulator
 
 
@@ -19,6 +21,8 @@ def run(root, entry, plan, out, level, seed):
     result = dict(target=entry["id"], configuration_hash=plan.hash16,
                   level=level, seed=seed, tasks=[], status="ERROR")
     try:
+        result["versions"] = versions()
+        policy = json.loads((root / "tools/verification/policies.yaml").read_text())["performance"][entry["type"]]
         preflight.check(root, entry, out / "preflight")
         result["preflight"] = "PASS"
         if level == "quick":
@@ -33,21 +37,32 @@ def run(root, entry, plan, out, level, seed):
                    else simulator.command(root, entry))
             task["command"] = cmd
             log = out / (name + ".log")
-            start = time.monotonic()
             with log.open("w") as stream:
-                proc = subprocess.run(cmd, cwd=root, stdout=stream, stderr=subprocess.STDOUT,
-                                      env=dict(os.environ, RANDOM_SEED=str(seed),
-                                               COCOTB_RANDOM_SEED=str(seed), PYTHONHASHSEED=str(seed)))
-            task["runtime_seconds"] = time.monotonic() - start
-            task["returncode"] = proc.returncode
-            if is_formal:
-                task["status"] = formal.status(work, proc.returncode)
+                task.update(metrics.execute(cmd, root, stream,
+                    dict(os.environ, RANDOM_SEED=str(seed), COCOTB_RANDOM_SEED=str(seed),
+                         PYTHONHASHSEED=str(seed)), int(options.get("timeout", entry["job_seconds"])),
+                    policy.get("memory_mb")))
+            if task["limit"]:
+                task["status"] = "TIMEOUT"
+            elif is_formal:
+                task["status"] = formal.status(work, task["returncode"])
+                text = log.read_text(errors="replace")
+                steps = re.findall(r"(?:Checking assertions in step|Trying induction in step|Reached cover statement in step) (\d+)", text)
+                task["max_step_observed"] = max(map(int, steps), default=None)
+                if "Treating undriven bit" in text:
+                    task.update(status="ERROR", error="backend introduced undriven bits")
             else:
                 task["tests"] = simulator.collect(root, (root / config).read_text(), out)
-                task["status"] = "PASS" if not proc.returncode else (
+                task["status"] = "PASS" if not task["returncode"] else (
                     "FAIL" if any(t["failed"] for t in task["tests"]) else "ERROR")
+            if task["status"] == "PASS":
+                regression.record(root, result, task, policy)
+                if any(v in ("WARN", "FAIL") for k,v in task.items() if k.endswith("_regression")):
+                    print("performance regression", entry["id"], task)
             save(out / "result.json", result)
         result["status"] = next((t["status"] for t in result["tasks"] if t["status"] != "PASS"), "PASS")
+        if any(v == "FAIL" for t in result["tasks"] for k,v in t.items() if k.endswith("_regression")):
+            result["performance"] = "FAIL"
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         result["error"] = str(exc)
     finally:

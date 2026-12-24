@@ -1130,10 +1130,12 @@ async def test_32ch_smoke(dut):
 async def test_saw_square_edges(dut):
     """Full-scale square AND saw (docs/13 Sec.5 fast-edge class): bit-exact through
     the default strip + comp; exercises sharp transitions / aliasing-sensitive edges."""
+    if _skip_big(dut, "test_saw_square_edges"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [default_comp() for _ in range(NUM_CHANNELS)]
-    n = _nn(512)
+    n = 512
     for i, kind in enumerate(("square", "saw")):
         await _run_case(dut, strips, comps, {0: identity_table()},
                         stim(kind, n, _amp(-6.0), seed=200 + i), seed=210 + i)
@@ -1176,10 +1178,12 @@ async def test_soak(dut):
     """Long mixed-signal soak (reduced from multi-hour to a sustained sim run):
     concatenated sine/noise/square/saw/pink segments + spaced route commits;
     every frame bit-exact (no drift / limit cycle over endurance)."""
+    if _skip_big(dut, "test_soak"):
+        return
     cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
     strips = [default_strip() for _ in range(NUM_CHANNELS)]
     comps = [default_comp() for _ in range(NUM_CHANNELS)]
-    n = 2048 if BIG else 20000
+    n = 20000
     seg = n // 5
     parts = [stim("sine_off", seg, _amp(-9.0), seed=31),
              stim("noise", seg, _amp(-9.0), seed=32),

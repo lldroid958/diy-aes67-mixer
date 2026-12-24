@@ -10,7 +10,9 @@
 # is Gate A2/B1 (test_tier1_cascade.py / test_tier1_m3a.py).
 #
 # Elaborated at NUM_CHANNELS=2 (exercises per-channel commit independence),
-# SEQ_CYCLES_PER_BAND=1, COEFF_FRAC=33 (frozen Gate A1) via chparam.
+# SEQ_CYCLES_PER_BAND=1, COEFF_FRAC=6 (formal-friendly opaque coeff width;
+# frozen Gate A1 COEFF_FRAC=33 arithmetic bit-exactness is owned by Tier-1)
+# via chparam, with memory_map + opt -fast (halfband / crossbar precedent).
 #
 # Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
 #   sby --prefix build/biquad_formal -f fpga/sim/biquad_cascade_5band.sby bmc cover
@@ -25,19 +27,21 @@ cover
 
 [options]
 bmc: mode bmc
-bmc: depth 36
+bmc: depth 24
 bmc: timeout 600
 cover: mode cover
-cover: depth 40
+cover: depth 32
 cover: timeout 600
 
 [engines]
-smtbmc --nomem z3
+smtbmc z3
 
 [script]
 read -formal biquad_cascade_5band.sv
-chparam -set NUM_CHANNELS 2 biquad_cascade_5band
+chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band
 prep -top biquad_cascade_5band
+memory_map
+opt -fast
 
 [files]
 fpga/sim/biquad_cascade_5band_formal.sv

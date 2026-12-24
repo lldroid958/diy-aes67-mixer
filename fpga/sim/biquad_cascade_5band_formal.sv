@@ -36,6 +36,15 @@
 
   reg f_pv = 1'b0;
 
+  // ---- symbolic witness index (universally quantifies all c, b, w) --------
+  (* anyconst *) logic [CHW-1:0] f_chk_c;
+  (* anyconst *) logic [2:0]     f_chk_b;
+  (* anyconst *) logic [2:0]     f_chk_w;
+  always @(posedge clk) begin
+    assume (int'(f_chk_c) < NUM_CHANNELS);
+    assume (int'(f_chk_b) < NUM_BANDS);
+  end
+
   // ---- port-contract assumptions (upstream slot allocator / host protocol) ----
   always @(posedge clk) begin
     if (x_valid)                 assume (int'(x_chan) < NUM_CHANNELS);
@@ -56,13 +65,10 @@
   reg signed [DW-1:0] f_p_x, f_p_y, f_p_y_work;
   reg        f_p_satflag;
   reg signed [CW-1:0] f_p_wdata;
-  reg signed [CW-1:0] f_p_sh  [0:NUM_CHANNELS-1][0:NUM_BANDS-1][0:7];
-  reg signed [CW-1:0] f_p_act [0:NUM_CHANNELS-1][0:NUM_BANDS-1][0:7];
-  reg [2:0]  f_p_sh_ft  [0:NUM_CHANNELS-1][0:NUM_BANDS-1];
-  reg [2:0]  f_p_act_ft [0:NUM_CHANNELS-1][0:NUM_BANDS-1];
-  reg        f_p_pend   [0:NUM_CHANNELS-1][0:NUM_BANDS-1];
-  reg signed [SW-1:0] f_p_s1 [0:NUM_CHANNELS-1][0:NUM_BANDS-1];
-  reg signed [SW-1:0] f_p_s2 [0:NUM_CHANNELS-1][0:NUM_BANDS-1];
+  reg signed [CW-1:0] f_p_sh_w, f_p_act_w;
+  reg [2:0]           f_p_sh_ft_cb, f_p_act_ft_cb;
+  reg                 f_p_pend_cb;
+  reg signed [SW-1:0] f_p_s1_cb, f_p_s2_cb;
 
   // ---- no-drop/no-dup counters + exact-latency busy age ---------------------
   reg [7:0] f_cnt_in = 8'd0, f_cnt_out = 8'd0, f_age = 8'd0;
@@ -100,18 +106,13 @@
     f_p_y_work   <= y_work;
     f_p_ychan    <= y_chan;
     f_p_satflag  <= sat_flag;
-    for (int c = 0; c < NUM_CHANNELS; c++)
-      for (int b = 0; b < NUM_BANDS; b++) begin
-        f_p_sh_ft[c][b]  <= sh_ft[c][b];
-        f_p_act_ft[c][b] <= act_ft[c][b];
-        f_p_pend[c][b]   <= pend[c][b];
-        f_p_s1[c][b]     <= s1_mem[c][b];
-        f_p_s2[c][b]     <= s2_mem[c][b];
-        for (int w = 0; w < 8; w++) begin
-          f_p_sh[c][b][w]  <= sh[c][b][w];
-          f_p_act[c][b][w] <= act[c][b][w];
-        end
-      end
+    f_p_sh_w      <= sh[f_chk_c][f_chk_b][f_chk_w];
+    f_p_act_w     <= act[f_chk_c][f_chk_b][f_chk_w];
+    f_p_sh_ft_cb  <= sh_ft[f_chk_c][f_chk_b];
+    f_p_act_ft_cb <= act_ft[f_chk_c][f_chk_b];
+    f_p_pend_cb   <= pend[f_chk_c][f_chk_b];
+    f_p_s1_cb     <= s1_mem[f_chk_c][f_chk_b];
+    f_p_s2_cb     <= s2_mem[f_chk_c][f_chk_b];
     if (rst) begin
       f_cnt_in  <= 8'd0;
       f_cnt_out <= 8'd0;
@@ -157,18 +158,13 @@
         assert (sat_flag == 1'b0);
         assert (sat_sticky == 1'b0);
         assert (x_ready == 1'b1);
-        for (int c = 0; c < NUM_CHANNELS; c++)
-          for (int b = 0; b < NUM_BANDS; b++) begin
-            assert (s1_mem[c][b] == {SW{1'b0}});
-            assert (s2_mem[c][b] == {SW{1'b0}});
-            assert (sh_ft[c][b] == FT_BELL);
-            assert (act_ft[c][b] == FT_BELL);
-            assert (pend[c][b] == 1'b0);
-            for (int w = 0; w < 8; w++) begin
-              assert (sh[c][b][w] == {CW{1'b0}});
-              assert (act[c][b][w] == {CW{1'b0}});
-            end
-          end
+        assert (s1_mem[f_chk_c][f_chk_b] == {SW{1'b0}});
+        assert (s2_mem[f_chk_c][f_chk_b] == {SW{1'b0}});
+        assert (sh_ft[f_chk_c][f_chk_b] == FT_BELL);
+        assert (act_ft[f_chk_c][f_chk_b] == FT_BELL);
+        assert (pend[f_chk_c][f_chk_b] == 1'b0);
+        assert (sh[f_chk_c][f_chk_b][f_chk_w] == {CW{1'b0}});
+        assert (act[f_chk_c][f_chk_b][f_chk_w] == {CW{1'b0}});
       end
 
       // transition properties (only when the t->t+1 edge was NOT a reset)
@@ -215,10 +211,9 @@
               assert (bidx == (f_p_bidx + 3'd1));
               assert (ccnt == {CCW{1'b0}});
             end
-            // (d) bypassed band: state frozen, y_work passed through, f_acc unchanged.
+            // (d) bypassed band: y_work passed through, f_acc unchanged
+            //     (state freeze is proven by the universal check below).
             if (f_p_byp_work[f_p_bidx]) begin
-              assert (s1_mem[f_p_chan_work][f_p_bidx] == f_p_s1[f_p_chan_work][f_p_bidx]);
-              assert (s2_mem[f_p_chan_work][f_p_bidx] == f_p_s2[f_p_chan_work][f_p_bidx]);
               assert (y_work == f_p_y_work);
               assert (f_acc == f_p_f_acc);
             end
@@ -230,52 +225,46 @@
           end
         end
 
-        // (d) state words change ONLY for the active, non-bypassed band at band_done.
-        for (int c = 0; c < NUM_CHANNELS; c++)
-          for (int b = 0; b < NUM_BANDS; b++)
-            if (!(f_p_band_done && (int'(f_p_chan_work) == c) && (int'(f_p_bidx) == b)
-                  && !f_p_byp_work[b])) begin
-              assert (s1_mem[c][b] == f_p_s1[c][b]);
-              assert (s2_mem[c][b] == f_p_s2[c][b]);
-            end
+        // (d) state words change ONLY for the active, non-bypassed band at band_done
+        //     (also proves bypassed-band state freeze for the active band).
+        if (!(f_p_band_done && (f_p_chan_work == f_chk_c) && (f_p_bidx == f_chk_b)
+              && !f_p_byp_work[f_chk_b])) begin
+          assert (s1_mem[f_chk_c][f_chk_b] == f_p_s1_cb);
+          assert (s2_mem[f_chk_c][f_chk_b] == f_p_s2_cb);
+        end
 
-        // (e) per-(channel,band) coeff double buffer + pend FSM.
-        for (int c = 0; c < NUM_CHANNELS; c++)
-          for (int b = 0; b < NUM_BANDS; b++) begin
-            // active bank swaps atomically ONLY on in_fire && pend for this slot.
-            if (f_p_in_fire && (int'(f_p_x_chan) == c) && f_p_pend[c][b]) begin
-              for (int w = 0; w < 8; w++) assert (act[c][b][w] == f_p_sh[c][b][w]);
-              assert (act_ft[c][b] == f_p_sh_ft[c][b]);
-            end else begin
-              for (int w = 0; w < 8; w++) assert (act[c][b][w] == f_p_act[c][b][w]);
-              assert (act_ft[c][b] == f_p_act_ft[c][b]);
-            end
-            // pend: commit sets; consuming handshake clears; commit wins.
-            if (f_p_commit && (int'(f_p_coef_chan) == c) && (int'(f_p_coef_band) == b))
-              assert (pend[c][b] == 1'b1);
-            else if (f_p_in_fire && (int'(f_p_x_chan) == c) && f_p_pend[c][b])
-              assert (pend[c][b] == 1'b0);
-            else
-              assert (pend[c][b] == f_p_pend[c][b]);
-            // a sample accepted in the commit cycle (no prior pend) keeps OLD act.
-            if (f_p_in_fire && f_p_commit && (int'(f_p_x_chan) == c)
-                && (int'(f_p_coef_chan) == c) && (int'(f_p_coef_band) == b)
-                && !f_p_pend[c][b]) begin
-              for (int w = 0; w < 8; w++) assert (act[c][b][w] == f_p_act[c][b][w]);
-              assert (pend[c][b] == 1'b1);
-            end
-            // shadow writes touch only the addressed word (+ftype) of this slot.
-            if (f_p_we && (int'(f_p_coef_chan) == c) && (int'(f_p_coef_band) == b)) begin
-              assert (sh_ft[c][b] == f_p_ft);
-              for (int w = 0; w < 8; w++) begin
-                if (w == int'(f_p_addr)) assert (sh[c][b][w] == f_p_wdata);
-                else                     assert (sh[c][b][w] == f_p_sh[c][b][w]);
-              end
-            end else begin
-              assert (sh_ft[c][b] == f_p_sh_ft[c][b]);
-              for (int w = 0; w < 8; w++) assert (sh[c][b][w] == f_p_sh[c][b][w]);
-            end
-          end
+        // (e) per-(channel,band) coeff double buffer + pend FSM (universally
+        //     quantified via (* anyconst *) (f_chk_c, f_chk_b, f_chk_w)).
+        if (f_p_in_fire && (f_p_x_chan == f_chk_c) && f_p_pend_cb) begin
+          assert (act[f_chk_c][f_chk_b][f_chk_w] == f_p_sh_w);
+          assert (act_ft[f_chk_c][f_chk_b] == f_p_sh_ft_cb);
+        end else begin
+          assert (act[f_chk_c][f_chk_b][f_chk_w] == f_p_act_w);
+          assert (act_ft[f_chk_c][f_chk_b] == f_p_act_ft_cb);
+        end
+        // pend: commit sets; consuming handshake clears; commit wins.
+        if (f_p_commit && (f_p_coef_chan == f_chk_c) && (f_p_coef_band == f_chk_b))
+          assert (pend[f_chk_c][f_chk_b] == 1'b1);
+        else if (f_p_in_fire && (f_p_x_chan == f_chk_c) && f_p_pend_cb)
+          assert (pend[f_chk_c][f_chk_b] == 1'b0);
+        else
+          assert (pend[f_chk_c][f_chk_b] == f_p_pend_cb);
+        // a sample accepted in the commit cycle (no prior pend) keeps OLD act.
+        if (f_p_in_fire && f_p_commit && (f_p_x_chan == f_chk_c)
+            && (f_p_coef_chan == f_chk_c) && (f_p_coef_band == f_chk_b)
+            && !f_p_pend_cb) begin
+          assert (act[f_chk_c][f_chk_b][f_chk_w] == f_p_act_w);
+          assert (pend[f_chk_c][f_chk_b] == 1'b1);
+        end
+        // shadow writes touch only the addressed word (+ftype) of this slot.
+        if (f_p_we && (f_p_coef_chan == f_chk_c) && (f_p_coef_band == f_chk_b)) begin
+          assert (sh_ft[f_chk_c][f_chk_b] == f_p_ft);
+          if (f_chk_w == f_p_addr) assert (sh[f_chk_c][f_chk_b][f_chk_w] == f_p_wdata);
+          else                     assert (sh[f_chk_c][f_chk_b][f_chk_w] == f_p_sh_w);
+        end else begin
+          assert (sh_ft[f_chk_c][f_chk_b] == f_p_sh_ft_cb);
+          assert (sh[f_chk_c][f_chk_b][f_chk_w] == f_p_sh_w);
+        end
 
         // (f) sticky status: clear wins over set.
         if (f_p_sat_clear)                 assert (sat_sticky == 1'b0);

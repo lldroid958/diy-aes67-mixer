@@ -73,3 +73,20 @@ add unjustified assumptions, silently reduce parameters, raise timeouts
 as a first response, or treat abstract or bounded results as stronger
 guarantees. UNKNOWN, TIMEOUT, ERROR and SKIPPED establish no proof.
 Changes to proof inputs require a ledger diff and reviewer sign-off.
+
+## Token-efficient CI monitoring
+
+- Poll every 60 seconds for the first 3 minutes.
+- After 3 minutes, poll every 180 seconds until completion.
+- Implement polling within a single shell script, avoiding
+  repeated model invocations.
+- Use the longest practical tool wait duration.
+- Redirect verbose output to a local log file.
+- Return control to the model only upon failure, completion,
+  timeout, or an actionable change.
+- Avoid redundant progress updates.
+- Automatically resume investigation when CI completes.
+
+Run `powershell -NoProfile -File tools/watch-ci.ps1 -Pr 123` with the
+actual PR number. The script owns all polling and logs to `build/`.
+After it exits, inspect the reported checks and log per section 5.

@@ -127,6 +127,11 @@ Never bypass failed tests, proof review or main protection.
 
 PRs including drafts schedule all registered RTL and formal jobs and
 bypass pass-stamp restores. Successful jobs save stamps. GitHub Actions
-manages .ci-cache. Monitor `gh run watch <run-id> --exit-status` and
-`gh run view <run-id> --log-failed`. Require green checks on the latest
+manages .ci-cache. Run `powershell -NoProfile -File tools/watch-ci.ps1 -Pr 75`
+with the current PR number. Leave the script running until it returns.
+It checks immediately, every minute through minute three and every three
+minutes thereafter. It writes snapshots to build/ci-<PR>-<PID>.log.
+Exit 124 means timeout. On failure inspect the reported check and
+`gh run view <run-id> --log-failed`. On completion verify the head SHA,
+skips, artifacts and required reviews. Require green checks on the latest
 revision and reviewer approval before merging into main.

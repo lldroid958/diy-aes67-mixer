@@ -68,3 +68,15 @@ followed because no FPGA task ran. The Actions Python release manifest
 lists python-3.12.10-linux-24.04-x64.tar.gz. Pin both FPGA runners to
 Ubuntu 24.04 and test the workflow configuration. Keep the tool versions,
 matrix sizes, artifact requirements, timeouts and proof inputs unchanged.
+
+## Full PR run after the runner fix
+
+[Run 51651504312](https://github.com/lldroid958/diy-aes67-mixer/actions/runs/51651504312)
+tested the GitHub merge commit 4ec3bc4 for head cc3e4e2. All 40 checks
+passed. The 34 target artifacts show seed 1, 20 passing simulation tasks
+with 268 XML cases and no failures or skips, 13 BMC passes, seven proof
+passes and 14 cover passes. Performance baselines are still pending.
+The 32-channel M3A simulation took 1130.86 s inside a 19 min 39 s job.
+Earlier uncached runs also passed on main in jobs
+[159261790112](https://github.com/lldroid958/diy-aes67-mixer/actions/runs/51532431761/job/159261790112)
+and [158921443661](https://github.com/lldroid958/diy-aes67-mixer/actions/runs/51430341318/job/158921443661).

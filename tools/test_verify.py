@@ -69,3 +69,10 @@ class PreflightTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, expected, result.stderr)
                 if not expected:
                     self.assertIn("no driver", result.stdout + result.stderr)
+
+
+class StrengthTests(unittest.TestCase):
+    def test_unreviewed_change(self):
+        from verification_lib.strength import verify_strength
+        with self.assertRaisesRegex(ValueError, "strength review"):
+            verify_strength(ROOT, [])

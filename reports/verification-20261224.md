@@ -15,3 +15,4 @@ No HDL or CI claim follows from these tests.
 - iverilog -g2012 -o build/tb_pcie_insert_reset.vvp fpga/rtl/pcie_insert_wrapper.sv fpga/sim/tb_pcie_insert_reset.sv followed by vvp build/tb_pcie_insert_reset.vvp passed with zero errors.
 - sby -f -d build/control_test fpga/sim/atomic_ctrl_regbank.sby prove passed base and induction (SBY elapsed 7 seconds).
 - Width diagnostics are inventoried, numerical review pending. No complete regression claim.
+M3 python -m unittest tools.test_verify passed seven tests in 10.944 s. python tools/verify.py validate passed. Experimental PTP BMC design.log explicitly reports both product cutpoints. Results pending.

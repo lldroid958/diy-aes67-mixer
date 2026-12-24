@@ -20,8 +20,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 if __package__:
+    from .verification_lib.strength import verify_strength
     from .verification_lib.manifest import REGISTRY, validate
 else:
+    from verification_lib.strength import verify_strength
     from verification_lib.manifest import REGISTRY, validate
 
 CACHE_VERSION = "v2"
@@ -635,6 +637,7 @@ def build_plan(
 ) -> dict[str, object]:
     rtl_targets = discover_rtl_targets(repo_root)
     formal_targets = discover_formal_targets(repo_root)
+    verify_strength(repo_root, formal_targets)
     ordered = validate(repo_root, rtl_targets + formal_targets)
     rtl_targets = [t for t in ordered if t.suite == "rtl"]
     formal_targets = [t for t in ordered if t.suite == "formal"]

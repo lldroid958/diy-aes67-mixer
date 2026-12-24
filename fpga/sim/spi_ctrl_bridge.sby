@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 # spi_ctrl_bridge — SymbiYosys formal harness (bmc + prove + cover),
-#                   smtbmc z3 (atomic_ctrl_regbank.sby precedent: memory_map
+#                   Z3 for safety, Bitwuzla for cover (memory_map
 #                   + opt -fast). Properties: fpga/sim/spi_ctrl_bridge_formal.sv
 #                   (`included inside the RTL under `ifdef FORMAL — NO dut.*
 #                   hierarchical references, yosys#647 / PR #46).
@@ -10,8 +10,9 @@
 #   reg_wr_en / reg_commit_req pulses; replay-launch gate implies a complete
 #   legal CRC-checked write; counter/index bounds; sticky error flags; IRQ eq.
 # Elaborated small via chparam: REG_NUM_REGS=3 (non-power-of-2 address guard),
-#   REG_ADDR_W=2, EPOCH_W=4, MAX_WORDS=4 (16-byte buffer). ALL inputs free
+#   REG_ADDR_W=2, EPOCH_W=4, MAX_WORDS=4 (16-byte buffer). Safety inputs free
 #   (incl. SCLK timing) except a 2-cycle power-on reset.
+#   Cover uses COVER_FAST with MAX_WORDS=2. See reports/formal-20261225.md.
 #
 # Run (repo root; artifacts under build/, AGENTS.md §2.3):
 #   sby -f fpga/sim/spi_ctrl_bridge.sby                 # all tasks
@@ -36,7 +37,9 @@ cover: depth 75
 cover: timeout 600
 
 [engines]
-smtbmc z3
+bmc: smtbmc z3
+prove: smtbmc z3
+cover: smtbmc bitwuzla
 
 [script]
 bmc: read -formal -Ifpga/sim fpga/rtl/spi_ctrl_bridge.sv

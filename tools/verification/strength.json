@@ -735,7 +735,7 @@
   "ptp_vcxo_pi_servo": {
     "inputs": {
       "fpga/rtl/ptp_vcxo_pi_servo.sv": "c33206b180901ceecafab30e62df89f8a187699ff8733b597e60b8d7e17a3563",
-      "fpga/sim/ptp_vcxo_pi_servo.sby": "48b8e1e1fdb1978b5685709df9c5891f6a1cd0055c275f840a2d218c2b5452c8",
+      "fpga/sim/ptp_vcxo_pi_servo.sby": "8685669cd12662c0760258ac9c03882ebee4a9a6bd55198b5a3cbd4579d2fce3",
       "fpga/sim/ptp_vcxo_pi_servo_formal.sv": "5522489dec56d6726e1176792af59e38f8b5fd95f690cd8e157da90b295fed3d"
     },
     "properties": [
@@ -800,7 +800,7 @@
   "spi_ctrl_bridge": {
     "inputs": {
       "fpga/rtl/spi_ctrl_bridge.sv": "65783d403d039e7a5a8f89b3923c203640ff986eb32661fb52414ca83ef1a633",
-      "fpga/sim/spi_ctrl_bridge.sby": "803fa376ce4bd00d2adf712b7ec944b3a1e40449044474d77460de929eb9781e",
+      "fpga/sim/spi_ctrl_bridge.sby": "a0f3d10c1325b8eb79a81d9cb6cc3d335204cf4c54f9d43e04d9e9d3610bf241",
       "fpga/sim/spi_ctrl_bridge_formal.sv": "2a0e0940a06b85a9dbc419704a60b5f83cd6063ae1ea5214a7c9df0c39e1bc1c"
     },
     "properties": [
@@ -1068,7 +1068,7 @@
   "unit_failover_crossfader": {
     "inputs": {
       "fpga/rtl/unit_failover_crossfader.sv": "33df5e4b91626749dc031d5a4d79c9cd341dc47108b8d44dc03790a0ab1bbf1d",
-      "fpga/sim/unit_failover_crossfader.sby": "eb2c0f5b1ad9bac2db88eabf2db4e21747722167a8548c51cb35c8a17a83d612",
+      "fpga/sim/unit_failover_crossfader.sby": "e17fb973aa9254e9e2dce255657160edfa3a3f58647e13b072e283544f7e99a9",
       "fpga/sim/unit_failover_crossfader_formal.sv": "66b19826dd383197d5f46431b1dfb52896669b7635014e5e4b9635933e8aa137"
     },
     "properties": [

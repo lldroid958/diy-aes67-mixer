@@ -101,3 +101,12 @@ passed including rejection of an assumptions-only inventory.
 # ASSUMPTION: Using Windows times as a planning proxy and 2.5x for a slow
 runner, PCIe is roughly 7–18 min, M3A 2–4 min, halfband 3–7 min and atomic
 1–2 min excluding installation. Re-measure on CI before release.
+
+## Main integration bfd951e
+
+- python tools/verify.py preflight passed 20 simulation and 14 formal targets. All 34 formal tasks produced elaborated property inventories.
+- python tools/verify.py check formal:biquad_cascade_5band passed unchanged bounds with Bitwuzla, no setundef. BMC 265.03 s and 993.56 MiB, cover 30.09 s and 131.55 MiB. Preflight counted 75 assertions, six assumptions and 15 covers before backend lowering.
+- # ASSUMPTION: Using measured wall time and a 2.5x slow-runner factor gives about 5–13 minutes of task execution excluding setup.
+- python -m unittest tools.test_ci_plan tools.test_verify passed 21 tests in 155.944 s. python tools/check_params.py printed PARAMS OK. The additional missing-library test passed separately.
+- All 14 standalone Icarus recipes with a PASS marker passed locally after moving g_cmp above its first use in tb_hb_reset.sv. These runs cover only the Icarus portions of mixed recipes.
+- python tools/verify.py check --changed selected all 34 targets. Environment preflight reported ERROR for 13 Verilator targets because the Windows wheel lacks the Verilator VPI library. Remaining targets were skipped in that invocation. A separate Linux sweep is pending.

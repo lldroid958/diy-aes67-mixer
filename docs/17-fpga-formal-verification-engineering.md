@@ -52,3 +52,19 @@ with --engine "abc bmc3". Both products become arbitrary on every cycle.
 Only downstream properties are tested. The concrete target retains both
 multiplications and wiring. Independent arithmetic validation remains a
 Tier-1 obligation. Never use this experiment for a cache stamp or cover.
+
+## Integration of main bfd951e
+
+PR 68 added the 14th formal target. The biquad control harness keeps its
+two-channel independence and five-band sequencing checks. The two-clock
+startup and legal channel/band assumptions model valid host and stream
+indices. Arbitrary symbolic arithmetic results isolate commit, saturation
+flag, sequencing and stall logic. BMC remains bounded at 24 steps. The
+32-step cover window admits multi-band processing, stalls and commits.
+Neither proves numeric equivalence. The inherited M3A sequencer stand-in
+remains a separate integration boundary. Its original frontend rationale
+predates PR 68, which made the real leaf parseable.
+
+Use frontend memory lowering and SMTBMC Bitwuzla for the biquad. The
+preflight inspects the elaborated check cells before solving. Counts and
+property dumps are retained per task alongside the staged Yosys script.

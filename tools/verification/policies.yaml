@@ -5,10 +5,10 @@
       "%Warning-WIDTHEXPAND: fpga/rtl/atomic_ctrl_regbank.sv:172:19: Operator LT expects 32 bits on the LHS, but LHS's VARREF 'rd_addr' generates 5 bits."
     ],
     "rtl:cascade/0": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits."
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits."
     ],
     "rtl:cascade/1": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits."
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits."
     ],
     "rtl:channel_meter_and_hit_det/0": [
       "%Warning-WIDTHTRUNC: fpga/rtl/channel_meter_and_hit_det.sv:144:15: Operator ASSIGN expects 24 bits on the Assign RHS, but Assign RHS's SHIFTR generates 40 bits.",
@@ -81,7 +81,7 @@
       "%Warning-WIDTHEXPAND: fpga/rtl/tdm_crossbar_router.sv:217:27: Operator SUB expects 56 bits on the LHS, but LHS's SIGNED generates 32 bits."
     ],
     "rtl:gate_b1_wrapper/0": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/tdm_crossbar_router.sv:133:21: Operator VAR 'RAMP_W' expects 41 bits on the Initial value, but Initial value's VARREF 'RAMP_SAMPLES' generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:135:31: Operator VAR 'SRC_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:136:31: Operator VAR 'DST_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
@@ -144,7 +144,7 @@
       "%Warning-WIDTHEXPAND: fpga/rtl/lvds_expansion_link.sv:414:30: Operator EQ expects 32 bits on the LHS, but LHS's VARREF 'rx_sym_cnt' generates 9 bits."
     ],
     "rtl:m3a_32ch/0": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/tdm_crossbar_router.sv:133:21: Operator VAR 'RAMP_W' expects 41 bits on the Initial value, but Initial value's VARREF 'RAMP_SAMPLES' generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:135:31: Operator VAR 'SRC_LAST' expects 5 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:136:31: Operator VAR 'DST_LAST' expects 5 bits on the Initial value, but Initial value's SUB generates 32 bits.",
@@ -160,7 +160,7 @@
       "%Warning-WIDTHTRUNC: fpga/rtl/compressor_core.sv:183:12: Operator ASSIGN expects 32 bits on the Assign RHS, but Assign RHS's SHIFTRS generates 88 bits."
     ],
     "rtl:m3a_4ch/0": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/tdm_crossbar_router.sv:133:21: Operator VAR 'RAMP_W' expects 41 bits on the Initial value, but Initial value's VARREF 'RAMP_SAMPLES' generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:135:31: Operator VAR 'SRC_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:136:31: Operator VAR 'DST_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
@@ -176,7 +176,7 @@
       "%Warning-WIDTHTRUNC: fpga/rtl/compressor_core.sv:183:12: Operator ASSIGN expects 32 bits on the Assign RHS, but Assign RHS's SHIFTRS generates 88 bits."
     ],
     "rtl:m3a_4ch/1": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/tdm_crossbar_router.sv:133:21: Operator VAR 'RAMP_W' expects 42 bits on the Initial value, but Initial value's VARREF 'RAMP_SAMPLES' generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:135:31: Operator VAR 'SRC_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:136:31: Operator VAR 'DST_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
@@ -192,7 +192,7 @@
       "%Warning-WIDTHTRUNC: fpga/rtl/compressor_core.sv:183:12: Operator ASSIGN expects 32 bits on the Assign RHS, but Assign RHS's SHIFTRS generates 88 bits."
     ],
     "rtl:m3a_4ch/2": [
-      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:114:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
+      "%Warning-WIDTHTRUNC: fpga/rtl/biquad_cascade_5band.sv:118:30: Operator VAR 'CC_LAST' expects 1 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHEXPAND: fpga/rtl/tdm_crossbar_router.sv:133:21: Operator VAR 'RAMP_W' expects 36 bits on the Initial value, but Initial value's VARREF 'RAMP_SAMPLES' generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:135:31: Operator VAR 'SRC_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",
       "%Warning-WIDTHTRUNC: fpga/rtl/tdm_crossbar_router.sv:136:31: Operator VAR 'DST_LAST' expects 2 bits on the Initial value, but Initial value's SUB generates 32 bits.",

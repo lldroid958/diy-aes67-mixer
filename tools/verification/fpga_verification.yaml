@@ -40,7 +40,9 @@
         "python3 fpga/sim/check_cocotb_xml.py build/results_cascade.xml",
         "python3 fpga/sim/check_cocotb_xml.py build/results_cascade_tdm.xml"
       ],
-      "related": []
+      "related": [
+        "formal:biquad_cascade_5band"
+      ]
     },
     {
       "id": "rtl:channel_meter_and_hit_det",
@@ -233,6 +235,7 @@
         "grep -q \"TB_GATE_B1_WRAPPER: PASS\" build/tb_gate_b1_wrapper.log"
       ],
       "related": [
+        "formal:biquad_cascade_5band",
         "formal:compressor_core",
         "formal:m3a_pilot_top",
         "formal:tdm_crossbar_router"
@@ -314,6 +317,7 @@
         "python3 fpga/sim/check_cocotb_xml.py build/results_m3a_32ch.xml"
       ],
       "related": [
+        "formal:biquad_cascade_5band",
         "formal:compressor_core",
         "formal:m3a_pilot_top",
         "formal:tdm_crossbar_router"
@@ -350,6 +354,7 @@
         "python3 fpga/sim/check_cocotb_xml.py build/results_m3a_wd.xml"
       ],
       "related": [
+        "formal:biquad_cascade_5band",
         "formal:compressor_core",
         "formal:m3a_pilot_top",
         "formal:tdm_crossbar_router"
@@ -529,6 +534,53 @@
       "related": [
         "rtl:atomic_ctrl_regbank",
         "rtl:spi_ctrl_bridge"
+      ]
+    },
+    {
+      "id": "formal:biquad_cascade_5band",
+      "type": "formal",
+      "config": "fpga/sim/biquad_cascade_5band.sby",
+      "rtl": [
+        "fpga/rtl/biquad_cascade_5band.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "24",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "32",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:cascade",
+        "rtl:gate_b1_wrapper",
+        "rtl:m3a_32ch",
+        "rtl:m3a_4ch"
       ]
     },
     {

@@ -146,3 +146,28 @@ python tools/check_params.py returned PARAMS OK (11/4/6/0).
 
 # ASSUMPTION: 1x to 2.5x measured task time gives 25 to 64 seconds
 excluding setup on a native runner. Software emulation is outside that estimate.
+
+## LVDS solver comparison on Windows
+
+python -m unittest tools.test_ci_plan tools.test_verify passed 23 tests
+in 162.967 s on 8e042ef before the LVDS change.
+
+python tools/verify.py check formal:lvds_expansion_link with default seed 1
+on 139399d (1798121518135964000) passed Z3 BMC in 253.53 s and induction
+in 3.00 s. Cover was still searching step 45 at 643 s. An isolated
+solver-only Bitwuzla experiment passed BMC, induction and cover in
+12, 2 and 61 s respectively. The cover witness at step 70 exercises
+link_up with a nonzero CRC error count.
+
+The same runner command on 8e042ef plus this LVDS diff (1798122377110613700)
+passed BMC depth 35 in 15.55 s, induction depth 6 in 3.53 s and cover
+depth 80 in 56.77 s. All ten covers were reached. Preflight found
+74 assertions and two assumptions. The existing CRC match abstraction
+limits the claim to the control logic. Only the solver changed in the
+executable configuration. Comments now match the pre-existing N_CH=1
+and FRAME_SYMS=26 overrides. The proof ledger changes the SBY digest only.
+Independent review and Linux verification remain outstanding.
+python tools/check_params.py returned PARAMS OK (11/4/6/0).
+
+# ASSUMPTION: At 1x to 2.5x measured time the three tasks should take
+76 to 190 seconds excluding setup on a native runner.

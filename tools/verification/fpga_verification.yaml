@@ -735,7 +735,7 @@
           "depth": "35",
           "timeout": "900",
           "engines": [
-            "smtbmc z3"
+            "smtbmc bitwuzla"
           ],
           "parameters": [
             "chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link"
@@ -746,7 +746,7 @@
           "depth": "6",
           "timeout": "900",
           "engines": [
-            "smtbmc z3"
+            "smtbmc bitwuzla"
           ],
           "parameters": [
             "chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link"
@@ -757,7 +757,7 @@
           "depth": "80",
           "timeout": "2400",
           "engines": [
-            "smtbmc z3"
+            "smtbmc bitwuzla"
           ],
           "parameters": [
             "chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link"

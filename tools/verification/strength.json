@@ -336,7 +336,7 @@
   "lvds_expansion_link": {
     "inputs": {
       "fpga/rtl/lvds_expansion_link.sv": "182847b2dd30c9eed29e246c9150b5f593057726379f1e1c120451b1c7b0ff8b",
-      "fpga/sim/lvds_expansion_link.sby": "cf4a68d420126e617ee6314c27acffba4e9a4053ace04701f822d2c26527749b",
+      "fpga/sim/lvds_expansion_link.sby": "83b5fc309e08f467d6d6225af53ab8f33776d3c084b15fd9e5e34b1fa128924a",
       "fpga/sim/lvds_expansion_link_formal.sv": "11393353021fbba2bf3b9e8d9570d6073e02b6d24e2366131359daacde5d4e1b"
     },
     "properties": [

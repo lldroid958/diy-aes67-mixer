@@ -22,6 +22,10 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 2. **Never weaken gates to pass a red build:** Follow `docs/13-fpga-dsp-rtl-acceptance-standards.md`—Tier 1 (RTL vs. bit-accurate model) is **bit-exact (`0` tolerance)**; Tier 2 (bit-accurate model vs. `float64` intent) is derived bottom-up before coding. If Tier 2 fails, add bits or change topology.
 3. **Never commit build artifacts:** Keep `build/`, `*.o`, `*.elf`, `*.disasm`, `host_test*`, and `__pycache__/` untracked (`.gitignore`).
 4. **Always use feature branches & PRs:** Never push directly to `main`.
+5. **Estimate CI runtime & shard proactively:** For any new or modified `rtl-tier1` (`fpga/sim/targets/*.mk`) or `rtl-formal` (`fpga/sim/*.sby`) target, estimate **fast-VM (~1×) to slow-VM (~2–2.5×)** GitHub runner runtime before opening a PR (`~50k–80k ns/s` Verilator/cocotb on slow runners):
+   - **Tier-1 (`timeout-minutes: 30`):** If slow-VM runtime may exceed **~15–20 min**, proactively shard into parallel `fpga/sim/targets/<name>_a.mk`, `_b.mk`, … targets via cocotb `TESTCASE=` (verified disjoint and exhaustive).
+   - **Formal (`timeout-minutes: 45`):** If unabstracted datapaths (multipliers, CRC trees, deep frame locks) risk >**20–25 min** on a slow VM, apply allowed control-plane abstractions (`docs/13-fpga-dsp-rtl-acceptance-standards.md` §8.1) or smaller `chparam` bounds up front.
+   - **Wire CI targets immediately:** Add `fpga/sim/targets/*.mk` in the same PR as the RTL/testbench so CI runs and caches it on day 1.
 
 ## 3. Required Checks Before Opening a PR
 - Run `python3 tools/check_params.py` (must print `PARAMS OK` and valid status counts).

@@ -1,4 +1,19 @@
 {
+  "formal:aes67_rtp_l24_engine/bmc": {
+    "assert": 70,
+    "assume": 1,
+    "cover": 9
+  },
+  "formal:aes67_rtp_l24_engine/cover": {
+    "assert": 70,
+    "assume": 1,
+    "cover": 9
+  },
+  "formal:aes67_rtp_l24_engine/prove": {
+    "assert": 70,
+    "assume": 1,
+    "cover": 9
+  },
   "formal:atomic_ctrl_regbank/bmc": {
     "assert": 57,
     "assume": 1,

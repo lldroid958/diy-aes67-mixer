@@ -4,7 +4,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from .manifest import lines, section
+from .manifest import COUNTS, lines, section
 
 
 def structural(script):
@@ -51,6 +51,13 @@ def property_counts(path, task):
     return counts
 
 
+def check_counts(cwd, key, expected):
+    counts = property_counts(cwd / "properties.txt", key.split("/")[-1])
+    (cwd / "counts.json").write_text(json.dumps(counts))
+    if counts != expected:
+        raise ValueError(f"{key}: elaborated properties changed. Expected {expected}, got {counts}")
+
+
 def lint(root, entry):
     recipe = (root / entry["config"]).read_text()
     if re.search(r"(?:-D|\+define\+)\s*\w*(?:FORMAL|PCIE_INSERT_PROPERTIES|COVER_FAST|PTP_BMC)", recipe):
@@ -80,8 +87,8 @@ def check(root, entry, out):
         if result.returncode:
             raise RuntimeError(f"{cmd[0]} failed: {log}")
         if entry["type"] == "formal":
-            counts = property_counts(cwd / "properties.txt", label)
-            (cwd / "counts.json").write_text(json.dumps(counts))
+            key = entry["id"] + "/" + label
+            check_counts(cwd, key, json.loads((root / COUNTS).read_text())[key])
         if entry["type"] == "rtl":
             policy = json.loads((root / "tools/verification/policies.yaml").read_text())
             accepted = policy["existing"].get(entry["id"] + "/" + label, [])

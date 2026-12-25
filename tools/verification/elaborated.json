@@ -59,6 +59,21 @@
     "assume": 0,
     "cover": 9
   },
+  "formal:eth_switch_3port_ptp/bmc": {
+    "assert": 109,
+    "assume": 2,
+    "cover": 9
+  },
+  "formal:eth_switch_3port_ptp/cover": {
+    "assert": 85,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:eth_switch_3port_ptp/prove": {
+    "assert": 109,
+    "assume": 2,
+    "cover": 9
+  },
   "formal:halfband_fir/bmc": {
     "assert": 283,
     "assume": 3,
@@ -128,6 +143,21 @@
     "assert": 54,
     "assume": 1,
     "cover": 8
+  },
+  "formal:ptp_hw_timestamper/bmc": {
+    "assert": 24,
+    "assume": 1,
+    "cover": 2
+  },
+  "formal:ptp_hw_timestamper/cover": {
+    "assert": 24,
+    "assume": 1,
+    "cover": 2
+  },
+  "formal:ptp_hw_timestamper/prove": {
+    "assert": 24,
+    "assume": 1,
+    "cover": 2
   },
   "formal:ptp_vcxo_pi_servo/bmc": {
     "assert": 46,

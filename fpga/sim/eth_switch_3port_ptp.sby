@@ -1,0 +1,44 @@
+# -----------------------------------------------------------------------------
+# eth_switch_3port_ptp -- SymbiYosys formal (bmc + prove + cover), smtbmc bitwuzla.
+# Properties: fpga/sim/eth_switch_3port_ptp_formal.sv (`included under `ifdef
+# FORMAL). bmc & prove elaborate with ENABLE_PTP_TS=1 (all 6x timestampers).
+# cover elaborates with ENABLE_PTP_TS=0 (depth 36) to avoid SMT2 model-dump
+# blowup across 6x parser instances while ptp_hw_timestamper.sby covers PTPv2
+# parsing directly (unabstracted).
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby --prefix build/eth_switch_formal -f fpga/sim/eth_switch_3port_ptp.sby
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 25
+bmc: timeout 900
+prove: mode prove
+prove: depth 6
+prove: timeout 900
+cover: mode cover
+cover: depth 36
+cover: timeout 1800
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/ptp_hw_timestamper.sv fpga/rtl/eth_switch_3port_ptp.sv
+bmc: chparam -set MAX_FRAME_BYTES 64 -set MIN_FRAME_BYTES 14 -set FDB_ENTRIES 2 -set CNT_W 4 -set ENABLE_PTP_TS 1 eth_switch_3port_ptp
+prove: chparam -set MAX_FRAME_BYTES 64 -set MIN_FRAME_BYTES 14 -set FDB_ENTRIES 2 -set CNT_W 4 -set ENABLE_PTP_TS 1 eth_switch_3port_ptp
+cover: chparam -set MAX_FRAME_BYTES 64 -set MIN_FRAME_BYTES 14 -set FDB_ENTRIES 2 -set CNT_W 4 -set ENABLE_PTP_TS 0 eth_switch_3port_ptp
+prep -top eth_switch_3port_ptp
+opt -fast
+
+[files]
+fpga/rtl/ptp_hw_timestamper.sv         fpga/rtl/ptp_hw_timestamper.sv
+fpga/rtl/eth_switch_3port_ptp.sv       fpga/rtl/eth_switch_3port_ptp.sv
+fpga/sim/ptp_hw_timestamper_formal.sv  fpga/sim/ptp_hw_timestamper_formal.sv
+fpga/sim/eth_switch_3port_ptp_formal.sv fpga/sim/eth_switch_3port_ptp_formal.sv

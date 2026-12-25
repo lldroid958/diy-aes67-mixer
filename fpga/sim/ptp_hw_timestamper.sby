@@ -1,0 +1,37 @@
+# -----------------------------------------------------------------------------
+# ptp_hw_timestamper -- SymbiYosys formal (bmc + prove + cover), smtbmc bitwuzla.
+# Properties: fpga/sim/ptp_hw_timestamper_formal.sv (`included under `ifdef
+# FORMAL). Standalone unabstracted 80-bit IEEE 1588-2008 parser verification.
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby --prefix build/ptp_ts_formal -f fpga/sim/ptp_hw_timestamper.sby
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 25
+bmc: timeout 900
+prove: mode prove
+prove: depth 6
+prove: timeout 900
+cover: mode cover
+cover: depth 64
+cover: timeout 900
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/ptp_hw_timestamper.sv
+chparam -set CNT_W 4 ptp_hw_timestamper
+prep -top ptp_hw_timestamper
+opt -fast
+
+[files]
+fpga/rtl/ptp_hw_timestamper.sv        fpga/rtl/ptp_hw_timestamper.sv
+fpga/sim/ptp_hw_timestamper_formal.sv fpga/sim/ptp_hw_timestamper_formal.sv

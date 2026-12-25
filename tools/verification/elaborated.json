@@ -104,6 +104,16 @@
     "assume": 2,
     "cover": 17
   },
+  "formal:pcie_xdma_shim/bmc": {
+    "assert": 54,
+    "assume": 1,
+    "cover": 8
+  },
+  "formal:pcie_xdma_shim/cover": {
+    "assert": 54,
+    "assume": 1,
+    "cover": 8
+  },
   "formal:ptp_vcxo_pi_servo/bmc": {
     "assert": 46,
     "assume": 3,

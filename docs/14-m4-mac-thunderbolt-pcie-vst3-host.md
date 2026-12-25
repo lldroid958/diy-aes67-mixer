@@ -114,6 +114,27 @@ Rather than routing audio through macOS `coreaudiod` (which adds CoreAudio HAL b
 - **Real-Time Audio Thread (`THREAD_TIME_CONSTRAINT_POLICY`):** Pin a dedicated C++20 thread to an M4 Performance core with `period = 83,333 ns` (`8` samples @ `96 kHz`), `computation = 50,000 ns`, and `constraint = 80,000 ns`. It spin-polls `tx_ring[next].sequence_id`, drains a lock-free SPSC parameter queue, runs native ARM64 VST3 `process()` callbacks directly on mapped DMA pointers, writes to `rx_ring[next]`, and rings the Artix-7 BAR0 doorbell.
 - **Headless VST3 Auto-Mapping & Control Plane:** A background GCD queue (`DISPATCH_QUEUE_PRIORITY_HIGH`) runs the `1 Gbps` Ethernet `OSC`/TLV UDP server, enumerates `IEditController::getParameterInfo()` (filtering out `kIsHidden` / `kIsReadOnly`) to populate the hardware controller's OLEDs/encoders, forwards `/fpga/*` commands to Artix-7 BAR0 MMIO, and warms up shadow VST3 slots off-thread for zero-dropout scene switching.
 
+### 4.4 Frozen BAR0 MMIO Register Map & XDMA Framing (`ECO-004`)
+
+The host-visible BAR0 MMIO v1.0 register map (32-bit little-endian, 4-byte aligned, 256-byte aperture `0x00..0xFF`) and 32-bit XDMA AXI-Stream packet framing are frozen by [`ECO-004`](../eco/ECO-004-pcie-bar0-register-map.md), tracked in `params/fpga_and_latency.yaml` (`fpga.pcie_gtp_stream.bar0_mmio`), and implemented by `fpga/rtl/pcie_xdma_shim.sv` + `tools/pcie_dma_host_bridge.py`:
+
+| Offset | Register | Access | Reset | Summary |
+|---|---|---|---|---|
+| `0x00` | `BAR0_CTRL` | RW / W1P | `0x0000_0000` | `[0]` `ENABLE`, `[1]` `CLR_COUNTERS` (W1P self-clearing) |
+| `0x04`–`0x10` | `TX_RING_BASE_{LO,HI}` / `RX_RING_BASE_{LO,HI}` | RW | `0x0000_0000` | 64-bit physical PCIe ring base addresses |
+| `0x14` | `BAR0_DOORBELL` | RW (side-effect) | `0x0000_0000` | Completed RX block seq (`[15:0]`); write with `|wstrb` pulses `doorbell_pulse` |
+| `0x18` | `BAR0_WD_STATUS` | RO | `0x0000_0000` | `[1:0]` live `wd_state` (`0=WET, 1=TO_DRY, 2=DRY, 3=TO_WET`) |
+| `0x1C`–`0x24` | `MISS_CNT` / `RECOV_CNT` / `DISCARD_CNT` | RO | `0x0000_0000` | 32-bit saturating watchdog/RX-discard counters |
+| `0x28` | `BAR0_WD_FADE_Q` | RO | `0x0000_0000` | Live 32-bit Q2.30 fade word `wd_a_q` |
+| `0x2C` | `BAR0_TX_SEQ_LAST` | RO | `0x0000_0000` | `[31]` `tx_seen`, `[15:0]` last completed TX block seq |
+| `0x30` | `BAR0_GEOMETRY` | RO | `{8'(L), 8'(RING_SLOTS), 8'(B), 8'(N_CH)}` | `0x1410_0820` at default `L=20, RING_SLOTS=16, B=8, N_CH=32` |
+| `0x34` | `BAR0_ABI_VERSION` | RO | `0x4136_0100` | Magic `"A6"` + v1.0 |
+| `0x38` | `BAR0_SHIM_ERR_CNT` | RO | `0x0000_0000` | `[31:16]` saturating C2H drop count, `[15:0]` saturating H2C error count |
+
+- **AXI4-Lite Errors:** Writes to RO (`0x18..0x38`) or unmapped/misaligned offsets return `SLVERR` (`2'b10`) without side effects; reads from unmapped/misaligned offsets return `SLVERR` and `0`.
+- **XDMA AXI-Stream Framing (`FRAME_MAGIC = 0xA601`):** Word `0` is `{16'hA601, seq[15:0]}` (`tlast=0`); words `1..N_CH*B` are channel-major `ch*B + smp` 24-in-32 words (`[31:8]` = Q1.23, C2H `[7:0]=0`, H2C `[0]=dma_rx_sat`, `[7:1]=0`) with `tlast=1` on the final word.
+- **Audio Backpressure Safety:** `pcie_xdma_shim` drives `dma_tx_ready = ~rst` unconditionally so a stalled/disabled host never stalls `pcie_insert_wrapper.sv`.
+
 ---
 
 ## 5. End-to-End Glass-to-Glass Latency Budget (M4 Mac mini Rig)

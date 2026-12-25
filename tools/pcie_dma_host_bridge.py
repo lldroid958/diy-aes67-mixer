@@ -31,6 +31,7 @@ except ImportError as exc:
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_PATH = REPO_ROOT / "fpga" / "golden" / "contracts" / "pcie_insert_wrapper.yaml"
+PARAMS_PATH = REPO_ROOT / "params" / "fpga_and_latency.yaml"
 
 sys.path.insert(0, str(REPO_ROOT / "fpga" / "golden" / "pcie_insert"))
 import pcie_insert_model as pim  # noqa: E402
@@ -71,7 +72,48 @@ def load_pcie_contract(path: Path = CONTRACT_PATH) -> dict[str, Any]:
     return params
 
 
+def load_bar0_map(path: Path = PARAMS_PATH) -> dict[str, Any]:
+    """Load frozen ECO-004 BAR0 MMIO v1.0 register map with zero silent fallbacks."""
+    if not path.is_file():
+        raise FileNotFoundError(f"FPGA params file not found: {path}")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("params YAML root must be a mapping")
+    bar0 = data["fpga"]["pcie_gtp_stream"]["bar0_mmio"]
+    if bar0["status"] != "LOCKED":
+        raise ValueError(f"bar0_mmio status must be LOCKED, got {bar0['status']!r}")
+    required = (
+        "ctrl",
+        "tx_ring_base_lo",
+        "tx_ring_base_hi",
+        "rx_ring_base_lo",
+        "rx_ring_base_hi",
+        "doorbell",
+        "wd_status",
+        "miss_cnt",
+        "recov_cnt",
+        "discard_cnt",
+        "wd_fade_q",
+        "tx_seq_last",
+        "geometry",
+        "abi_version",
+        "shim_err_cnt",
+    )
+    offsets = {name: int(bar0["offsets"][name]) for name in required}
+    return {
+        "abi_version": int(str(bar0["abi_version"]), 0),
+        "frame_magic": int(str(bar0["frame_magic"]), 0),
+        "register_width_bits": int(bar0["register_width_bits"]),
+        "bar0_size_bytes": int(bar0["bar0_size_bytes"]),
+        "offsets": offsets,
+        "resolved_by": str(bar0["resolved_by"]),
+        "fallback_count": 0,
+    }
+
+
 _P = load_pcie_contract()
+_BAR0 = load_bar0_map()
+_OFF = _BAR0["offsets"]
 B: int = _P["B"]
 L: int = _P["L"]
 R: int = _P["R"]
@@ -85,42 +127,66 @@ WORD_SHIFT: int = DMA_WORD_BITS - DATA_BITS
 DEADLINE_SAMPLES: int = L - B
 SCALE_Q23: float = float(1 << DATA_FRAC)
 
-# ASSUMPTION: BAR0 MMIO register offsets (docs/14 §4.1 names registers without
-# fixing byte offsets). All offsets are 4-byte aligned 32-bit registers.
-BAR0_CTRL = 0x00
-BAR0_TX_RING_BASE_LO = 0x04
-BAR0_TX_RING_BASE_HI = 0x08
-BAR0_RX_RING_BASE_LO = 0x0C
-BAR0_RX_RING_BASE_HI = 0x10
-BAR0_DOORBELL = 0x14
-BAR0_WD_STATUS = 0x18
-BAR0_MISS_CNT = 0x1C
-BAR0_RECOV_CNT = 0x20
-BAR0_DISCARD_CNT = 0x24
+# Frozen BAR0 MMIO v1.0 register offsets & constants (ECO-004, params/fpga_and_latency.yaml).
+BAR0_CTRL: int = _OFF["ctrl"]
+BAR0_TX_RING_BASE_LO: int = _OFF["tx_ring_base_lo"]
+BAR0_TX_RING_BASE_HI: int = _OFF["tx_ring_base_hi"]
+BAR0_RX_RING_BASE_LO: int = _OFF["rx_ring_base_lo"]
+BAR0_RX_RING_BASE_HI: int = _OFF["rx_ring_base_hi"]
+BAR0_DOORBELL: int = _OFF["doorbell"]
+BAR0_WD_STATUS: int = _OFF["wd_status"]
+BAR0_MISS_CNT: int = _OFF["miss_cnt"]
+BAR0_RECOV_CNT: int = _OFF["recov_cnt"]
+BAR0_DISCARD_CNT: int = _OFF["discard_cnt"]
+BAR0_WD_FADE_Q: int = _OFF["wd_fade_q"]
+BAR0_TX_SEQ_LAST: int = _OFF["tx_seq_last"]
+BAR0_GEOMETRY: int = _OFF["geometry"]
+BAR0_ABI_VERSION: int = _OFF["abi_version"]
+BAR0_SHIM_ERR_CNT: int = _OFF["shim_err_cnt"]
 
-_BAR0_RO_REGS = frozenset({BAR0_WD_STATUS, BAR0_MISS_CNT, BAR0_RECOV_CNT, BAR0_DISCARD_CNT})
-_BAR0_ALL_REGS = frozenset(
+BAR0_ABI_VERSION_VAL: int = _BAR0["abi_version"]
+XDMA_FRAME_MAGIC: int = _BAR0["frame_magic"]
+BAR0_CTRL_ENABLE: int = 0x1
+BAR0_CTRL_CLR_COUNTERS: int = 0x2
+BAR0_GEOMETRY_VAL: int = (L << 24) | (RING_SLOTS << 16) | (B << 8) | N_CH
+
+_BAR0_RO_REGS = frozenset(
     {
-        BAR0_CTRL,
-        BAR0_TX_RING_BASE_LO,
-        BAR0_TX_RING_BASE_HI,
-        BAR0_RX_RING_BASE_LO,
-        BAR0_RX_RING_BASE_HI,
-        BAR0_DOORBELL,
         BAR0_WD_STATUS,
         BAR0_MISS_CNT,
         BAR0_RECOV_CNT,
         BAR0_DISCARD_CNT,
+        BAR0_WD_FADE_Q,
+        BAR0_TX_SEQ_LAST,
+        BAR0_GEOMETRY,
+        BAR0_ABI_VERSION,
+        BAR0_SHIM_ERR_CNT,
     }
 )
+_BAR0_ALL_REGS = frozenset(_OFF.values())
 
 
 class Bar0Regs:
-    """Minimal 32-bit BAR0 MMIO register model for XDMA host bring-up."""
+    """32-bit BAR0 MMIO v1.0 register model matching ECO-004 / pcie_xdma_shim.sv."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        n_ch: int = N_CH,
+        block_samples: int = B,
+        latency_samples: int = L,
+        ring_slots: int = RING_SLOTS,
+    ) -> None:
         self._regs: dict[int, int] = {off: 0 for off in _BAR0_ALL_REGS}
+        self._regs[BAR0_ABI_VERSION] = BAR0_ABI_VERSION_VAL
+        self._regs[BAR0_GEOMETRY] = (
+            ((int(latency_samples) & 0xFF) << 24)
+            | ((int(ring_slots) & 0xFF) << 16)
+            | ((int(block_samples) & 0xFF) << 8)
+            | (int(n_ch) & 0xFF)
+        )
         self.doorbell_pulses: int = 0
+        self.clear_pulses: int = 0
 
     def read(self, offset: int) -> int:
         if offset not in _BAR0_ALL_REGS:
@@ -133,6 +199,16 @@ class Bar0Regs:
         if offset in _BAR0_RO_REGS:
             raise PermissionError(f"BAR0 offset 0x{offset:02X} is read-only telemetry")
         val32 = int(value) & 0xFFFFFFFF
+        if offset == BAR0_CTRL:
+            self._regs[BAR0_CTRL] = val32 & BAR0_CTRL_ENABLE
+            if val32 & BAR0_CTRL_CLR_COUNTERS:
+                self.clear_pulses += 1
+                self._regs[BAR0_MISS_CNT] = 0
+                self._regs[BAR0_RECOV_CNT] = 0
+                self._regs[BAR0_DISCARD_CNT] = 0
+                self._regs[BAR0_SHIM_ERR_CNT] = 0
+                self._regs[BAR0_TX_SEQ_LAST] = 0
+            return
         self._regs[offset] = val32
         if offset == BAR0_DOORBELL:
             self.doorbell_pulses += 1
@@ -144,11 +220,17 @@ class Bar0Regs:
         miss_cnt: int,
         recov_cnt: int,
         discard_cnt: int,
+        wd_fade_q: int = 0,
+        tx_seq_last: int = 0,
+        shim_err_cnt: int = 0,
     ) -> None:
-        self._regs[BAR0_WD_STATUS] = int(wd_status) & 0xFFFFFFFF
+        self._regs[BAR0_WD_STATUS] = int(wd_status) & 0x3
         self._regs[BAR0_MISS_CNT] = int(miss_cnt) & 0xFFFFFFFF
         self._regs[BAR0_RECOV_CNT] = int(recov_cnt) & 0xFFFFFFFF
         self._regs[BAR0_DISCARD_CNT] = int(discard_cnt) & 0xFFFFFFFF
+        self._regs[BAR0_WD_FADE_Q] = int(wd_fade_q) & 0xFFFFFFFF
+        self._regs[BAR0_TX_SEQ_LAST] = int(tx_seq_last) & 0xFFFFFFFF
+        self._regs[BAR0_SHIM_ERR_CNT] = int(shim_err_cnt) & 0xFFFFFFFF
 
 
 @dataclass
@@ -340,9 +422,65 @@ def run_host_loop(
     )
 
 
+def pack_h2c_frame(rx_slot_samples_f32: np.ndarray, seq_id: int) -> list[int]:
+    """Pack a host RX slot (n_ch, block_samples) into ECO-004 H2C 32-bit words.
+
+    Word 0 is {XDMA_FRAME_MAGIC, seq_id[15:0]}; words 1..n_ch*block_samples are
+    channel-major (ch * B + smp) with Q1.23 in [31:8], sat in [0], [7:1] == 0.
+    """
+    arr = np.asarray(rx_slot_samples_f32, dtype=np.float32)
+    if arr.ndim != 2:
+        raise ValueError("rx_slot_samples_f32 must be 2-D (n_ch, block_samples)")
+    n_ch, block_samples = arr.shape
+    words: list[int] = [((XDMA_FRAME_MAGIC & 0xFFFF) << 16) | (int(seq_id) & 0xFFFF)]
+    for ch in range(n_ch):
+        for smp in range(block_samples):
+            w, sat = float32_to_dma_word(arr[ch, smp])
+            words.append(w | (1 if sat else 0))
+    return words
+
+
+def unpack_c2h_frame(
+    words: list[int],
+    n_ch: int = N_CH,
+    block_samples: int = B,
+) -> tuple[int, np.ndarray]:
+    """Unpack ECO-004 C2H 32-bit words into (seq_id, float32[n_ch, block_samples])."""
+    expected_len = 1 + n_ch * block_samples
+    if len(words) != expected_len:
+        raise ValueError(f"C2H frame length {len(words)} != expected {expected_len}")
+    hdr = int(words[0]) & 0xFFFFFFFF
+    magic = (hdr >> 16) & 0xFFFF
+    if magic != XDMA_FRAME_MAGIC:
+        raise ValueError(f"bad C2H frame magic 0x{magic:04X} (expected 0x{XDMA_FRAME_MAGIC:04X})")
+    seq_id = hdr & 0xFFFF
+    samples = np.zeros((n_ch, block_samples), dtype=np.float32)
+    idx = 1
+    for ch in range(n_ch):
+        for smp in range(block_samples):
+            samples[ch, smp] = dma_word_to_float32(int(words[idx]) & 0xFFFFFFFF)
+            idx += 1
+    return seq_id, samples
+
+
 def self_test() -> int:
     assert load_pcie_contract()["fallback_count"] == 0
-    # 1. Round-trip Q1.23 <-> DMA word <-> float32 exact for endpoints & zero.
+    bar0_meta = load_bar0_map()
+    assert bar0_meta["fallback_count"] == 0
+    assert bar0_meta["abi_version"] == BAR0_ABI_VERSION_VAL
+    # 1. BAR0 ABI v1.0 identity & CLR_COUNTERS semantics.
+    regs = Bar0Regs()
+    assert regs.read(BAR0_ABI_VERSION) == BAR0_ABI_VERSION_VAL
+    assert regs.read(BAR0_GEOMETRY) == BAR0_GEOMETRY_VAL
+    regs.set_telemetry(wd_status=2, miss_cnt=3, recov_cnt=1, discard_cnt=2, tx_seq_last=0x80000005, shim_err_cnt=0x00010002)
+    regs.write(BAR0_CTRL, BAR0_CTRL_ENABLE | BAR0_CTRL_CLR_COUNTERS)
+    assert regs.read(BAR0_CTRL) == BAR0_CTRL_ENABLE
+    assert regs.read(BAR0_MISS_CNT) == 0
+    assert regs.read(BAR0_RECOV_CNT) == 0
+    assert regs.read(BAR0_DISCARD_CNT) == 0
+    assert regs.read(BAR0_SHIM_ERR_CNT) == 0
+    assert regs.read(BAR0_TX_SEQ_LAST) == 0
+    # 2. Round-trip Q1.23 <-> DMA word <-> float32 exact for endpoints & zero.
     for q in (-DATA_MAX, -1, 0, 1, DATA_MAX):
         w = q123_to_dma_word(q)
         assert (w & 0xFF) == 0
@@ -350,11 +488,20 @@ def self_test() -> int:
         f = dma_word_to_float32(w)
         w2, sat = float32_to_dma_word(f)
         assert not sat and w2 == w
-    # 2. Non-finite clamp -> 0 with sat=True.
+    # 3. C2H/H2C ECO-004 frame pack/unpack round-trip.
+    slot_f32 = np.zeros((N_CH, B), dtype=np.float32)
+    slot_f32[0, 0] = dma_word_to_float32(q123_to_dma_word(12345))
+    slot_f32[N_CH - 1, B - 1] = dma_word_to_float32(q123_to_dma_word(-54321))
+    frame = pack_h2c_frame(slot_f32, 0x1234)
+    assert len(frame) == 1 + N_CH * B
+    seq_out, unpacked = unpack_c2h_frame(frame)
+    assert seq_out == 0x1234
+    assert np.array_equal(unpacked, slot_f32)
+    # 4. Non-finite clamp -> 0 with sat=True.
     for bad in (float("nan"), float("inf"), float("-inf")):
         w, sat = float32_to_dma_word(bad)
         assert w == 0 and sat
-    # 3. Unity passthrough across 24 blocks (>16 ring wraparound), 0 LSB error.
+    # 5. Unity passthrough across 24 blocks (>16 ring wraparound), 0 LSB error.
     rng = np.random.default_rng(42)
     n_blocks = 24
     n_samples = n_blocks * B

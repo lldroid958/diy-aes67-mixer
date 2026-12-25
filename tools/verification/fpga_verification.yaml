@@ -423,6 +423,31 @@
       ]
     },
     {
+      "id": "rtl:pcie_xdma_shim",
+      "type": "rtl",
+      "config": "fpga/sim/targets/pcie_xdma_shim.mk",
+      "rtl": [
+        "fpga/rtl/pcie_insert_wrapper.sv",
+        "fpga/rtl/pcie_xdma_shim.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=pcie_xdma_shim",
+        "MODULE=test_pcie_xdma_shim",
+        "EXTRA_ARGS=\"-Wno-fatal -GN_CH=4\""
+      ],
+      "evidence": [
+        "grep -q \"TB_PCIE_XDMA_SHIM_RESET: PASS\" build/tb_pcie_xdma_shim_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_pcie_xdma_shim.xml"
+      ],
+      "related": [
+        "formal:pcie_insert_wrapper",
+        "formal:pcie_xdma_shim"
+      ]
+    },
+    {
       "id": "rtl:ptp_vcxo_servo",
       "type": "rtl",
       "config": "fpga/sim/targets/ptp_vcxo_servo.mk",
@@ -951,7 +976,48 @@
         "reachable covers"
       ],
       "related": [
-        "rtl:pcie_insert"
+        "rtl:pcie_insert",
+        "rtl:pcie_xdma_shim"
+      ]
+    },
+    {
+      "id": "formal:pcie_xdma_shim",
+      "type": "formal",
+      "config": "fpga/sim/pcie_xdma_shim.sby",
+      "rtl": [
+        "fpga/rtl/pcie_xdma_shim.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "36",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "40",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:pcie_xdma_shim"
       ]
     },
     {

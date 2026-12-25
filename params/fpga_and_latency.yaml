@@ -98,6 +98,16 @@ fpga:
     protocol_published: true
     device_id_and_versioning_required: true
     connector_standard: "TBD (SYZYGY vs 26-pin MDR vs Mini-SAS HD)"
+    dna_manifest:
+      status: LOCKED
+      resolved_by: ECO-003
+      size_bytes: 64
+      magic: "LVDE"
+      crc: "CRC-16/CCITT-FALSE"
+      proto_major: 1
+      max_channels: 32
+      port_label_bytes: 16
+      reserved_bytes: 20
 
 latency_budget_ms:
   status: PENDING_MEASUREMENT

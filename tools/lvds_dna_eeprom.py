@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """LVDS-EXP v1.0 I2C DNA EEPROM image generator & validator CLI (GAP-19).
 
-Implements the out-of-band I2C DNA EEPROM manifest format described in
-docs/16-open-lvds-expansion-and-devkit.md (§5.3 Versioning, Device ID &
-Capability Discovery; §7.4 EEPROM / DNA Image Generator CLI).
+Implements the out-of-band I2C DNA EEPROM manifest format locked by
+eco/ECO-003-lvds-expansion-dna-manifest.md (docs/16 §5.3.1,
+params/fpga_and_latency.yaml `fpga.lvds_expansion.dna_manifest`).
 
 Zero-fallback parameter loading: reads params/clocking.yaml strictly and
 records fallback_count == 0 (AGENTS.md §4.6).
 
-ASSUMPTION: Exact 64-byte big-endian binary layout (offsets 0..63) is not yet
-frozen in an ECO; offsets are tagged below and protected by CRC-16/CCITT-FALSE
-(poly 0x1021, init 0xFFFF) matching fpga/rtl/lvds_expansion_link.sv.
+64-byte big-endian binary layout (offsets 0..63) is frozen by ECO-003 and
+protected by CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) matching
+fpga/rtl/lvds_expansion_link.sv.
 
 CLI:
   python tools/lvds_dna_eeprom.py --generate manifest.yaml --out dna.bin
@@ -36,7 +36,7 @@ except ImportError as exc:
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLOCKING_YAML = REPO_ROOT / "params" / "clocking.yaml"
 
-# ASSUMPTION: 64-byte big-endian EEPROM image layout (docs/16 §5.3 fields).
+# 64-byte big-endian EEPROM image layout (ECO-003 / docs/16 §5.3.1).
 DNA_MAGIC = b"LVDE"
 DNA_SIZE = 64
 DNA_HEADER_SIZE = 62  # bytes 0..61 covered by CRC-16/CCITT-FALSE
@@ -48,7 +48,7 @@ RATE_BIT_48K = 0x01
 RATE_BIT_96K = 0x02
 RATES_MASK_ALLOWED = RATE_BIT_48K | RATE_BIT_96K
 
-# ASSUMPTION: capability flag bit assignments (docs/16 §5.3 `flags` row).
+# Capability flag bit assignments (ECO-003 / docs/16 §5.3.1).
 FLAG_SUPERFRAME_REQ = 1 << 0
 FLAG_INSERT_CAPABLE = 1 << 1
 FLAG_CLK_MASTER_CAP = 1 << 2

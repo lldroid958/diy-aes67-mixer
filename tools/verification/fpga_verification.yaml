@@ -244,6 +244,35 @@
       ]
     },
     {
+      "type": "rtl",
+      "config": "fpga/sim/targets/eth_switch_3port_ptp.mk",
+      "rtl": [
+        "fpga/rtl/eth_switch_3port_ptp.sv",
+        "fpga/rtl/ptp_hw_timestamper.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=eth_switch_3port_ptp",
+        "MODULE=test_eth_switch_3port_ptp",
+        "COMPILE_ARGS=\"-g2012 -Peth_switch_3port_ptp.MAX_FRAME_BYTES=256 -Peth_switch_3port_ptp.MIN_FRAME_BYTES=14 -Peth_switch_3port_ptp.FDB_ENTRIES=4 -Peth_switch_3port_ptp.CNT_W=16\"",
+        "TOPLEVEL=eth_switch_3port_ptp",
+        "MODULE=test_eth_switch_3port_ptp",
+        "COMPILE_ARGS=\"-g2012 -Peth_switch_3port_ptp.MAX_FRAME_BYTES=1522 -Peth_switch_3port_ptp.MIN_FRAME_BYTES=60 -Peth_switch_3port_ptp.FDB_ENTRIES=8 -Peth_switch_3port_ptp.CNT_W=16\""
+      ],
+      "evidence": [
+        "grep -q \"TB_ETH_SWITCH_3PORT_PTP_RESET: PASS\" build/tb_eth_switch_3port_ptp_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_eth_switch_3port_ptp_compact.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_eth_switch_3port_ptp_mtu.xml"
+      ],
+      "id": "rtl:eth_switch_3port_ptp",
+      "related": [
+        "formal:eth_switch_3port_ptp",
+        "formal:ptp_hw_timestamper"
+      ]
+    },
+    {
       "id": "rtl:gate_b1_wrapper",
       "type": "rtl",
       "config": "fpga/sim/targets/gate_b1_wrapper.mk",
@@ -822,6 +851,62 @@
       ]
     },
     {
+      "type": "formal",
+      "config": "fpga/sim/eth_switch_3port_ptp.sby",
+      "rtl": [
+        "fpga/rtl/eth_switch_3port_ptp.sv",
+        "fpga/rtl/ptp_hw_timestamper.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "25",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set MAX_FRAME_BYTES 64 -set MIN_FRAME_BYTES 14 -set FDB_ENTRIES 2 -set CNT_W 4 -set ENABLE_PTP_TS 1 eth_switch_3port_ptp"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set MAX_FRAME_BYTES 64 -set MIN_FRAME_BYTES 14 -set FDB_ENTRIES 2 -set CNT_W 4 -set ENABLE_PTP_TS 1 eth_switch_3port_ptp"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "36",
+          "timeout": "1800",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set MAX_FRAME_BYTES 64 -set MIN_FRAME_BYTES 14 -set FDB_ENTRIES 2 -set CNT_W 4 -set ENABLE_PTP_TS 0 eth_switch_3port_ptp"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "id": "formal:eth_switch_3port_ptp",
+      "related": [
+        "rtl:eth_switch_3port_ptp"
+      ]
+    },
+    {
       "id": "formal:halfband_fir",
       "type": "formal",
       "config": "fpga/sim/halfband_fir.sby",
@@ -1100,6 +1185,61 @@
       ],
       "related": [
         "rtl:pcie_xdma_shim"
+      ]
+    },
+    {
+      "type": "formal",
+      "config": "fpga/sim/ptp_hw_timestamper.sby",
+      "rtl": [
+        "fpga/rtl/ptp_hw_timestamper.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "25",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set CNT_W 4 ptp_hw_timestamper"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set CNT_W 4 ptp_hw_timestamper"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "64",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set CNT_W 4 ptp_hw_timestamper"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "id": "formal:ptp_hw_timestamper",
+      "related": [
+        "rtl:eth_switch_3port_ptp"
       ]
     },
     {

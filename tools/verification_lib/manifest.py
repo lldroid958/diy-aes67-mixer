@@ -3,6 +3,19 @@ import json
 import re
 
 REGISTRY = "tools/verification/fpga_verification.yaml"
+COUNTS = "tools/verification/elaborated.json"
+
+
+def validate_counts(entries, expected):
+    keys = {row["id"] + "/" + task for row in entries if row["type"] == "formal"
+            for task in row["tasks"]}
+    if not isinstance(expected, dict) or set(expected) != keys:
+        raise ValueError("elaborated counts must cover exactly the registered formal tasks")
+    for key, counts in expected.items():
+        if (not isinstance(counts, dict) or set(counts) != {"assert", "assume", "cover"}
+                or any(type(n) is not int or n < 0 for n in counts.values())
+                or not counts["cover" if key.endswith("/cover") else "assert"]):
+            raise ValueError(f"invalid elaborated property counts for {key}")
 
 
 def lines(path):
@@ -89,4 +102,5 @@ def validate(root, plans):
                        set(entry["rtl"]).intersection(t.deps))
         if entry != dict(metadata(root, index[name]), id=name, related=links):
             raise ValueError(f"registry mismatch: {name}")
+    validate_counts(entries, json.loads((root / COUNTS).read_text()))
     return [index[name] for name in names]

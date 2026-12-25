@@ -1,5 +1,12 @@
 # Formal engineering and verification strength ledger
 
+Before solving, compare each task's elaborated Yosys $check cells with
+tools/verification/elaborated.json. The expected assert, assume and cover
+counts are exact per target and task. Inspect properties.txt and counts.json
+for each affected task, explain additions and removals, and request review
+alongside the proof ledger. Never regenerate the baseline on a failing run.
+Equal counts alone cannot establish semantic equivalence.
+
 Review this table together with tools/verification/strength.json (exact
 source inventory including disabled branches and input digests) and the
 matching registry tasks (actual chparam, engines, depths, timeouts).

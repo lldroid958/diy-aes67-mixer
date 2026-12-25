@@ -1,0 +1,172 @@
+{
+  "formal:atomic_ctrl_regbank/bmc": {
+    "assert": 57,
+    "assume": 1,
+    "cover": 13
+  },
+  "formal:atomic_ctrl_regbank/cover": {
+    "assert": 57,
+    "assume": 1,
+    "cover": 13
+  },
+  "formal:atomic_ctrl_regbank/prove": {
+    "assert": 57,
+    "assume": 1,
+    "cover": 13
+  },
+  "formal:biquad_cascade_5band/bmc": {
+    "assert": 75,
+    "assume": 6,
+    "cover": 15
+  },
+  "formal:biquad_cascade_5band/cover": {
+    "assert": 75,
+    "assume": 6,
+    "cover": 15
+  },
+  "formal:channel_meter_and_hit_det/bmc": {
+    "assert": 33,
+    "assume": 1,
+    "cover": 8
+  },
+  "formal:channel_meter_and_hit_det/cover": {
+    "assert": 33,
+    "assume": 1,
+    "cover": 8
+  },
+  "formal:compressor_core/cover": {
+    "assert": 87,
+    "assume": 0,
+    "cover": 9
+  },
+  "formal:compressor_core/prove": {
+    "assert": 87,
+    "assume": 0,
+    "cover": 9
+  },
+  "formal:halfband_fir/bmc": {
+    "assert": 283,
+    "assume": 3,
+    "cover": 8
+  },
+  "formal:halfband_fir/cover": {
+    "assert": 283,
+    "assume": 3,
+    "cover": 8
+  },
+  "formal:halfband_fir/prove": {
+    "assert": 283,
+    "assume": 3,
+    "cover": 8
+  },
+  "formal:lvds_expansion_link/bmc": {
+    "assert": 74,
+    "assume": 2,
+    "cover": 10
+  },
+  "formal:lvds_expansion_link/cover": {
+    "assert": 74,
+    "assume": 2,
+    "cover": 10
+  },
+  "formal:lvds_expansion_link/prove": {
+    "assert": 74,
+    "assume": 2,
+    "cover": 10
+  },
+  "formal:m3a_pilot_top/bmc": {
+    "assert": 39,
+    "assume": 9,
+    "cover": 14
+  },
+  "formal:m3a_pilot_top/cover": {
+    "assert": 39,
+    "assume": 9,
+    "cover": 14
+  },
+  "formal:pcie_insert_wrapper/bmc": {
+    "assert": 73,
+    "assume": 2,
+    "cover": 17
+  },
+  "formal:pcie_insert_wrapper/cover": {
+    "assert": 73,
+    "assume": 2,
+    "cover": 17
+  },
+  "formal:ptp_vcxo_pi_servo/bmc": {
+    "assert": 46,
+    "assume": 3,
+    "cover": 7
+  },
+  "formal:ptp_vcxo_pi_servo/cover": {
+    "assert": 46,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:spi_ctrl_bridge/bmc": {
+    "assert": 68,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:spi_ctrl_bridge/cover": {
+    "assert": 68,
+    "assume": 8,
+    "cover": 7
+  },
+  "formal:spi_ctrl_bridge/prove": {
+    "assert": 68,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:svf_tpt_band/bmc": {
+    "assert": 98,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:svf_tpt_band/cover": {
+    "assert": 98,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:svf_tpt_band/prove": {
+    "assert": 98,
+    "assume": 1,
+    "cover": 7
+  },
+  "formal:tdm8_i2s_framer/bmc": {
+    "assert": 3,
+    "assume": 2,
+    "cover": 4
+  },
+  "formal:tdm8_i2s_framer/cover": {
+    "assert": 3,
+    "assume": 2,
+    "cover": 4
+  },
+  "formal:tdm_crossbar_router/bmc": {
+    "assert": 123,
+    "assume": 3,
+    "cover": 10
+  },
+  "formal:tdm_crossbar_router/cover": {
+    "assert": 123,
+    "assume": 3,
+    "cover": 10
+  },
+  "formal:tdm_crossbar_router/prove": {
+    "assert": 123,
+    "assume": 3,
+    "cover": 10
+  },
+  "formal:unit_failover_crossfader/bmc": {
+    "assert": 23,
+    "assume": 1,
+    "cover": 6
+  },
+  "formal:unit_failover_crossfader/cover": {
+    "assert": 23,
+    "assume": 1,
+    "cover": 6
+  }
+}

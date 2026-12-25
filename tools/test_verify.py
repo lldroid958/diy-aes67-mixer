@@ -47,6 +47,35 @@ class RegistryTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_partial_property_drift(self):
+        import tempfile
+        from verification_lib.preflight import check_counts
+        expected = {"assert": 4, "assume": 1, "cover": 2}
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            for actual in (expected, dict(expected, **{"assert": 2}),
+                           dict(expected, assume=2), dict(expected, cover=1)):
+                (work / "properties.txt").write_text("".join(
+                    f'parameter \\FLAVOR "{kind}"\n' * n for kind, n in actual.items()))
+                if actual == expected:
+                    check_counts(work, "formal:t/bmc", expected)
+                else:
+                    with self.assertRaisesRegex(ValueError, "formal:t/bmc"):
+                        check_counts(work, "formal:t/bmc", expected)
+                self.assertEqual(json.loads((work / "counts.json").read_text()), actual)
+
+    def test_count_inventory(self):
+        from verification_lib.manifest import validate_counts, COUNTS
+        entries = json.loads((ROOT / REGISTRY).read_text())["targets"]
+        baseline = json.loads((ROOT / COUNTS).read_text())
+        validate_counts(entries, baseline)
+        key, row = baseline.popitem()
+        for invalid in (baseline, dict(baseline, stale=row),
+                        {**baseline, key: dict(row, cover=True)}):
+            with self.assertRaises(ValueError):
+                validate_counts(entries, invalid)
+        self.assertIn(COUNTS, ci_plan.SHARED_DEPS)
+
     def test_elaboration_cannot_drop_obligations(self):
         from verification_lib.preflight import property_counts
         import tempfile

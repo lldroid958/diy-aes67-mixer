@@ -33,7 +33,7 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 - If modifying `benchmarks/stm32h723-dsp/`, keep `host_test.c` passing (`COVERAGE OK`).
 
 ## 4. Handoff & Verification Rules
-1. **Check live PRs & keep the handoff tracker conflict-free (`eco/HANDOFF_TRACKER.md`):** Before issuing or checking in any external-agent handoff, check `gh pr list --state open` (live source of truth for open work), `eco/HANDOFF_TRACKER.md`, and `eco/BACKLOG.md` to ensure no overlap. **Do not** edit `eco/HANDOFF_TRACKER.md` inside feature PRs (parallel feature branches editing it cause stale views on `main` and merge conflicts); instead, update `eco/HANDOFF_TRACKER.md` only in dedicated tracker-sync PRs (or post-merge).
+1. **Check live PRs & keep the handoff tracker current and conflict-free (`eco/HANDOFF_TRACKER.md`):** Before issuing or checking in any external-agent handoff, check `gh pr list --state open` (live source of truth for open work), `eco/HANDOFF_TRACKER.md`, and `eco/BACKLOG.md` to ensure no overlap. Update `eco/HANDOFF_TRACKER.md` at each lifecycle transition (`DRAFTED` → `HANDED_OFF` → `IN_REVIEW` → `PR_OPEN` → `MERGED`). **Do not** edit `eco/HANDOFF_TRACKER.md` inside feature PRs (parallel feature branches editing it cause stale views on `main` and merge conflicts); instead, publish tracker updates via dedicated tracker-sync PRs (or post-merge).
 2. **Local handoff briefs (`handoff/`):** Use `git worktree list --porcelain` to locate the worktree on `refs/heads/main`. Store per-task briefs (`handoff/qwen-task-<N>-<slug>.md`, copied from `handoff/TEMPLATE.md`) there and keep new briefs untracked unless the user explicitly requests publication.
 3. **Required brief contents:** State the full public repo URL (`https://github.com/lldroid958/diy-aes67-mixer`), the pinned `origin/main` SHA, `main`-only dependencies (no unmerged branches or sibling tasks), exact assigned paths, protected layers, `# ASSUMPTION:` tagging for non-repo values, zero-fallback `params/*.yaml` loading, and exact verification commands.
 4. **Local Qwen authoring:** Give each task a fresh detached worktree at the recorded `origin/main` commit. Qwen may edit only its assigned files, run native Python, Icarus, and other relevant local tools, and fix failures there. Qwen must leave changes uncommitted and unstaged, and report changed paths, commands run, outcomes, and omissions. No staging, commits, pushes, PRs, merges, or changes to other worktrees by Qwen.
@@ -81,8 +81,9 @@ Before feature pushes run `python tools/check_params.py` and
 (`build\verify-env\Scripts\python.exe` when present).
 Use `git config --local core.hooksPath .githooks` after checking existing hooks;
 when `.githooks` is enabled, `git push` runs both checks automatically in
-`build/verify-env`, so you do not need to rerun them manually right before
-pushing unless debugging.
+`build/verify-env` (resolving `build/verify-env` and `build/cad/oss-cad-suite`
+from the primary repo root when pushing from a linked worktree), so you do not
+need to rerun them manually right before pushing unless debugging.
 Quick runs unit tests and preflight only. Do not run a full matrix locally
 before a commit or push. Shared tooling edits need no local Verilator bridge.
 Use a specific local formal or Icarus target when debugging it.

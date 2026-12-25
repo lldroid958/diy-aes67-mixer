@@ -15,12 +15,22 @@ do
     check=1
 done
 [ "$check" = 1 ] || exit 0
-if [ -x build/verify-env/Scripts/python.exe ]; then
-    export PATH="$PWD/build/verify-env/Scripts:$PWD/build/cad/oss-cad-suite/bin:$PWD/build/cad/oss-cad-suite/lib:$PATH"
-    export VERILATOR_ROOT="$PWD/build/cad/oss-cad-suite/share/verilator"
+root="$PWD"
+if [ ! -d "$root/build/verify-env" ]; then
+    common="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+    if [ -n "$common" ]; then
+        common_parent="$(cd "$common/.." 2>/dev/null && pwd || true)"
+        if [ -n "$common_parent" ] && [ -d "$common_parent/build/verify-env" ]; then
+            root="$common_parent"
+        fi
+    fi
+fi
+if [ -x "$root/build/verify-env/Scripts/python.exe" ]; then
+    export PATH="$root/build/verify-env/Scripts:$root/build/cad/oss-cad-suite/bin:$root/build/cad/oss-cad-suite/lib:$PATH"
+    export VERILATOR_ROOT="$root/build/cad/oss-cad-suite/share/verilator"
     export PYTHONUTF8=1
-elif [ -x build/verify-env/bin/python ]; then
-    export PATH="$PWD/build/verify-env/bin:$PWD/build/cad/oss-cad-suite/bin:$PATH"
+elif [ -x "$root/build/verify-env/bin/python" ]; then
+    export PATH="$root/build/verify-env/bin:$root/build/cad/oss-cad-suite/bin:$PATH"
 fi
 python tools/check_params.py
 python tools/verify.py check --level quick

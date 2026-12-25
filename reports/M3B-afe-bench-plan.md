@@ -78,6 +78,8 @@
 | TDM capture (FPGA dev board or LA w/ TDM decode) | dBFS peaks, noise floor, clip flags | 24-bit, 48 kHz, sample-accurate |
 | Thermal camera / thermocouple | feed-resistor & coil temperature rise | ±2 K |
 
+> **Instrumentation & Outsourcing Decision (2026-12-25):** Preamp selection (`GAP-06`) may proceed analytically from vendor datasheets and `tools/sim_afe_noise_budget.py` without an upfront APx bench sweep. APx / freelancer outsourcing is **skipped** for `M3B` so outsourcing budget stays reserved for `wmas-spec` `M3-RF-1` calibrated RF characterization. Before spinning the 16-channel mainboard PCB, the 1–2 ch `M3B` coupon will still be sanity-checked locally using: (1) the on-board `TLV320ADC5140` + shielded `150 Ω` jig + FFT at high gain (`60 dB`) for EIN, (2) a standard oscilloscope + HV probe for `+48 V` discharge timing (`T3`, closing the `GAP-13` UI lock window) and relay click/pop (`T4`), and (3) a QuantAsylum QA403 or balanced pro audio interface looped into `ADC5140` for H-pad insertion loss and `+24 dBu` headroom (`T1`). Full APx sweeps are deferred unless publishable `< -110 dB` spec-sheet THD+N/CMRR figures are later required.
+
 ---
 
 ## 3. T1 — H-Pad Insertion Loss, Z_in, CMRR, +24 dBu THD+N
@@ -247,6 +249,7 @@ maintainer's normal params PR (this report changes no params).
 
 - **M3B coupon:** `PENDING` (Designed → Bench-tested requires T1–T4 evidence)
 - **GAP-06:** `OPEN` → decision `PENDING_MEASUREMENT`
+- **Instrumentation & Outsourcing (2026-12-25):** APx/outsourcing waived for `M3B` coupon; local scope + `ADC5140`/QA403 sanity check required before 16-ch PCB (see §2 note).
 - **Known model limitations:** single-pole phantom RC ignores clamp diodes/mic reservoir;
   6263/PGA2500 two-parameter fits ±~1 dB between anchors; ADC unweighted floor assumes
   white noise; PGA2500 unity noise assumed; 5171 grid penalty from one published point.

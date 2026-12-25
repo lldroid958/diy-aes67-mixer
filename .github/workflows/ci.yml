@@ -210,7 +210,7 @@ jobs:
     steps:
       - id: rtl-cache
         name: Restore RTL pass stamp
-        if: inputs.force_all != true && github.event_name != 'schedule' && github.event_name != 'pull_request'
+        if: inputs.force_all != true && github.event_name != 'schedule'
         uses: actions/cache@v4
         with:
           path: .ci-cache/rtl-${{ matrix.target }}.ok
@@ -259,7 +259,7 @@ jobs:
           path: build/verification
           if-no-files-found: error
       - name: Save RTL pass stamp (uncached sweep)
-        if: inputs.force_all == true || github.event_name == 'schedule' || github.event_name == 'pull_request'
+        if: inputs.force_all == true || github.event_name == 'schedule'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -293,7 +293,7 @@ jobs:
     steps:
       - id: formal-cache
         name: Restore formal pass stamp
-        if: inputs.force_all != true && github.event_name != 'schedule' && github.event_name != 'pull_request'
+        if: inputs.force_all != true && github.event_name != 'schedule'
         uses: actions/cache@v4
         with:
           path: .ci-cache/formal-${{ matrix.target }}.ok
@@ -349,7 +349,7 @@ jobs:
             build/mutations
           if-no-files-found: error
       - name: Save formal pass stamp (uncached sweep)
-        if: inputs.force_all == true || github.event_name == 'schedule' || github.event_name == 'pull_request'
+        if: inputs.force_all == true || github.event_name == 'schedule'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

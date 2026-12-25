@@ -1,6 +1,33 @@
 {
   "targets": [
     {
+      "type": "rtl",
+      "config": "fpga/sim/targets/aes67_rtp_l24_engine.mk",
+      "rtl": [
+        "fpga/rtl/aes67_rtp_l24_engine.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=aes67_rtp_l24_engine",
+        "MODULE=test_aes67_rtp_l24_engine",
+        "COMPILE_ARGS=\"-g2012 -Paes67_rtp_l24_engine.N_CH=4 -Paes67_rtp_l24_engine.SPP=4 -Paes67_rtp_l24_engine.JB_SLOTS=4 -Paes67_rtp_l24_engine.CNT_W=16\"",
+        "TOPLEVEL=aes67_rtp_l24_engine",
+        "MODULE=test_aes67_rtp_l24_engine",
+        "COMPILE_ARGS=\"-g2012 -Paes67_rtp_l24_engine.N_CH=8 -Paes67_rtp_l24_engine.SPP=48 -Paes67_rtp_l24_engine.JB_SLOTS=8 -Paes67_rtp_l24_engine.CNT_W=16\""
+      ],
+      "evidence": [
+        "grep -q \"TB_AES67_RTP_L24_RESET: PASS\" build/tb_aes67_rtp_l24_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_aes67_rtp_l24_compact.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_aes67_rtp_l24_8x48.xml"
+      ],
+      "id": "rtl:aes67_rtp_l24_engine",
+      "related": [
+        "formal:aes67_rtp_l24_engine"
+      ]
+    },
+    {
       "id": "rtl:atomic_ctrl_regbank",
       "type": "rtl",
       "config": "fpga/sim/targets/atomic_ctrl_regbank.mk",
@@ -519,6 +546,61 @@
       ],
       "related": [
         "formal:unit_failover_crossfader"
+      ]
+    },
+    {
+      "type": "formal",
+      "config": "fpga/sim/aes67_rtp_l24_engine.sby",
+      "rtl": [
+        "fpga/rtl/aes67_rtp_l24_engine.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "35",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 2 -set SPP 2 -set JB_SLOTS 4 -set CNT_W 4 aes67_rtp_l24_engine"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 2 -set SPP 2 -set JB_SLOTS 4 -set CNT_W 4 aes67_rtp_l24_engine"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "60",
+          "timeout": "1800",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 2 -set SPP 2 -set JB_SLOTS 4 -set CNT_W 4 aes67_rtp_l24_engine"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "id": "formal:aes67_rtp_l24_engine",
+      "related": [
+        "rtl:aes67_rtp_l24_engine"
       ]
     },
     {

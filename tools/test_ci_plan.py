@@ -270,20 +270,29 @@ class TestCIPlan(unittest.TestCase):
         self.assertEqual(triggers["schedule"], [{"cron": "0 20 */6 * *"}])
 
         jobs = doc["jobs"]
+        planner = next(s for s in jobs["plan"]["steps"] if s.get("id") == "plan")
+        self.assertIn('--force-all "${{ github.event_name == \'pull_request\' ||', planner["run"])
         self.assertIn("rtl-tier1", jobs)
         self.assertIn("rtl-formal", jobs)
         self.assertIn("plan", jobs)
         self.assertIn("pdf", jobs)
 
         for run_job in ("rtl-tier1-run", "rtl-formal-run"):
+            self.assertEqual(jobs[run_job]["runs-on"], "ubuntu-24.04")
             steps = jobs[run_job]["steps"]
             restore_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache@")]
             save_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache/save@")]
             self.assertEqual(len(restore_steps), 1, f"{run_job} expected 1 cache restore step")
+            history = [s for s in save_steps if s["with"]["path"] == "build/verification/history.jsonl"]
+            self.assertEqual(len(history), 1)
+            self.assertIn("matrix.cache_key", history[0]["with"]["key"])
+            save_steps = [s for s in save_steps if s not in history]
             self.assertEqual(len(save_steps), 1, f"{run_job} expected 1 cache save step")
             restore_if = restore_steps[0].get("if", "")
             self.assertIn("force_all", restore_if)
             self.assertIn("schedule", restore_if)
+            self.assertIn("github.event_name != 'pull_request'", restore_if)
+            self.assertIn("github.event_name == 'pull_request'", save_steps[0]["if"])
             self.assertTrue(
                 save_steps[0].get("continue-on-error"),
                 f"{run_job} cache/save must set continue-on-error: true",

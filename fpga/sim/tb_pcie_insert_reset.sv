@@ -10,10 +10,10 @@
 // -----------------------------------------------------------------------------
 `timescale 1ns/1ps
 
-module tb_pcie_insert_reset;
+module tb_pcie_insert_reset #(parameter integer NC1 = 32);
 
   localparam integer NC0 = 4,  NW0 = NC0*8;
-  localparam integer NC1 = 32, NW1 = NC1*8;
+  localparam integer NW1 = NC1*8;
   localparam integer L = 20, B = 8, R = 4;
   localparam integer U = 1073741824;
 
@@ -180,7 +180,7 @@ module tb_pcie_insert_reset;
              recov1_pulse, rx1_discard, tx1_valid, tx1_data,
              dut1.st, dut1.a_cur, dut1.smp_cnt, dut1.started, dut1.j_cnt, dut1.play_blk,
              dut1.tx_j, dut1.tx_blk, dut1.wr_ptr, dut1.stg_wc, dut1.hold_q[0],
-             dut1.dry_mem[0][0], dut1.dry_mem[19][31], dut1.slot_valid[0]}) === 1'bx) begin
+             dut1.dry_mem[0][0], dut1.dry_mem[19][NC1-1], dut1.slot_valid[0]}) === 1'bx) begin
         errors = errors + 1; $display("FAIL: DUT1 X/Z propagation @%0t", $time);
       end
     end
@@ -340,6 +340,41 @@ module tb_pcie_insert_reset;
       g = 0;
       while (oc1 < n && g < 4000000) begin @(posedge clk); g = g + 1; end
       if (oc1 < n) begin errors = errors + 1; $display("FAIL: out1 timeout oc1=%0d exp=%0d @%0t", oc1, n, $time); end
+    end
+  endtask
+
+  task automatic restart1(input integer beat, input integer eligible);
+    integer n, replacement;
+    begin
+      do_reset;
+      for (n = 0; n < B; n = n + 1) send1(n);
+      // At sample B only sequence zero may commit. Both replacements map to slot zero.
+      replacement = eligible ? 0 : 4;
+      repeat (beat-1) rxw1(-123, 16'h8000, 0);
+      rxw1(100, replacement, 0);
+      if (rx1_discard !== 1'b1 || dut1.stg_wc !== 1 ||
+          dut1.stg_seq !== replacement[15:0] || dut1.stg_word[0] !== 24'd100 ||
+          dut1.slot_valid[0] !== 1'b0) begin
+        errors = errors + 1;
+        $display("FAIL: restart beat=%0d eligible=%0d discard=%b", beat, eligible, rx1_discard);
+      end
+      @(negedge clk);
+      if (rx1_discard !== 1'b0 || disc1 !== 1) begin
+        errors = errors + 1; $display("FAIL: restart pulse count=%0d", disc1);
+      end
+      for (n = 1; n < NW1; n = n + 1) rxw1(100+n, replacement, n == NW1-1);
+      if (rx1_discard !== !eligible || dut1.slot_valid[0] !== eligible[0] ||
+          dut1.stg_wc !== 0) begin
+        errors = errors + 1; $display("FAIL: replacement completion eligible=%0d", eligible);
+      end
+      @(negedge clk);
+      if (disc1 !== 2-eligible || rx1_discard !== 1'b0) begin
+        errors = errors + 1; $display("FAIL: total discard count=%0d", disc1);
+      end
+      if (eligible) for (n = 0; n < NW1; n = n + 1)
+        if (dut1.rx_word[0][n] !== 100+n) begin
+          errors = errors + 1; $display("FAIL: replacement data word=%0d", n);
+        end
     end
   endtask
 
@@ -544,6 +579,32 @@ module tb_pcie_insert_reset;
         end
     end
     chk_known;
+
+    // a_disc_det counterexample scaled to the production block width.
+    // No samples have been sent, so the incoming sequence cannot commit.
+    do_reset;
+    rx1_valid = 1'b1;
+    rx1_seq = 16'h8000;
+    repeat (NW1-1) @(negedge clk);
+    rx1_seq = 16'd0;
+    @(negedge clk);
+    if (rx1_discard !== 1'b1 || dut1.stg_wc !== 1) begin
+      errors = errors + 1;
+      $display("FAIL: abandoned partial block must pulse discard and restart staging");
+    end
+    rx1_valid = 1'b0;
+    @(negedge clk);
+    if (rx1_discard !== 1'b0) begin
+      errors = errors + 1;
+      $display("FAIL: discard must clear after one cycle");
+    end
+
+    // Early, eighth and production final beat, both window outcomes.
+    for (i = 0; i < 2; i = i + 1) begin
+      restart1(4, i);
+      restart1(8, i);
+      if (NW1 != 8) restart1(NW1, i);
+    end
 
     if (errors == 0) $display("TB_PCIE_INSERT_RESET: PASS (0 errors)");
     else             $display("TB_PCIE_INSERT_RESET: FAIL (%0d errors)", errors);

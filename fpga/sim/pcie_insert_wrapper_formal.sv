@@ -3,13 +3,9 @@
 //   harness for pcie_insert_wrapper (GAP-11 Phase 1 PCIe insert, frozen contract
 //   fpga/golden/contracts/pcie_insert_wrapper.yaml).
 //
-// ATTACHMENT: the frozen RTL has NO `ifdef FORMAL hook and must NOT be edited,
-//   so this file is a TOP-LEVEL WRAPPER (m3a_pilot_top_formal.sv precedent) that
-//   instantiates the DUT at fast-formal geometry, plus a property module
-//   pcie_insert_props attached with SystemVerilog `bind`.  `bind` elaborates the
-//   property instance INSIDE the DUT scope, so internal state is observed through
-//   ordinary port connections -- NO dut.* hierarchical references (yosys#647).
-//
+// The PCIE_INSERT_PROPERTIES hook attaches the observer in DUT scope.
+// Its ports preserve the original bind connections and sample both ready inputs.
+
 // Fast-formal geometry (MUST match the wrapper instantiation below; B and L stay
 //   at their frozen contract values): N_CH=1, B=8, L=20, DRY_L=20, R=4,
 //   RX_SLOTS=4, RX_SEQ_BITS=16.  32x32 numeric bit-exactness is Tier-1 cocotb
@@ -43,7 +39,7 @@
 // the fast-formal geometry above (N_CH=1 => JW=3, KW=2, SW=2, RXW=3, DPW=5).
 // =============================================================================
 module pcie_insert_props (
-    input wire logic        clk,
+    input wire logic        clk, y_ready, dma_tx_ready,
     input wire logic        rst,
     // handshakes / control (DUT internals, plain nets)
     input wire logic        in_fire, out_fire, tx_fire, rx_fire,
@@ -93,6 +89,9 @@ module pcie_insert_props (
   localparam logic [1:0] K_END   = R - 1;          // 3
   localparam logic [2:0] J_LAST  = B - 1;          // 7
   localparam logic [2:0] RX_LAST = 8 - 1;          // N_CH*B - 1 = 7
+
+  wire restart_rx = rx_fire && stg_wc != 0 && dma_rx_seq != stg_seq;
+  wire reject_full = rx_fire && stg_wc == RX_LAST && dma_rx_seq == stg_seq && !rx_commit_ok;
 
   reg f_pv = 1'b0;
   reg f_seen_dry = 1'b0;
@@ -228,7 +227,12 @@ module pcie_insert_props (
         a_txv_det: assert (dma_tx_valid == ($past(in_fire) ? 1'b1
                                        : ($past(tx_fire) ? 1'b0 : $past(dma_tx_valid))));
         a_disc_det: assert (dma_rx_discard
-                            == $past(rx_fire && stg_wc == RX_LAST && !rx_commit_ok));
+                            == $past(restart_rx || reject_full));
+        if ($past(restart_rx)) begin
+          a_restart_first: assert (stg_wc == 1 && stg_seq == $past(dma_rx_seq));
+          a_restart_atomic: assert ($stable(f_slot_valid) && $stable(f_slot_seq)
+                                    && $stable(f_slot_arr));
+        end
       end
 
       // AXI-Stream master stability under backpressure
@@ -263,6 +267,11 @@ module pcie_insert_props (
       c_miss:        cover (miss_pulse && out_fire);
       c_recov:       cover (recov_pulse && out_fire);
       c_discard:     cover (dma_rx_discard);
+      c_reject_full: cover (dma_rx_discard && $past(!rst && reject_full));
+      c_restart4_in: cover (restart_rx && stg_wc == 3 && rx_commit_ok);
+      c_restart4_out: cover (restart_rx && stg_wc == 3 && !rx_commit_ok);
+      c_restart8_in: cover (restart_rx && stg_wc == RX_LAST && rx_commit_ok);
+      c_restart8_out: cover (restart_rx && stg_wc == RX_LAST && !rx_commit_ok);
       c_stall:       cover (y_valid && !y_ready);
       c_prefix:      cover (out_fire && smp_cnt <= L);
     end
@@ -274,37 +283,6 @@ module pcie_insert_props (
 endmodule
 
 // =============================================================================
-// Bind the property module into every pcie_insert_wrapper instance.  All
-// connections are plain nets, constant-index selects, or concatenations --
-// elaborated in the DUT scope (no hierarchical references).
-// =============================================================================
-bind pcie_insert_wrapper pcie_insert_props u_props (
-    .clk(clk), .rst(rst),
-    .in_fire(in_fire), .out_fire(out_fire), .tx_fire(tx_fire), .rx_fire(rx_fire),
-    .smp_cnt(smp_cnt), .started(started), .j_cnt(j_cnt), .play_blk(play_blk),
-    .tx_j(tx_j), .tx_blk(tx_blk), .wr_ptr(wr_ptr),
-    .st(st), .k(k), .a_start(a_start), .a_cur(a_cur),
-    .boundary(boundary), .blk_ok(blk_ok), .live(live),
-    .rd_slot(rd_slot), .stg_wc(stg_wc), .stg_seq(stg_seq),
-    .rx_commit_ok(rx_commit_ok), .dma_rx_seq(dma_rx_seq),
-    .f_slot_valid({slot_valid[3], slot_valid[2], slot_valid[1], slot_valid[0]}),
-    .f_slot_seq({slot_seq[3], slot_seq[2], slot_seq[1], slot_seq[0]}),
-    .f_slot_arr({slot_arr[3], slot_arr[2], slot_arr[1], slot_arr[0]}),
-    .f_dry_flat({dry_mem[19][0], dry_mem[18][0], dry_mem[17][0], dry_mem[16][0],
-                 dry_mem[15][0], dry_mem[14][0], dry_mem[13][0], dry_mem[12][0],
-                 dry_mem[11][0], dry_mem[10][0], dry_mem[9][0],  dry_mem[8][0],
-                 dry_mem[7][0],  dry_mem[6][0],  dry_mem[5][0],  dry_mem[4][0],
-                 dry_mem[3][0],  dry_mem[2][0],  dry_mem[1][0],  dry_mem[0][0]}),
-    .hold0(hold_q[0]), .wet_sel0(wet_sel[0]), .x_cl0(x_clamped[0]),
-    .y_out(y_out), .sat_flag0(sat_flag[0]), .y_valid(y_valid), .x_ready(x_ready),
-    .dma_tx_data(dma_tx_data), .dma_tx_smp(dma_tx_smp), .dma_tx_blk(dma_tx_blk),
-    .dma_tx_last(dma_tx_last), .dma_tx_valid(dma_tx_valid),
-    .dma_rx_ready(dma_rx_ready), .dma_rx_discard(dma_rx_discard),
-    .wd_state(wd_state), .wd_a_q(wd_a_q),
-    .miss_pulse(miss_pulse), .recov_pulse(recov_pulse)
-);
-
-// =============================================================================
 // Top-level formal wrapper: free stimulus + DUT at fast-formal geometry.
 // =============================================================================
 module pcie_insert_wrapper_formal (
@@ -314,23 +292,23 @@ module pcie_insert_wrapper_formal (
   // Fast config -- B and L frozen; N_CH reduced for formal tractability.
   localparam int NC = 1, B = 8, L = 20, DRY_L = 20, R = 4, RX_SLOTS = 4, SEQW = 16;
 
-  // ---- free stimulus (undriven regs => $anyseq) -----------------------------
-  reg  [NC*24-1:0] x_in;
-  reg              x_valid;
+  // ---- free stimulus (independent symbolic environment inputs) -----------------------------
+  (* anyseq *) reg  [NC*24-1:0] x_in;
+  (* anyseq *) reg              x_valid;
   wire             x_ready;
   wire [NC*24-1:0] y_out;
   wire [NC-1:0]    sat_flag;
   wire             y_valid;
-  reg              y_ready;
+  (* anyseq *) reg              y_ready;
   wire [NC*32-1:0] dma_tx_data;
   wire [2:0]       dma_tx_smp;
   wire [SEQW-1:0]  dma_tx_blk;
   wire             dma_tx_last, dma_tx_valid;
-  reg              dma_tx_ready;
-  reg  [31:0]      dma_rx_data;
-  reg              dma_rx_sat;
-  reg  [SEQW-1:0]  dma_rx_seq;
-  reg              dma_rx_last, dma_rx_valid;
+  (* anyseq *) reg              dma_tx_ready;
+  (* anyseq *) reg  [31:0]      dma_rx_data;
+  (* anyseq *) reg              dma_rx_sat;
+  (* anyseq *) reg  [SEQW-1:0]  dma_rx_seq;
+  (* anyseq *) reg              dma_rx_last, dma_rx_valid;
   wire             dma_rx_ready;
   wire [1:0]       wd_state;
   wire [31:0]      wd_a_q;

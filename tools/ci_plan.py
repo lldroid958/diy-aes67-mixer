@@ -19,8 +19,19 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CACHE_VERSION = "v1"
-SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py")
+if __package__:
+    from .verification_lib.strength import verify_strength
+    from .verification_lib.manifest import REGISTRY, validate
+else:
+    from verification_lib.strength import verify_strength
+    from verification_lib.manifest import REGISTRY, validate
+
+CACHE_VERSION = "v3"
+SHARED_DEPS = (".github/workflows/ci.yml", "tools/ci_plan.py", REGISTRY, "tools/verification_lib/manifest.py", "tools/verify.py", "tools/verification_lib/preflight.py", "tools/verification/policies.yaml",
+               "tools/verification_lib/simulator.py", "tools/verification_lib/formal.py",
+               "tools/verification_lib/results.py", "tools/verification_lib/metrics.py",
+               "tools/verification_lib/regression.py", "tools/verify_config.py",
+               "tools/verification/toolchain.yaml")
 IGNORED_TOP_DIRS = frozenset({"build", ".ci-cache", "__pycache__", ".git"})
 
 _MAKE_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(.*)$")
@@ -540,9 +551,13 @@ def discover_rtl_targets(repo_root: Path) -> list[TargetPlan]:
 def discover_formal_targets(repo_root: Path) -> list[TargetPlan]:
     sim_dir = repo_root / "fpga" / "sim"
     plans: list[TargetPlan] = []
-    for sby_path in sorted(sim_dir.glob("*.sby")):
+    for sby_path in sorted(sim_dir.rglob("*.sby")):
+        if sby_path.parent != sim_dir:
+            raise ValueError(f"unregistered nested formal configuration: {sby_path}")
         target = sby_path.stem
         deps = parse_sby_target(sby_path, repo_root)
+        if target == "atomic_ctrl_regbank" and (repo_root / "tools/mutations.py").exists():
+            deps.add("tools/mutations.py")
         gen_comp_luts = "fpga/sim/gen_comp_luts.py" in deps
         meta = {"toolset": "formal", "gen_comp_luts": gen_comp_luts}
         hash16 = compute_target_hash("formal", target, deps, repo_root, metadata=meta)
@@ -630,9 +645,18 @@ def build_plan(
 ) -> dict[str, object]:
     rtl_targets = discover_rtl_targets(repo_root)
     formal_targets = discover_formal_targets(repo_root)
+    verify_strength(repo_root, formal_targets)
+    ordered = validate(repo_root, rtl_targets + formal_targets)
+    rtl_targets = [t for t in ordered if t.suite == "rtl"]
+    formal_targets = [t for t in ordered if t.suite == "formal"]
     if changed_files is None and not force_all and event == "pull_request" and base_ref:
         changed_files = detect_changed_files(repo_root, base_ref)
     flags = compute_run_flags(event, force_all, changed_files, rtl_targets, formal_targets)
+    if event == "pull_request" and not force_all and changed_files is not None:
+        paths = {p.replace(chr(92), "/") for p in changed_files}
+        rtl_targets = [t for t in rtl_targets if paths.intersection(t.deps)]
+        formal_targets = [t for t in formal_targets if paths.intersection(t.deps)]
+        flags.update(run_rtl=bool(rtl_targets), run_formal=bool(formal_targets))
     return {
         **flags,
         "rtl_matrix": {"include": [t.to_matrix_entry() for t in rtl_targets]},

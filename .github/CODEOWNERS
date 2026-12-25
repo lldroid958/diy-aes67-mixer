@@ -5,3 +5,8 @@
 /fpga/golden/ @lldroid958 @millenniavc-a11y
 /params/ @lldroid958 @millenniavc-a11y
 /docs/13-fpga-dsp-rtl-acceptance-standards.md @lldroid958 @millenniavc-a11y
+
+# Formal strength, registry and toolchain policy review
+/tools/verification/ @lldroid958 @millenniavc-a11y
+/tools/verification_lib/ @lldroid958 @millenniavc-a11y
+/tools/verify.py @lldroid958 @millenniavc-a11y

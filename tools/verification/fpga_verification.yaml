@@ -1,0 +1,1165 @@
+{
+  "targets": [
+    {
+      "id": "rtl:atomic_ctrl_regbank",
+      "type": "rtl",
+      "config": "fpga/sim/targets/atomic_ctrl_regbank.mk",
+      "rtl": [
+        "fpga/rtl/atomic_ctrl_regbank.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_ATOMIC_CTRL_REGBANK: PASS\" build/tb_atomic_ctrl_regbank.log"
+      ],
+      "related": [
+        "formal:atomic_ctrl_regbank"
+      ]
+    },
+    {
+      "id": "rtl:cascade",
+      "type": "rtl",
+      "config": "fpga/sim/targets/cascade.mk",
+      "rtl": [
+        "fpga/rtl/biquad_cascade_5band.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=biquad_cascade_5band",
+        "MODULE=test_tier1_cascade",
+        "EXTRA_ARGS=\"-Wno-fatal\"",
+        "TOPLEVEL=biquad_cascade_5band",
+        "MODULE=test_tier1_cascade",
+        "EXTRA_ARGS=\"-GNUM_CHANNELS=2 -Wno-fatal\""
+      ],
+      "evidence": [
+        "python3 fpga/sim/check_cocotb_xml.py build/results_cascade.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_cascade_tdm.xml"
+      ],
+      "related": [
+        "formal:biquad_cascade_5band"
+      ]
+    },
+    {
+      "id": "rtl:channel_meter_and_hit_det",
+      "type": "rtl",
+      "config": "fpga/sim/targets/channel_meter_and_hit_det.mk",
+      "rtl": [
+        "fpga/rtl/channel_meter_and_hit_det.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=channel_meter_and_hit_det",
+        "MODULE=test_channel_meter_and_hit_det",
+        "COMPILE_ARGS=\"-g2012 -Pchannel_meter_and_hit_det.NUM_CHANNELS=4\"",
+        "TOPLEVEL=channel_meter_and_hit_det",
+        "MODULE=test_channel_meter_and_hit_det",
+        "COMPILE_ARGS=\"-g2012 -Pchannel_meter_and_hit_det.NUM_CHANNELS=4 -Pchannel_meter_and_hit_det.HIT_CNT_W=8 -Pchannel_meter_and_hit_det.REFRACTORY_SAMPLES=12\""
+      ],
+      "evidence": [
+        "grep -q \"TB_CHANNEL_METER_RESET: PASS\" build/tb_channel_meter_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_channel_meter.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_channel_meter_fast.xml"
+      ],
+      "related": [
+        "formal:channel_meter_and_hit_det"
+      ]
+    },
+    {
+      "id": "rtl:comp",
+      "type": "rtl",
+      "config": "fpga/sim/targets/comp.mk",
+      "rtl": [
+        "fpga/rtl/compressor_core.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=compressor_core",
+        "MODULE=test_tier1_comp",
+        "EXTRA_ARGS=\"+incdir+$(CURDIR)/fpga/rtl -Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_COMP_RESET: PASS\" build/tb_comp_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_comp.xml"
+      ],
+      "related": [
+        "formal:compressor_core",
+        "formal:m3a_pilot_top"
+      ]
+    },
+    {
+      "id": "rtl:crossbar_a",
+      "type": "rtl",
+      "config": "fpga/sim/targets/crossbar_a.mk",
+      "rtl": [
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TESTCASE=test_unity_passthrough,test_bus_summing_headroom",
+        "TOPLEVEL=tdm_crossbar_router",
+        "MODULE=test_tier1_crossbar",
+        "EXTRA_ARGS=\"-Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_CROSSBAR_RESET: PASS\" build/tb_crossbar_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_crossbar_a.xml"
+      ],
+      "related": [
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:crossbar_b",
+      "type": "rtl",
+      "config": "fpga/sim/targets/crossbar_b.mk",
+      "rtl": [
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TESTCASE=test_silence_dc_idle,test_gained_sparse_random,test_overdrive_saturation,test_atomic_mid_block_commit,test_multi_commit_sequence,test_crossfade_dc_swap_steps,test_watchdog_ramp,test_backpressure_integrity,test_reset_midstream,test_input_clamp,test_hard_mute",
+        "TOPLEVEL=tdm_crossbar_router",
+        "MODULE=test_tier1_crossbar",
+        "EXTRA_ARGS=\"-Wno-fatal\""
+      ],
+      "evidence": [
+        "python3 fpga/sim/check_cocotb_xml.py build/results_crossbar_b.xml"
+      ],
+      "related": [
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:crossbar_small",
+      "type": "rtl",
+      "config": "fpga/sim/targets/crossbar_small.mk",
+      "rtl": [
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=tdm_crossbar_router",
+        "MODULE=test_tier1_crossbar",
+        "EXTRA_ARGS=\"-GN_SRC=4 -GN_DST=3 -GRAMP_SAMPLES=8 -GSEQ_CYCLES_PER_MAC=3 -Wno-fatal\""
+      ],
+      "evidence": [
+        "python3 fpga/sim/check_cocotb_xml.py build/results_crossbar_small.xml"
+      ],
+      "related": [
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:crossbar_wd_a",
+      "type": "rtl",
+      "config": "fpga/sim/targets/crossbar_wd_a.mk",
+      "rtl": [
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TESTCASE=test_unity_passthrough,test_bus_summing_headroom",
+        "TOPLEVEL=tdm_crossbar_router",
+        "MODULE=test_tier1_crossbar",
+        "EXTRA_ARGS=\"-GRAMP_SAMPLES=4 -Wno-fatal\""
+      ],
+      "evidence": [
+        "python3 fpga/sim/check_cocotb_xml.py build/results_crossbar_wd_a.xml"
+      ],
+      "related": [
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:crossbar_wd_b",
+      "type": "rtl",
+      "config": "fpga/sim/targets/crossbar_wd_b.mk",
+      "rtl": [
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TESTCASE=test_silence_dc_idle,test_gained_sparse_random,test_overdrive_saturation,test_atomic_mid_block_commit,test_multi_commit_sequence,test_crossfade_dc_swap_steps,test_watchdog_ramp,test_backpressure_integrity,test_reset_midstream,test_input_clamp,test_hard_mute",
+        "TOPLEVEL=tdm_crossbar_router",
+        "MODULE=test_tier1_crossbar",
+        "EXTRA_ARGS=\"-GRAMP_SAMPLES=4 -Wno-fatal\""
+      ],
+      "evidence": [
+        "python3 fpga/sim/check_cocotb_xml.py build/results_crossbar_wd_b.xml"
+      ],
+      "related": [
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:gate_b1_wrapper",
+      "type": "rtl",
+      "config": "fpga/sim/targets/gate_b1_wrapper.mk",
+      "rtl": [
+        "fpga/rtl/biquad_cascade_5band.sv",
+        "fpga/rtl/compressor_core.sv",
+        "fpga/rtl/gate_b1_m3a_wrapper.sv",
+        "fpga/rtl/gate_b1_uart_trx.sv",
+        "fpga/rtl/m3a_pilot_top.sv",
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_GATE_B1_WRAPPER: PASS\" build/tb_gate_b1_wrapper.log"
+      ],
+      "related": [
+        "formal:biquad_cascade_5band",
+        "formal:compressor_core",
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:hb",
+      "type": "rtl",
+      "config": "fpga/sim/targets/hb.mk",
+      "rtl": [
+        "fpga/rtl/halfband_fir.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=halfband_fir",
+        "MODULE=test_tier1_hb",
+        "EXTRA_ARGS=\"-Wno-fatal\"",
+        "TOPLEVEL=halfband_fir",
+        "MODULE=test_tier1_hb",
+        "EXTRA_ARGS=\"-GNUM_CHANNELS=2 -Wno-fatal\"",
+        "TOPLEVEL=halfband_fir",
+        "MODULE=test_tier1_hb",
+        "EXTRA_ARGS=\"-GSEQ_CYCLES_PER_PAIR=3 -Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_HB_RESET: PASS\" build/tb_hb_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_hb.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_hb_tdm.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_hb_fold.xml"
+      ],
+      "related": [
+        "formal:halfband_fir"
+      ]
+    },
+    {
+      "id": "rtl:lvds_expansion_link",
+      "type": "rtl",
+      "config": "fpga/sim/targets/lvds_expansion_link.mk",
+      "rtl": [
+        "fpga/rtl/lvds_expansion_link.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=lvds_expansion_link",
+        "MODULE=test_lvds_expansion_link",
+        "EXTRA_ARGS=\"-Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_LVDS_EXPANSION_RESET: PASS\" build/tb_lvds_expansion_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_lvds.xml"
+      ],
+      "related": [
+        "formal:lvds_expansion_link"
+      ]
+    },
+    {
+      "id": "rtl:m3a_32ch",
+      "type": "rtl",
+      "config": "fpga/sim/targets/m3a_32ch.mk",
+      "rtl": [
+        "fpga/rtl/biquad_cascade_5band.sv",
+        "fpga/rtl/compressor_core.sv",
+        "fpga/rtl/m3a_pilot_top.sv",
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=m3a_pilot_top",
+        "MODULE=test_tier1_m3a",
+        "EXTRA_ARGS=\"+incdir+$(CURDIR)/fpga/rtl -GNUM_CHANNELS=32 -GN_SRC=32 -GN_DST=32 -Wno-fatal\""
+      ],
+      "evidence": [
+        "python3 fpga/sim/check_cocotb_xml.py build/results_m3a_32ch.xml"
+      ],
+      "related": [
+        "formal:biquad_cascade_5band",
+        "formal:compressor_core",
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:m3a_4ch",
+      "type": "rtl",
+      "config": "fpga/sim/targets/m3a_4ch.mk",
+      "rtl": [
+        "fpga/rtl/biquad_cascade_5band.sv",
+        "fpga/rtl/compressor_core.sv",
+        "fpga/rtl/m3a_pilot_top.sv",
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=m3a_pilot_top",
+        "MODULE=test_tier1_m3a",
+        "EXTRA_ARGS=\"+incdir+$(CURDIR)/fpga/rtl -Wno-fatal\"",
+        "TOPLEVEL=m3a_pilot_top",
+        "MODULE=test_tier1_m3a",
+        "EXTRA_ARGS=\"+incdir+$(CURDIR)/fpga/rtl -GFS_HZ=96000 -GRAMP_SAMPLES=192 -Wno-fatal\"",
+        "TOPLEVEL=m3a_pilot_top",
+        "MODULE=test_tier1_m3a",
+        "EXTRA_ARGS=\"+incdir+$(CURDIR)/fpga/rtl -GRAMP_SAMPLES=4 -Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_M3A_RESET: PASS\" build/tb_m3a_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_m3a.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_m3a_96k.xml",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_m3a_wd.xml"
+      ],
+      "related": [
+        "formal:biquad_cascade_5band",
+        "formal:compressor_core",
+        "formal:m3a_pilot_top",
+        "formal:tdm_crossbar_router"
+      ]
+    },
+    {
+      "id": "rtl:pcie_insert",
+      "type": "rtl",
+      "config": "fpga/sim/targets/pcie_insert.mk",
+      "rtl": [
+        "fpga/rtl/pcie_insert_wrapper.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=pcie_insert_wrapper",
+        "MODULE=test_tier1_pcie_insert",
+        "EXTRA_ARGS=\"-Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_PCIE_INSERT_RESET: PASS\" build/tb_pcie_insert_reset.log",
+        "grep -q \"TB_PCIE_INSERT_RESET: PASS\" build/tb_pcie_insert_one.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_pcie.xml"
+      ],
+      "related": [
+        "formal:pcie_insert_wrapper"
+      ]
+    },
+    {
+      "id": "rtl:ptp_vcxo_servo",
+      "type": "rtl",
+      "config": "fpga/sim/targets/ptp_vcxo_servo.mk",
+      "rtl": [
+        "fpga/rtl/ptp_vcxo_pi_servo.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_PTP_VCXO_SERVO: PASS\" build/tb_ptp_vcxo_servo.log"
+      ],
+      "related": [
+        "formal:ptp_vcxo_pi_servo"
+      ]
+    },
+    {
+      "id": "rtl:spi_ctrl_bridge",
+      "type": "rtl",
+      "config": "fpga/sim/targets/spi_ctrl_bridge.mk",
+      "rtl": [
+        "fpga/rtl/atomic_ctrl_regbank.sv",
+        "fpga/rtl/spi_ctrl_bridge.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_SPI_CTRL_BRIDGE: PASS\" build/tb_spi_ctrl_bridge.log"
+      ],
+      "related": [
+        "formal:atomic_ctrl_regbank",
+        "formal:spi_ctrl_bridge"
+      ]
+    },
+    {
+      "id": "rtl:svf",
+      "type": "rtl",
+      "config": "fpga/sim/targets/svf.mk",
+      "rtl": [
+        "fpga/rtl/svf_tpt_band.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=svf_tpt_band",
+        "MODULE=test_tier1_svf",
+        "EXTRA_ARGS=\"-Wno-fatal\""
+      ],
+      "evidence": [
+        "grep -q \"TB_SVF_RESET: PASS\" build/tb_svf_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_svf.xml"
+      ],
+      "related": [
+        "formal:svf_tpt_band"
+      ]
+    },
+    {
+      "id": "rtl:tdm8_i2s_framer",
+      "type": "rtl",
+      "config": "fpga/sim/targets/tdm8_i2s_framer.mk",
+      "rtl": [
+        "fpga/rtl/tdm8_i2s_framer.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_TDM8_I2S_FRAMER: PASS\" build/tb_tdm8_i2s_framer.log"
+      ],
+      "related": [
+        "formal:tdm8_i2s_framer"
+      ]
+    },
+    {
+      "id": "rtl:unit_failover_crossfader",
+      "type": "rtl",
+      "config": "fpga/sim/targets/unit_failover_crossfader.mk",
+      "rtl": [
+        "fpga/rtl/unit_failover_crossfader.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_UNIT_FAILOVER_CROSSFADER: PASS\" build/tb_unit_failover_crossfader.log"
+      ],
+      "related": [
+        "formal:unit_failover_crossfader"
+      ]
+    },
+    {
+      "id": "formal:atomic_ctrl_regbank",
+      "type": "formal",
+      "config": "fpga/sim/atomic_ctrl_regbank.sby",
+      "rtl": [
+        "fpga/rtl/atomic_ctrl_regbank.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "32",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set NUM_REGS 3 -set DATA_W 32 -set EPOCH_W 4 -set ADDR_W 2 atomic_ctrl_regbank"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "600",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set NUM_REGS 3 -set DATA_W 32 -set EPOCH_W 4 -set ADDR_W 2 atomic_ctrl_regbank"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "32",
+          "timeout": "600",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set NUM_REGS 3 -set DATA_W 32 -set EPOCH_W 4 -set ADDR_W 2 atomic_ctrl_regbank"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:atomic_ctrl_regbank",
+        "rtl:spi_ctrl_bridge"
+      ]
+    },
+    {
+      "id": "formal:biquad_cascade_5band",
+      "type": "formal",
+      "config": "fpga/sim/biquad_cascade_5band.sby",
+      "rtl": [
+        "fpga/rtl/biquad_cascade_5band.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "24",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "32",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set NUM_CHANNELS 2 -set COEFF_FRAC 6 biquad_cascade_5band"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:cascade",
+        "rtl:gate_b1_wrapper",
+        "rtl:m3a_32ch",
+        "rtl:m3a_4ch"
+      ]
+    },
+    {
+      "id": "formal:channel_meter_and_hit_det",
+      "type": "formal",
+      "config": "fpga/sim/channel_meter_and_hit_det.sby",
+      "rtl": [
+        "fpga/rtl/channel_meter_and_hit_det.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc --nomem bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set NUM_CHANNELS 2 -set DATA_W 8 -set CLIP_THRESH 127 -set ENV_GATE 15 -set REFRACTORY_SAMPLES 3 -set HIT_CNT_W 8 channel_meter_and_hit_det"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "24",
+          "timeout": "300",
+          "engines": [
+            "smtbmc --nomem z3"
+          ],
+          "parameters": [
+            "chparam -set NUM_CHANNELS 2 -set DATA_W 8 -set CLIP_THRESH 127 -set ENV_GATE 15 -set REFRACTORY_SAMPLES 3 -set HIT_CNT_W 8 channel_meter_and_hit_det"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:channel_meter_and_hit_det"
+      ]
+    },
+    {
+      "id": "formal:compressor_core",
+      "type": "formal",
+      "config": "fpga/sim/compressor_core.sby",
+      "rtl": [
+        "fpga/rtl/compressor_core.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "prove": {
+          "mode": "prove",
+          "depth": "4",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:comp",
+        "rtl:gate_b1_wrapper",
+        "rtl:m3a_32ch",
+        "rtl:m3a_4ch"
+      ]
+    },
+    {
+      "id": "formal:halfband_fir",
+      "type": "formal",
+      "config": "fpga/sim/halfband_fir.sby",
+      "rtl": [
+        "fpga/rtl/halfband_fir.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "4",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:hb"
+      ]
+    },
+    {
+      "id": "formal:lvds_expansion_link",
+      "type": "formal",
+      "config": "fpga/sim/lvds_expansion_link.sby",
+      "rtl": [
+        "fpga/rtl/lvds_expansion_link.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "35",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "80",
+          "timeout": "2400",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 1 -set SYM_DIV 2 -set FRAME_SYMS 26 -set FRAMES_PER_SF 2 -set LOCK_THRESH 2 -set CRC_ERR_LIMIT 2 -set RX_TIMEOUT_CYC 96 -set CNT_W 4 lvds_expansion_link"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:lvds_expansion_link"
+      ]
+    },
+    {
+      "id": "formal:m3a_pilot_top",
+      "type": "formal",
+      "config": "fpga/sim/m3a_pilot_top.sby",
+      "rtl": [
+        "fpga/rtl/compressor_core.sv",
+        "fpga/rtl/m3a_pilot_top.sv",
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "36",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "48",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:comp",
+        "rtl:crossbar_a",
+        "rtl:crossbar_b",
+        "rtl:crossbar_small",
+        "rtl:crossbar_wd_a",
+        "rtl:crossbar_wd_b",
+        "rtl:gate_b1_wrapper",
+        "rtl:m3a_32ch",
+        "rtl:m3a_4ch"
+      ]
+    },
+    {
+      "id": "formal:pcie_insert_wrapper",
+      "type": "formal",
+      "config": "fpga/sim/pcie_insert_wrapper.sby",
+      "rtl": [
+        "fpga/rtl/pcie_insert_wrapper.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "56",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "64",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:pcie_insert"
+      ]
+    },
+    {
+      "id": "formal:ptp_vcxo_pi_servo",
+      "type": "formal",
+      "config": "fpga/sim/ptp_vcxo_pi_servo.sby",
+      "rtl": [
+        "fpga/rtl/ptp_vcxo_pi_servo.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "64",
+          "timeout": "1200",
+          "engines": [
+            "smtbmc --nomem bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set RATE_SHIFT 0 -set PHASE_CLAMP_NS 4095 -set LOCK_COUNT 4 -set P_BLANK_UPDATES 2 ptp_vcxo_pi_servo"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "48",
+          "timeout": "900",
+          "engines": [
+            "smtbmc --nomem z3"
+          ],
+          "parameters": [
+            "chparam -set RATE_SHIFT 0 -set PHASE_CLAMP_NS 4095 -set LOCK_COUNT 4 -set P_BLANK_UPDATES 2 ptp_vcxo_pi_servo"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:ptp_vcxo_servo"
+      ]
+    },
+    {
+      "id": "formal:spi_ctrl_bridge",
+      "type": "formal",
+      "config": "fpga/sim/spi_ctrl_bridge.sby",
+      "rtl": [
+        "fpga/rtl/spi_ctrl_bridge.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "40",
+          "timeout": "900",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "900",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 4 spi_ctrl_bridge"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "75",
+          "timeout": "600",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set REG_NUM_REGS 3 -set REG_ADDR_W 2 -set EPOCH_W 4 -set MAX_WORDS 2 spi_ctrl_bridge"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:spi_ctrl_bridge"
+      ]
+    },
+    {
+      "id": "formal:svf_tpt_band",
+      "type": "formal",
+      "config": "fpga/sim/svf_tpt_band.sby",
+      "rtl": [
+        "fpga/rtl/svf_tpt_band.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "64",
+          "timeout": "300",
+          "engines": [
+            "smtbmc --nomem z3"
+          ],
+          "parameters": []
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc --nomem z3"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "64",
+          "timeout": "300",
+          "engines": [
+            "smtbmc --nomem z3"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:svf"
+      ]
+    },
+    {
+      "id": "formal:tdm8_i2s_framer",
+      "type": "formal",
+      "config": "fpga/sim/tdm8_i2s_framer.sby",
+      "rtl": [
+        "fpga/rtl/tdm8_i2s_framer.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "120",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set MODE 1 -set N_SLOTS 2 -set SLOT_BITS 8 -set AUDIO_BITS 6 -set FSYNC_DELAY_BCLK 0 -set CLK_PER_BCLK 2 -set CNT_W 32 tdm8_i2s_framer"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "220",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set MODE 1 -set N_SLOTS 2 -set SLOT_BITS 8 -set AUDIO_BITS 6 -set FSYNC_DELAY_BCLK 0 -set CLK_PER_BCLK 2 -set CNT_W 32 tdm8_i2s_framer"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:tdm8_i2s_framer"
+      ]
+    },
+    {
+      "id": "formal:tdm_crossbar_router",
+      "type": "formal",
+      "config": "fpga/sim/tdm_crossbar_router.sby",
+      "rtl": [
+        "fpga/rtl/tdm_crossbar_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set N_SRC 2 -set N_DST 2 -set RAMP_SAMPLES 4 -set SEQ_CYCLES_PER_MAC 1 tdm_crossbar_router"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "4",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set N_SRC 2 -set N_DST 2 -set RAMP_SAMPLES 4 -set SEQ_CYCLES_PER_MAC 1 tdm_crossbar_router"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "20",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set N_SRC 2 -set N_DST 2 -set RAMP_SAMPLES 4 -set SEQ_CYCLES_PER_MAC 1 tdm_crossbar_router"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:crossbar_a",
+        "rtl:crossbar_b",
+        "rtl:crossbar_small",
+        "rtl:crossbar_wd_a",
+        "rtl:crossbar_wd_b",
+        "rtl:gate_b1_wrapper",
+        "rtl:m3a_32ch",
+        "rtl:m3a_4ch"
+      ]
+    },
+    {
+      "id": "formal:unit_failover_crossfader",
+      "type": "formal",
+      "config": "fpga/sim/unit_failover_crossfader.sby",
+      "rtl": [
+        "fpga/rtl/unit_failover_crossfader.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "40",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set HB_TIMEOUT_CYCLES 8 -set RECOVER_HOLD_SAMPLES 4 unit_failover_crossfader"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "40",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set HB_TIMEOUT_CYCLES 8 -set RECOVER_HOLD_SAMPLES 4 unit_failover_crossfader"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:unit_failover_crossfader"
+      ]
+    }
+  ]
+}

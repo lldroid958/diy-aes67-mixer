@@ -148,10 +148,10 @@ module gate_b1_m3a_wrapper #(
   logic [CAP_W-1:0] cap_rdata;
   always_ff @(posedge clk100) if (pat_we) pat_ram[pat_waddr] <= pat_wdata;
   always_ff @(posedge clk100) pat_rdata <= pat_ram[pat_raddr];
+  logic [CAP_W-1:0] cap_wdata_build;
   always_ff @(posedge clk100) if (cap_we) cap_ram[cap_waddr] <= cap_wdata_build;
   always_ff @(posedge clk100) cap_rdata <= cap_ram[cap_raddr];
 
-  logic [CAP_W-1:0] cap_wdata_build;
   always_comb begin
     cap_wdata_build = '0;
     for (int d = 0; d < N_DST; d++)

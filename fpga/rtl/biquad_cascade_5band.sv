@@ -171,6 +171,7 @@ module biquad_cascade_5band #(
 
   wire logic band_done = busy & (ccnt == CC_LAST);
   wire logic seq_done  = band_done & (bidx == 3'd4);
+  logic                 f_band;
   wire logic f_final   = f_acc | f_band;
 
   // input symmetric clamp (mirrors quantize_signal clip, no flag)
@@ -180,7 +181,6 @@ module biquad_cascade_5band #(
   // ---- shared SVF/TPT datapath (verbatim transcription of svf_tpt_band) -----
   logic signed [SW-1:0] s1_cur, s2_cur, s1_next, s2_next;
   logic signed [DW-1:0] y_band;
-  logic                 f_band;
   wide_t x43, v3, p1, p2, p3, p4;
   wide_t v1p, v2p, v1, v2, s1n_w, s2n_w, kv1p, kv1, hp;
   wide_t r_hp, r_bp, r_lp, r_gh, r_gl;

@@ -1,0 +1,22 @@
+{
+  "release": "2026-12-23",
+  "linux": "61ba759820e44f4d9abe73251e4625e977bcba0f0541a8f0b4e77c05ee4ab4db",
+  "windows": "e9d9c744ffb9948672d383481159f2b16558187f4d0931f2f66c969244b4f6fe",
+  "python": "3.12.10",
+  "packages": {
+    "cocotb": "1.9.2",
+    "numpy": "2.2.6",
+    "pyyaml": "6.0.2",
+    "find-libpython": "0.5.1",
+    "psutil": "7.2.2"
+  },
+  "tools": {
+    "yosys": "0.72+113",
+    "sby": "v0.72",
+    "iverilog": "14.0",
+    "verilator": "5.055",
+    "z3": "4.15.5",
+    "yosys-abc": "ABC 1.01",
+    "bitwuzla": "0.9.1"
+  }
+}

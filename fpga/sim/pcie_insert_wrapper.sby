@@ -1,9 +1,9 @@
 # -----------------------------------------------------------------------------
-# pcie_insert_wrapper -- SymbiYosys formal harness (bmc + cover), smtbmc z3.
+# pcie_insert_wrapper -- SymbiYosys formal harness (bmc + cover), task-specific SMTBMC (see engines).
 #
 # Properties: fpga/sim/pcie_insert_wrapper_formal.sv -- a TOP-LEVEL WRAPPER
-#   (m3a_pilot_top_formal.sv precedent) plus a `bind`-attached property module.
-#   The frozen RTL has no `ifdef FORMAL hook and is NOT modified; `bind` observes
+#   (m3a_pilot_top_formal.sv precedent) plus an explicitly attached property module.
+#   The PCIE_INSERT_PROPERTIES hook observes
 #   internal state through ordinary port connections (no dut.* refs, yosys#647).
 #   Numeric bit-exactness is Tier-1 cocotb (test_tier1_pcie_insert.py); 4-state
 #   reset/X coverage is tb_pcie_insert_reset.sv.  This harness proves the
@@ -12,8 +12,8 @@
 #
 # Elaborated at N_CH=1, B=8, L=20, DRY_L=20, R=4, RX_SLOTS=4, RX_SEQ_BITS=16 via
 #   the wrapper instantiation (B and L stay at their frozen contract values;
-#   32x32 numeric coverage is Tier-1).  memory_map lowers the dry line / RX slot
-#   arrays cleanly (halfband / crossbar precedent).
+#   32x32 numeric coverage is Tier-1).  Frontend mem2reg lowers the dry line / RX slot
+#   arrays.
 #
 # Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
 #   sby --prefix build/pcie_insert_formal -f fpga/sim/pcie_insert_wrapper.sby
@@ -34,13 +34,13 @@ cover: depth 64
 cover: timeout 900
 
 [engines]
-smtbmc z3
+bmc: smtbmc bitwuzla
+cover: smtbmc bitwuzla
 
 [script]
-read_verilog -sv -formal -defer fpga/rtl/pcie_insert_wrapper.sv
+read_verilog -sv -formal -mem2reg -defer -DPCIE_INSERT_PROPERTIES fpga/rtl/pcie_insert_wrapper.sv
 read_verilog -sv -formal -defer -I fpga/sim fpga/sim/pcie_insert_wrapper_formal.sv
 prep -top pcie_insert_wrapper_formal
-memory_map
 opt -fast
 
 [files]

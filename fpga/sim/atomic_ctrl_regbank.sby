@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 # atomic_ctrl_regbank — SymbiYosys formal harness (bmc + prove + cover),
-#                       smtbmc z3 (crossbar precedent: memory_map + opt -fast).
+#                       task-specific SMTBMC (see engines) (crossbar precedent: memory_map + opt -fast).
 #
 # Properties: fpga/sim/atomic_ctrl_regbank_formal.sv (`included inside the RTL
 # under `ifdef FORMAL — NO dut.* hierarchical references, yosys#647 / PR #46).
@@ -34,7 +34,9 @@ cover: depth 32
 cover: timeout 600
 
 [engines]
-smtbmc z3
+bmc: smtbmc bitwuzla
+prove: smtbmc z3
+cover: smtbmc z3
 
 [script]
 read -formal -Ifpga/sim fpga/rtl/atomic_ctrl_regbank.sv

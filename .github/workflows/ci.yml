@@ -35,10 +35,11 @@ jobs:
       - id: plan
         name: Compute path filters and per-target cache keys
         run: |
+          python3 tools/verify.py validate
           python3 tools/ci_plan.py \
             --event "${{ github.event_name }}" \
             --base-ref "${{ github.base_ref }}" \
-            --force-all "${{ inputs.force_all == true }}" \
+            --force-all "${{ github.event_name == 'pull_request' || inputs.force_all == true }}" \
             --github-output "$GITHUB_OUTPUT"
 
   check:
@@ -49,13 +50,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Python deps
-        run: pip install pyyaml numpy
+        run: pip install pyyaml numpy psutil==7.2.2
       - name: Validate params & export JSON
         run: |
           python3 tools/check_params.py
           python3 tools/export_json.py
       - name: Run CI planner unit tests
-        run: python3 -m unittest -v tools/test_ci_plan.py
+        run: python3 -m unittest -v tools/test_ci_plan.py tools/test_verify.py
       - name: Run frozen Gate A1 (Tier-2 SVF/TPT) verification
         run: python3 -m unittest fpga/golden/svf_tpt/test_tier2_svf.py
       - name: Run Gate A1 (Tier-2 Compressor) verification
@@ -163,7 +164,8 @@ jobs:
           path: build/diy-aes67-mixer-spec.pdf
 
   rtl-tier1-run:
-    runs-on: ubuntu-latest
+    # setup-python publishes CPython 3.12.10 for 24.04, not 26.04.
+    runs-on: ubuntu-24.04
     needs: [plan]
     if: needs.plan.outputs.run_rtl == 'true'
     timeout-minutes: 30
@@ -173,7 +175,7 @@ jobs:
     steps:
       - id: rtl-cache
         name: Restore RTL pass stamp
-        if: inputs.force_all != true && github.event_name != 'schedule'
+        if: inputs.force_all != true && github.event_name != 'schedule' && github.event_name != 'pull_request'
         uses: actions/cache@v4
         with:
           path: .ci-cache/rtl-${{ matrix.target }}.ok
@@ -183,29 +185,46 @@ jobs:
         run: echo "Cache hit for ${{ matrix.cache_key }}; skipping toolchain install and simulation."
       - uses: actions/checkout@v4
         if: steps.rtl-cache.outputs.cache-hit != 'true'
+      - id: pins
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
+        run: echo "python=$(jq -r .python tools/verification/toolchain.yaml)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
-        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'sim'
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
         with:
-          python-version: "3.12"
-      - name: Install Verilator, Icarus Verilog, and cocotb
-        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'sim'
+          python-version: ${{ steps.pins.outputs.python }}
+      - name: Install verified OSS CAD Suite and simulation venv
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y verilator iverilog
-          pip install pyyaml numpy "cocotb>=1.8,<2.0"
-      - name: Install Icarus Verilog and Python deps
-        if: steps.rtl-cache.outputs.cache-hit != 'true' && matrix.toolset == 'iverilog'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y iverilog python3 python3-numpy
+          python -m venv build/verify-env
+          build/verify-env/bin/python tools/verify_config.py install
+          echo "$PWD/build/cad/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "$PWD/build/verify-env/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        if: steps.rtl-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: history-${{ matrix.cache_key }}-
       - name: Run RTL target ${{ matrix.target }}
         if: steps.rtl-cache.outputs.cache-hit != 'true'
         run: |
-          make -f "fpga/sim/targets/${{ matrix.target }}.mk"
+          build/verify-env/bin/python tools/verify.py check "rtl:${{ matrix.target }}"
           mkdir -p .ci-cache
           echo "${{ matrix.cache_key }}" > ".ci-cache/rtl-${{ matrix.target }}.ok"
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('build/verification/history.jsonl') != ''
+        continue-on-error: true
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.rtl-cache.outputs.cache-hit != 'true'
+        with:
+          name: verification-rtl-${{ matrix.target }}
+          path: build/verification
+          if-no-files-found: error
       - name: Save RTL pass stamp (uncached sweep)
-        if: inputs.force_all == true || github.event_name == 'schedule'
+        if: inputs.force_all == true || github.event_name == 'schedule' || github.event_name == 'pull_request'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -229,7 +248,7 @@ jobs:
           fi
 
   rtl-formal-run:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [plan]
     if: needs.plan.outputs.run_formal == 'true'
     timeout-minutes: 45
@@ -239,7 +258,7 @@ jobs:
     steps:
       - id: formal-cache
         name: Restore formal pass stamp
-        if: inputs.force_all != true && github.event_name != 'schedule'
+        if: inputs.force_all != true && github.event_name != 'schedule' && github.event_name != 'pull_request'
         uses: actions/cache@v4
         with:
           path: .ci-cache/formal-${{ matrix.target }}.ok
@@ -249,25 +268,53 @@ jobs:
         run: echo "Cache hit for ${{ matrix.cache_key }}; skipping formal toolchain install and run."
       - uses: actions/checkout@v4
         if: steps.formal-cache.outputs.cache-hit != 'true'
-      - name: Install Yosys, Z3, and SymbiYosys
+      - id: pins
+        if: steps.formal-cache.outputs.cache-hit != 'true'
+        run: echo "python=$(jq -r .python tools/verification/toolchain.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.formal-cache.outputs.cache-hit != 'true'
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+      - name: Install verified OSS CAD Suite and simulation venv
         if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys z3 git make python3 python3-numpy python3-yaml
-          git clone --depth 1 https://github.com/YosysHQ/sby /tmp/sby
-          sudo make -C /tmp/sby install
+          python -m venv build/verify-env
+          build/verify-env/bin/python tools/verify_config.py install
+          echo "$PWD/build/cad/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "$PWD/build/verify-env/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v4
+        if: steps.formal-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: history-${{ matrix.cache_key }}-
+      - name: Check structural and behavioral negative controls
+        if: steps.formal-cache.outputs.cache-hit != 'true' && matrix.target == 'atomic_ctrl_regbank'
+        run: |
+          build/verify-env/bin/python -m unittest tools.test_verify.PreflightTests
+          build/verify-env/bin/python tools/mutations.py
       - name: Run formal target ${{ matrix.target }}
         if: steps.formal-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p build
-          if [ "${{ matrix.gen_comp_luts }}" = "true" ]; then
-            python3 fpga/sim/gen_comp_luts.py
-          fi
-          sby --prefix "build/${{ matrix.target }}_formal" -f "fpga/sim/${{ matrix.target }}.sby"
+          build/verify-env/bin/python tools/verify.py check "formal:${{ matrix.target }}"
           mkdir -p .ci-cache
           echo "${{ matrix.cache_key }}" > ".ci-cache/formal-${{ matrix.target }}.ok"
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('build/verification/history.jsonl') != ''
+        continue-on-error: true
+        with:
+          path: build/verification/history.jsonl
+          key: history-${{ matrix.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.formal-cache.outputs.cache-hit != 'true'
+        with:
+          name: verification-formal-${{ matrix.target }}
+          path: |
+            build/verification
+            build/mutations
+          if-no-files-found: error
       - name: Save formal pass stamp (uncached sweep)
-        if: inputs.force_all == true || github.event_name == 'schedule'
+        if: inputs.force_all == true || github.event_name == 'schedule' || github.event_name == 'pull_request'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

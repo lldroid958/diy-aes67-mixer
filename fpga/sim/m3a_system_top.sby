@@ -1,0 +1,62 @@
+# -----------------------------------------------------------------------------
+# m3a_system_top — SymbiYosys formal harness (bmc + cover), smtbmc bitwuzla.
+#
+# Properties: fpga/sim/m3a_system_top_formal.sv (top wrapper + control-faithful
+#             m3a_pilot_top & unit_failover_crossfader abstractions +
+#             atomic_ctrl_regbank control-state observer).
+#             Numeric bit-exactness is Tier-1 (test_m3a_system_top.py).
+# Elaborated at NUM_CHANNELS=2, SLOT_BITS=2, AUDIO_BITS=1, CLK_PER_BCLK=2,
+#             NUM_REGS=5 (non-power-of-2 => address guard, N_DESC=1), EPOCH_W=4,
+#             XFADE_SHIFT=1, RAMP_SAMPLES=4, SEQ_*=1, HB_TIMEOUT_CYCLES=4,
+#             RECOVER_HOLD_SAMPLES=2 (FRAME_CLK=8; formal-only shrink —
+#             AUDIO_BITS=1 vs DW=24 port width mismatch is benign for control
+#             glue; full 24-bit TDM8 numeric coverage is Tier-1 cocotb).
+#
+# Leaf read strategy (docs/13 §8.1): tdm8_i2s_framer / atomic_ctrl_regbank /
+#   m3a_system_top read as REAL RTL WITHOUT -formal so their leaf `ifdef FORMAL
+#   includes stay OFF (owned by their own .sby). m3a_pilot_top and
+#   unit_failover_crossfader are replaced by control-faithful, multiplier- and
+#   divider-free (* anyseq *) stand-ins inside m3a_system_top_formal.sv so Z3
+#   does not unroll 37-bit signed '/'/'%' (ramp_div) or 24-bit multipliers across
+#   multiple TDM frames; all leaf math/control remains proven by their own .sby
+#   and the passing Tier-1 m3a_system_top.mk scoreboard.
+#
+# Run (repo root; artifacts under build/, AGENTS.md Sec.2.3):
+#   sby --prefix build/m3a_system_formal -f fpga/sim/m3a_system_top.sby bmc cover
+# Results: PENDING CI (AGENTS.md Sec.2.1 — not fabricated).
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+# ASSUMPTION: depth 30 covers 2-cycle reset + 4 frame ticks / 3 full frames
+# (FRAME_CLK=8) + post-boot steady-state TX + regbank commits.
+bmc: depth 30
+bmc: timeout 900
+cover: mode cover
+# ASSUMPTION: depth 28 reaches c_two_applied (~step 14), c_xfade_step (~step 14),
+# and post-boot TX non-zero bit / steady-state / primary TX (~step 21).
+# bitwuzla runtime measured locally (see PR #70).
+cover: depth 28
+cover: timeout 900
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read_verilog -sv -defer -I fpga/rtl fpga/rtl/tdm8_i2s_framer.sv
+read_verilog -sv -defer -I fpga/rtl fpga/rtl/atomic_ctrl_regbank.sv
+read_verilog -sv -defer -I fpga/rtl fpga/rtl/m3a_system_top.sv
+read_verilog -sv -formal -defer -I fpga/rtl -I fpga/sim fpga/sim/m3a_system_top_formal.sv
+prep -top m3a_system_top_formal
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/tdm8_i2s_framer.sv          fpga/rtl/tdm8_i2s_framer.sv
+fpga/rtl/atomic_ctrl_regbank.sv      fpga/rtl/atomic_ctrl_regbank.sv
+fpga/rtl/m3a_system_top.sv           fpga/rtl/m3a_system_top.sv
+fpga/sim/m3a_system_top_formal.sv    fpga/sim/m3a_system_top_formal.sv

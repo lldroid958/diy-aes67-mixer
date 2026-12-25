@@ -181,7 +181,7 @@ module m3a_system_top #(
   localparam int N_DESC = (NUM_REGS - DESC_BASE) / 2;     // descriptor pairs
   localparam int IDXW = (N_DESC > 1) ? $clog2(N_DESC) : 1;
   localparam int IDXPW = IDXW;
-  localparam logic [IDXPW-1:0] N_DESC_LAST = N_DESC - 1;
+  localparam logic [IDXPW-1:0] N_DESC_LAST = IDXPW'(N_DESC - 1);
   localparam logic [1:0] RP_IDLE = 2'd0, RP_RUN = 2'd1;
 
   wire logic rst_n = ~rst;

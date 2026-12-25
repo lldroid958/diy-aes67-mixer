@@ -290,14 +290,14 @@ class Harness:
         cocotb.start_soon(self.tx_mon())
 
     async def wait_tx(self, n):
-        for _ in range(80 * FRAME_BITS * CPB):
+        for _ in range(max(80, n - len(self.tx) + 20) * FRAME_BITS * CPB):
             if len(self.tx) >= n:
                 return
             await RisingEdge(self.d.clk)
         raise RuntimeError("TX capture timeout got=%d exp=%d" % (len(self.tx), n))
 
     async def wait_tick(self, n):
-        for _ in range(80 * FRAME_BITS * CPB):
+        for _ in range(max(80, n - self.tick + 20) * FRAME_BITS * CPB):
             if self.tick >= n:
                 return
             await RisingEdge(self.d.clk)

@@ -84,6 +84,16 @@
     "assume": 9,
     "cover": 14
   },
+  "formal:m3a_system_top/bmc": {
+    "assert": 17,
+    "assume": 1,
+    "cover": 17
+  },
+  "formal:m3a_system_top/cover": {
+    "assert": 17,
+    "assume": 1,
+    "cover": 17
+  },
   "formal:pcie_insert_wrapper/bmc": {
     "assert": 73,
     "assume": 2,

@@ -77,8 +77,12 @@ related shards in the registry and read their assertions, assumptions,
 parameters, covers and ledger entries. Preserve coverage.
 
 Before feature pushes run `python tools/check_params.py` and
-`python tools/verify.py check --level quick` in the pinned Windows environment.
-Use `git config --local core.hooksPath .githooks` after checking existing hooks.
+`python tools/verify.py check --level quick` in the pinned Windows environment
+(`build\verify-env\Scripts\python.exe` when present).
+Use `git config --local core.hooksPath .githooks` after checking existing hooks;
+when `.githooks` is enabled, `git push` runs both checks automatically in
+`build/verify-env`, so you do not need to rerun them manually right before
+pushing unless debugging.
 Quick runs unit tests and preflight only. Do not run a full matrix locally
 before a commit or push. Shared tooling edits need no local Verilator bridge.
 Use a specific local formal or Icarus target when debugging it.

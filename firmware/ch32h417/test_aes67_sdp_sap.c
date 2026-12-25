@@ -9,6 +9,12 @@
  * Prints "TEST_AES67_SDP_SAP: PASS" only if every assertion passes.
  * Golden wire vectors are shared byte-for-byte with tools/aes67_rtp_codec.py
  * (--self-test), proving C99 <-> Python3 codec equivalence.
+ * tools/test_aes67_sdp_sap_c_interop.py additionally drives this binary in
+ * two cross-check modes (no-arg self-test output is unchanged):
+ *   --emit-sap-hex    : print named C-encoded SAP vectors as "name hex" lines
+ *   --decode-sap-hex  : read hex SAP packets on stdin (one per line), print
+ *                       "OK_ANN <fields> <re-encoded SDP hex>",
+ *                       "OK_DEL <hash> <origin_ip>", or "ERR <code>"
  */
 #include "aes67_sdp_sap.h"
 
@@ -614,8 +620,264 @@ static void test_dir_wrap(void)
     printf("  u32 ms timestamp wraparound expiry: ok\n");
 }
 
-int main(void)
+/* ------------------------------------------------------------------ */
+/* Python interop modes (tools/test_aes67_sdp_sap_c_interop.py)        */
+/* ------------------------------------------------------------------ */
+typedef struct {
+    const char *name;
+    uint8_t     msg_type;
+    uint64_t    sess_id;
+    uint64_t    sess_version;
+    uint32_t    origin_ip;
+    const char *sdp_name;
+    uint32_t    mcast_ip;
+    uint8_t     ttl;
+    uint16_t    port;
+    uint8_t     payload_type;
+    uint32_t    sample_rate_hz;
+    uint16_t    ptime_us;
+    uint8_t     channels;
+    uint8_t     ptp_domain;
+    const char *gm_id;          /* "XX-XX-XX-XX-XX-XX-XX-XX" */
+    uint32_t    mediaclk_offset;
+    uint8_t     direction;
+} sap_vec_t;
+
+/* Shared with VECTORS in tools/test_aes67_sdp_sap_c_interop.py. The delete
+ * entry repeats the 48k announce SDP, so its CRC-16/CCITT-FALSE hash is the
+ * announce hash (RFC 2974: deletes MUST reuse it). */
+static const sap_vec_t SAP_VEC[] = {
+    { "sap_announce_48k", AES67_SAP_ANNOUNCE, 12345, 1,
+      IP4(192, 168, 1, 10), "DIY-Mixer A", IP4(239, 69, 0, 1), 32,
+      5004, 96, 48000, 1000, 8, 0, "00-1D-C1-FF-FE-12-34-56", 0,
+      (uint8_t)AES67_SDP_SENDONLY },
+    { "sap_announce_96k", AES67_SAP_ANNOUNCE, UINT64_MAX, 2,
+      IP4(192, 168, 1, 11), "DIY-Mixer B 96k", IP4(239, 69, 0, 2), 16,
+      5006, 97, 96000, 500, 4, 4, "00-1D-C1-FF-FE-AB-CD-EF", 96000,
+      (uint8_t)AES67_SDP_RECVONLY },
+    { "sap_announce_10ch", AES67_SAP_ANNOUNCE, 777, 3,
+      IP4(192, 168, 1, 12), "DIY-Mixer 10ch", IP4(239, 69, 0, 3), 32,
+      5008, 98, 48000, 1000, 10, 0, "00-1D-C1-FF-FE-12-34-56", 0,
+      (uint8_t)AES67_SDP_SENDONLY },
+    { "sap_announce_10ch_96k", AES67_SAP_ANNOUNCE, 778, 1,
+      IP4(192, 168, 1, 15), "DIY-Mixer 10ch 96k", IP4(239, 69, 0, 6), 32,
+      5014, 101, 96000, 500, 10, 4, "00-1D-C1-FF-FE-AB-CD-EF", 48000,
+      (uint8_t)AES67_SDP_SENDONLY },
+    { "sap_announce_1ch", AES67_SAP_ANNOUNCE, 42, 7,
+      IP4(192, 168, 1, 13), "DIY-Mixer 1ch", IP4(239, 69, 0, 4), 16,
+      5010, 99, 96000, 500, 1, 4, "00-1D-C1-FF-FE-AB-CD-EF", 96000,
+      (uint8_t)AES67_SDP_RECVONLY },
+    { "sap_announce_sendrecv", AES67_SAP_ANNOUNCE, 99, 1,
+      IP4(192, 168, 1, 14), "DIY-Mixer SR", IP4(239, 69, 0, 5), 8,
+      5012, 100, 48000, 1000, 2, 127, "00-1D-C1-FF-FE-12-34-56",
+      0xFFFFFFFFu, (uint8_t)AES67_SDP_SENDRECV },
+    { "sap_delete_48k", AES67_SAP_DELETE, 12345, 1,
+      IP4(192, 168, 1, 10), "DIY-Mixer A", IP4(239, 69, 0, 1), 32,
+      5004, 96, 48000, 1000, 8, 0, "00-1D-C1-FF-FE-12-34-56", 0,
+      (uint8_t)AES67_SDP_SENDONLY }
+};
+#define SAP_VEC_N ((int)(sizeof(SAP_VEC) / sizeof(SAP_VEC[0])))
+
+static const char *status_suffix(aes67_status_t st)
 {
+    switch (st) {
+    case AES67_OK:             return "OK";
+    case AES67_ERR_NULL:       return "NULL";
+    case AES67_ERR_BOUNDS:     return "BOUNDS";
+    case AES67_ERR_VERSION:    return "VERSION";
+    case AES67_ERR_ADDR_TYPE:  return "ADDR_TYPE";
+    case AES67_ERR_FLAGS:      return "FLAGS";
+    case AES67_ERR_ENCRYPTED:  return "ENCRYPTED";
+    case AES67_ERR_COMPRESSED: return "COMPRESSED";
+    case AES67_ERR_AUTH:       return "AUTH";
+    case AES67_ERR_MIME:       return "MIME";
+    case AES67_ERR_LENGTH:     return "LENGTH";
+    case AES67_ERR_FORMAT:     return "FORMAT";
+    case AES67_ERR_MISSING:    return "MISSING";
+    case AES67_ERR_PARAM:      return "PARAM";
+    case AES67_ERR_MTU:        return "MTU";
+    case AES67_ERR_NO_SPACE:   return "NO_SPACE";
+    case AES67_ST_NOT_FOUND:   return "NOT_FOUND";
+    default:                   return "UNKNOWN";
+    }
+}
+
+static int hex_nib(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static void print_hex(const uint8_t *p, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        printf("%02x", p[i]);
+    }
+}
+
+static void fill_vec(aes67_sdp_t *s, const sap_vec_t *v)
+{
+    int k;
+
+    memset(s, 0, sizeof(*s));
+    s->sess_id = v->sess_id;
+    s->sess_version = v->sess_version;
+    s->origin_ip = v->origin_ip;
+    snprintf(s->name, sizeof(s->name), "%s", v->sdp_name);
+    s->mcast_ip = v->mcast_ip;
+    s->ttl = v->ttl;
+    s->port = v->port;
+    s->payload_type = v->payload_type;
+    s->sample_rate_hz = v->sample_rate_hz;
+    s->ptime_us = v->ptime_us;
+    s->channels = v->channels;
+    s->ptp_domain = v->ptp_domain;
+    for (k = 0; k < 8; k++) {
+        int hi = hex_nib(v->gm_id[3 * k]);
+        int lo = hex_nib(v->gm_id[3 * k + 1]);
+        if (hi < 0 || lo < 0) {
+            fprintf(stderr, "bad gm_id in vector %s\n", v->name);
+            exit(2);
+        }
+        s->gm_id[k] = (uint8_t)((hi << 4) | lo);
+    }
+    s->mediaclk_offset = v->mediaclk_offset;
+    s->direction = v->direction;
+}
+
+static int emit_vectors(void)
+{
+    aes67_sdp_t s;
+    char text[AES67_SDP_MAX_TEXT];
+    uint8_t pkt[AES67_SAP_MAX_PACKET];
+    size_t len = 0, n = 0;
+    int v;
+
+    for (v = 0; v < SAP_VEC_N; v++) {
+        const sap_vec_t *e = &SAP_VEC[v];
+        uint16_t hash;
+
+        fill_vec(&s, e);
+        if (aes67_sdp_encode(&s, text, sizeof(text), &len) != AES67_OK) {
+            fprintf(stderr, "emit sdp encode failed: %s\n", e->name);
+            return 2;
+        }
+        hash = aes67_sap_hash(text, len);
+        if (aes67_sap_encode(e->msg_type, hash, e->origin_ip, text, len,
+                             pkt, sizeof(pkt), &n) != AES67_OK) {
+            fprintf(stderr, "emit sap encode failed: %s\n", e->name);
+            return 2;
+        }
+        printf("%s ", e->name);
+        print_hex(pkt, n);
+        printf("\n");
+    }
+    return 0;
+}
+
+static void print_ip4(uint32_t ip)
+{
+    printf("%u.%u.%u.%u", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 0xFFu),
+           (unsigned)((ip >> 8) & 0xFFu), (unsigned)(ip & 0xFFu));
+}
+
+static int decode_mode(void)
+{
+    char line[4200];
+    uint8_t pkt[2048];
+    char re[AES67_SDP_MAX_TEXT];
+    aes67_sap_hdr_t h;
+    aes67_sdp_t s;
+    const char *sdp;
+    size_t sdp_len, n, rn, k;
+    aes67_status_t st;
+
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+        char *p = line;
+
+        n = 0;
+        while (p[0] != '\0' && p[0] != '\n' && p[0] != '\r') {
+            int hi = hex_nib(p[0]);
+            int lo = hex_nib(p[1]);
+            if (hi < 0 || lo < 0 || n >= sizeof(pkt)) {
+                fprintf(stderr, "bad hex input\n");
+                return 2;
+            }
+            pkt[n++] = (uint8_t)((hi << 4) | lo);
+            p += 2;
+        }
+        st = aes67_sap_decode(pkt, n, &h, &sdp, &sdp_len);
+        if (st != AES67_OK) {
+            printf("ERR %s\n", status_suffix(st));
+            continue;
+        }
+        if (h.msg_type == (uint8_t)AES67_SAP_DELETE) {
+            /* RFC 2974 identity only: the payload is never SDP-parsed. */
+            printf("OK_DEL %u ", (unsigned)h.msg_id_hash);
+            print_ip4(h.origin_ip);
+            printf("\n");
+            continue;
+        }
+        st = aes67_sdp_parse(sdp, sdp_len, &s);
+        if (st != AES67_OK) {
+            printf("ERR %s\n", status_suffix(st));
+            continue;
+        }
+        printf("OK_ANN %u ", (unsigned)h.msg_id_hash);
+        print_ip4(h.origin_ip);
+        printf(" %llu %llu ", (unsigned long long)s.sess_id,
+               (unsigned long long)s.sess_version);
+        print_ip4(s.origin_ip);
+        printf(" ");
+        print_ip4(s.mcast_ip);
+        printf(" %u %u %u %lu %u %u %u ", (unsigned)s.ttl, (unsigned)s.port,
+               (unsigned)s.payload_type, (unsigned long)s.sample_rate_hz,
+               (unsigned)s.ptime_us, (unsigned)s.channels,
+               (unsigned)s.ptp_domain);
+        for (k = 0; k < 8; k++) {
+            printf("%02X%s", (unsigned)s.gm_id[k], (k < 7) ? "-" : "");
+        }
+        printf(" %lu %s ", (unsigned long)s.mediaclk_offset,
+               (s.direction == (uint8_t)AES67_SDP_SENDONLY) ? "sendonly" :
+               (s.direction == (uint8_t)AES67_SDP_RECVONLY) ? "recvonly" :
+               "sendrecv");
+        print_hex((const uint8_t *)s.name, strlen(s.name));
+        rn = 0;
+        st = aes67_sdp_encode(&s, re, sizeof(re), &rn);
+        if (st != AES67_OK) {
+            printf(" ERR_%s\n", status_suffix(st));
+            continue;
+        }
+        printf(" ");
+        print_hex((const uint8_t *)re, rn);
+        printf("\n");
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--emit-sap-hex") == 0) {
+        return emit_vectors();
+    }
+    if (argc == 2 && strcmp(argv[1], "--decode-sap-hex") == 0) {
+        return decode_mode();
+    }
+    if (argc != 1) {
+        fprintf(stderr, "usage: %s [--emit-sap-hex | --decode-sap-hex]\n",
+                argv[0]);
+        return 2;
+    }
     printf("TEST_AES67_SDP_SAP: host unit tests (M1)\n");
     test_hash_oracle();
     test_sdp_roundtrip_48k();

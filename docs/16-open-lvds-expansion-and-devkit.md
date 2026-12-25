@@ -107,6 +107,29 @@ Every compliant third-party module identifies itself cleanly before audio unmute
 | **`flags`** | Superframe sync required, insert-capable, clock-master/slave capability, power requirements. |
 | **`port_label` (ASCII)** | Optional short label surfaced to `ST7789` LCD and Mixing Station patchbay. |
 
+#### 5.3.1 Frozen I2C DNA EEPROM Binary Manifest (`LVDS-EXP v1.0` — `ECO-003`)
+The out-of-band I2C DNA EEPROM image is a fixed **64-byte big-endian** structure (`tools/lvds_dna_eeprom.py`), protected by **CRC-16/CCITT-FALSE** (`poly = 0x1021`, `init = 0xFFFF`, no reflect, `xorout = 0x0000`, matching `fpga/rtl/lvds_expansion_link.sv`):
+
+| Byte Offset | Size | Field | Encoding / Rules |
+|---|---|---|---|
+| `0..3` | `4 B` | `magic` | ASCII `"LVDE"` (`0x4C 0x56 0x44 0x45`) |
+| `4` | `1 B` | `proto_major` | `uint8` (`1` for `LVDS-EXP v1.x`) |
+| `5` | `1 B` | `proto_minor` | `uint8` |
+| `6..7` | `2 B` | `vendor_id` | `uint16` BE (`0xFFF0–0xFFFF` experimental/DIY) |
+| `8..9` | `2 B` | `device_id` | `uint16` BE |
+| `10..11` | `2 B` | `hw_rev` | `uint16` BE |
+| `12..13` | `2 B` | `fw_rev` | `uint16` BE |
+| `14..17` | `4 B` | `serial` | `uint32` BE |
+| `18` | `1 B` | `device_class` | `uint8` (`0x01`–`0x05`, `0xFF` per §5.3) |
+| `19` | `1 B` | `ch_tx` | `uint8` (`0..32`) |
+| `20` | `1 B` | `ch_rx` | `uint8` (`0..32`) |
+| `21` | `1 B` | `rates_mask` | `uint8` (bit `0` = `48 kHz`, bit `1` = `96 kHz`; bits `7:2` = `0`; non-zero) |
+| `22..23` | `2 B` | `fixed_latency_samples` | `uint16` BE |
+| `24..25` | `2 B` | `flags` | `uint16` BE: bit `0` `SUPERFRAME_REQ`, bit `1` `INSERT_CAPABLE`, bit `2` `CLK_MASTER_CAP`, bit `3` `CLK_SLAVE_CAP`, bit `4` `SELF_POWERED`; bits `15:5` = `0` |
+| `26..41` | `16 B` | `port_label` | Printable ASCII (`0x20..0x7E`), NUL-padded (`0x00` after first NUL) |
+| `42..61` | `20 B` | `reserved` | Must be `0x00` |
+| `62..63` | `2 B` | `crc16` | `uint16` BE, CRC-16/CCITT-FALSE over bytes `0..61` |
+
 ### 5.4 Fault Containment & Zero-Glitch Failover
 - **Hot-Unplug / Sync-Loss Protection:** If `PRSNT_N` deasserts, `RX_CLK` stops, or consecutive frame-CRC errors exceed threshold, the Artix-7 FPGA immediately:
   1. Executes a click-free ramp-to-mute on standalone input/output slots, or a **`4`-sample hardware watchdog crossfade to dry** on insert loops (matching `GAP-11` insert safety semantics).

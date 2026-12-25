@@ -163,7 +163,7 @@ module lvds_expansion_link #(
     end
   endgenerate
 
-  assign sym_tick = (div_cnt == SYM_DIV-1);
+  assign sym_tick = (32'(div_cnt) == SYM_DIV-1);
   assign tx_sym_tick = sym_tick;
   assign tx_ready = !tx_hold_valid && !prsnt_n;
   assign sf_start = (tx_sf_cnt == 0);
@@ -189,7 +189,7 @@ module lvds_expansion_link #(
       tx_superframe_sync <= 1'b0;
 
       // free-running symbol divider (wrapper forwards TX_CLK from tx_sym_tick)
-      if (div_cnt == SYM_DIV-1) div_cnt <= '0;
+      if (32'(div_cnt) == SYM_DIV-1) div_cnt <= '0;
       else                      div_cnt <= div_cnt + 1'b1;
 
       // fabric handshake: latch one frame into the hold buffer
@@ -213,7 +213,7 @@ module lvds_expansion_link #(
           tx_sreg  <= {hdr_next, tx_hold_valid ? tx_hold_wire : {PAY_BITS{1'b0}}};
           tx_crc   <= CRC_INIT;
           tx_seq   <= tx_seq + 1'b1;
-          if (tx_sf_cnt == FRAMES_PER_SF-1) tx_sf_cnt <= '0;
+          if (32'(tx_sf_cnt) == FRAMES_PER_SF-1) tx_sf_cnt <= '0;
           else                              tx_sf_cnt <= tx_sf_cnt + 1'b1;
           tx_frame_tick <= 1'b1;
           if (tx_sf_cnt == '0) tx_superframe_sync <= 1'b1;
@@ -222,7 +222,7 @@ module lvds_expansion_link #(
           tx_lane_data <= SYNC_WORD[15:12];
           tx_sym_cnt   <= tx_sym_cnt + 1'b1;
         end else begin
-          if (tx_sym_cnt == FRAME_SYMS-1) tx_sym_cnt <= '0;
+          if (32'(tx_sym_cnt) == FRAME_SYMS-1) tx_sym_cnt <= '0;
           else                            tx_sym_cnt <= tx_sym_cnt + 1'b1;
           if (tx_sym_cnt < 4) begin
             case (tx_sym_cnt[1:0])
@@ -230,13 +230,13 @@ module lvds_expansion_link #(
               2'd2:    tx_lane_data <= SYNC_WORD[7:4];
               default: tx_lane_data <= SYNC_WORD[3:0];
             endcase
-          end else if (tx_sym_cnt < 12+PAY_NIBS) begin
+          end else if (32'(tx_sym_cnt) < 12+PAY_NIBS) begin
             tx_lane_data <= tx_sreg[SREG_W-1 -: 4];
             tx_sreg      <= {tx_sreg[SREG_W-5:0], 4'h0};
 `ifndef FORMAL
             tx_crc       <= crc16_nib(tx_crc, tx_sreg[SREG_W-1 -: 4]);
 `endif
-          end else if (tx_sym_cnt < 16+PAY_NIBS) begin
+          end else if (32'(tx_sym_cnt) < 16+PAY_NIBS) begin
             tx_lane_data <= tx_crc[15:12];
             tx_crc       <= {tx_crc[11:0], 4'h0};
           end else begin
@@ -319,7 +319,7 @@ module lvds_expansion_link #(
         // RX symbol idle timeout (RX_CLK stop / cable fault without prsnt change)
         if (rx_sym_valid) begin
           to_cnt <= '0;
-        end else if (to_cnt == RX_TIMEOUT_CYC-1) begin
+        end else if (32'(to_cnt) == RX_TIMEOUT_CYC-1) begin
           to_cnt <= '0;
           if (link_up) sync_loss_cnt <= sat_inc(sync_loss_cnt);
           link_up       <= 1'b0;
@@ -347,8 +347,8 @@ module lvds_expansion_link #(
             end
 
             RX_COLLECT: begin
-              if (rx_sym_cnt < RX_CRC_LAST) begin
-                if (rx_sym_cnt < 8+PAY_NIBS) begin
+              if (32'(rx_sym_cnt) < RX_CRC_LAST) begin
+                if (32'(rx_sym_cnt) < 8+PAY_NIBS) begin
                   rx_sreg     <= {rx_sreg[SREG_W-5:0], rx_lane_data};
 `ifndef FORMAL
                   rx_crc_calc <= crc16_nib(rx_crc_calc, rx_lane_data);
@@ -373,7 +373,7 @@ module lvds_expansion_link #(
                     rx_overrun_cnt <= sat_inc(rx_overrun_cnt);
                   end
                   if (!link_up) begin
-                    if (good_streak == LOCK_THRESH-1) link_up <= 1'b1;
+                    if (32'(good_streak) == LOCK_THRESH-1) link_up <= 1'b1;
                     else good_streak <= good_streak + 1'b1;
                   end
                   rx_state <= RX_ARMED;
@@ -387,7 +387,7 @@ module lvds_expansion_link #(
 `endif
                   if (link_up) begin
                     if ((rx_sreg[SREG_W-1 -: 4] != PROTO_VER_MAJOR) ||
-                        (bad_streak == CRC_ERR_LIMIT-1)) begin
+                        (32'(bad_streak) == CRC_ERR_LIMIT-1)) begin
                       link_up       <= 1'b0;
                       proto_compat  <= 1'b0;
                       sync_loss_cnt <= sat_inc(sync_loss_cnt);
@@ -411,7 +411,7 @@ module lvds_expansion_link #(
 
             RX_ARMED: begin
               // next frame's 4th sync nibble must land exactly on the boundary
-              if (rx_sym_cnt == FRAME_SYMS-1) begin
+              if (32'(rx_sym_cnt) == FRAME_SYMS-1) begin
                 if (sync_next == SYNC_WORD) begin
                   rx_state    <= RX_COLLECT;
                   rx_sym_cnt  <= '0;

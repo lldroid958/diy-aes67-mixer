@@ -121,14 +121,14 @@ module pcie_insert_wrapper #(
   localparam wide_t DMIN_W = -DMAX_W;
   localparam wide_t PHALF  = W_ONE <<< (PROD_SHIFT - 1);      // 1<<14
   localparam wide_t OHALF  = W_ONE <<< (OUT_SHIFT - 1);       // 1<<14
-  localparam ramp_t R_W    = R;
+  localparam ramp_t R_W    = RW'(R);
   localparam logic [31:0] UNITY = 32'd1 << FADE_FRAC;         // 2^30
 
   localparam logic [1:0] WET = 2'd0, TO_DRY = 2'd1, DRY = 2'd2, TO_WET = 2'd3;
-  localparam logic [JW-1:0]  J_LAST  = B - 1;
-  localparam logic [KW-1:0]  K_END   = R - 1;
-  localparam logic [RXW-1:0] RX_LAST = NW - 1;
-  localparam logic [DPW-1:0] D_LAST  = DRY_L - 1;
+  localparam logic [JW-1:0]  J_LAST  = JW'(B - 1);
+  localparam logic [KW-1:0]  K_END   = KW'(R - 1);
+  localparam logic [RXW-1:0] RX_LAST = RXW'(NW - 1);
+  localparam logic [DPW-1:0] D_LAST  = DPW'(DRY_L - 1);
 
   // ---- elaboration guards ----------------------------------------------------
   if (DATA_BITS != 24 || DMA_WORD_BITS != 32 || FADE_FRAC != 30 || ACC_FRAC != 38
@@ -142,8 +142,8 @@ module pcie_insert_wrapper #(
   function automatic ramp_t ramp_div(input ramp_t num);
     ramp_t t, r;
     begin
-      t = num / DEN;
-      r = num % DEN;
+      t = num / RW'(DEN);
+      r = num % RW'(DEN);
       ramp_div = (num < 0 && r != 0) ? t - 1 : t;
     end
   endfunction
@@ -291,8 +291,8 @@ module pcie_insert_wrapper #(
     gw32 = UNITY - a_n;
     for (int cc = 0; cc < N_CH; cc++) begin
       if (live) begin
-        wet_sel[cc] = rx_word[rd_slot][cc*B + j_cnt];
-        wet_f[cc]   = rx_flag[rd_slot][cc*B + j_cnt];
+        wet_sel[cc] = rx_word[rd_slot][cc*B + 32'(j_cnt)];
+        wet_f[cc]   = rx_flag[rd_slot][cc*B + 32'(j_cnt)];
       end else begin
         wet_sel[cc] = hold_q[cc];
         wet_f[cc]   = 1'b0;
@@ -432,8 +432,8 @@ module pcie_insert_wrapper #(
               slot_seq[wr_slot]   <= dma_rx_seq;
               slot_arr[wr_slot]   <= smp_cnt;
               for (int w = 0; w < NW; w++) begin
-                rx_word[wr_slot][w] <= (w == RX_LAST) ? rx_cl : stg_word[w];
-                rx_flag[wr_slot][w] <= (w == RX_LAST) ? rx_fl : stg_flag[w];
+                rx_word[wr_slot][w] <= (w == 32'(RX_LAST)) ? rx_cl : stg_word[w];
+                rx_flag[wr_slot][w] <= (w == 32'(RX_LAST)) ? rx_fl : stg_flag[w];
               end
             end else begin
               dma_rx_discard <= 1'b1;

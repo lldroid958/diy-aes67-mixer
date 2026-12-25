@@ -141,13 +141,13 @@ module channel_meter_and_hit_det #(
     logic [DATA_W+16-1:0] p;
     begin
       p = v * d;
-      decay16 = p >> 16;
+      decay16 = DATA_W'(p >> 16);
     end
   endfunction
 
   always_comb begin
-    fire   = in_valid && in_ready && (in_ch < NUM_CHANNELS);
-    rd_ch  = (in_ch < NUM_CHANNELS) ? in_ch : {CH_W{1'b0}};
+    fire   = in_valid && in_ready && (32'(in_ch) < NUM_CHANNELS);
+    rd_ch  = (32'(in_ch) < NUM_CHANNELS) ? in_ch : {CH_W{1'b0}};
     sample_u = in_sample;                       // bitwise copy (unsigned view)
     rect_mag = sample_u[DATA_W-1] ? ((~sample_u) + {{(DATA_W-1){1'b0}},1'b1})
                                   : sample_u;

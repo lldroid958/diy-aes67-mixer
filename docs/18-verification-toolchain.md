@@ -18,7 +18,12 @@ Windows set VERILATOR_ROOT to its share/verilator directory. Run
 Inspect build/verify/<suite>_<name> for per-variant lint and staged
 Yosys scripts and logs. No solver runs here. Structural checks bracket
 preparation. Conversion and setundef are forbidden in user scripts.
-The exact width warning inventory is version specific and subject to review.
+Verilator preflight uses -Wall. Every WIDTH-family warning fails, even
+if added to the exception list. Other existing diagnostics must match
+target, variant, category, path, message, trimmed source line and count.
+Stale entries fail too. When a warning is fixed, remove the corresponding
+entry in tools/verification/policies.yaml. Inspect the original log for
+line and column details. Do not regenerate exceptions from a failing run.
 Use Icarus reset benches for X semantics.
 
 The PCIe observer uses PCIE_INSERT_PROPERTIES only in SBY. The native

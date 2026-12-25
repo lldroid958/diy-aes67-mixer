@@ -52,10 +52,10 @@ module gate_b1_uart_trx #(
         tx_run <= 1'b1; tx_ready <= 1'b0;
       end
     end else begin
-      if (tx_cnt == BIT_CLKS-1) begin
+      if (32'(tx_cnt) == BIT_CLKS-1) begin
         tx_cnt <= 16'd0;
         if (tx_bit < 4'd8) begin
-          tx_pin_r <= tx_shift[tx_bit];
+          tx_pin_r <= tx_shift[tx_bit[2:0]];
           tx_bit <= tx_bit + 4'd1;
         end else if (tx_bit == 4'd8) begin
           tx_pin_r <= 1'b1;
@@ -78,7 +78,7 @@ module gate_b1_uart_trx #(
   logic        os_tick;
   always_ff @(posedge clk) begin
     if (rst) begin os_cnt <= 16'd0; os_tick <= 1'b0; end
-    else if (os_cnt == OS_CLKS-1) begin os_cnt <= 16'd0; os_tick <= 1'b1; end
+    else if (32'(os_cnt) == OS_CLKS-1) begin os_cnt <= 16'd0; os_tick <= 1'b1; end
     else begin os_cnt <= os_cnt + 16'd1; os_tick <= 1'b0; end
   end
 

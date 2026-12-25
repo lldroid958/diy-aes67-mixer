@@ -63,7 +63,7 @@ def lint(root, entry):
     if re.search(r"(?:-D|\+define\+)\s*\w*(?:FORMAL|PCIE_INSERT_PROPERTIES|COVER_FAST|PTP_BMC)", recipe):
         raise ValueError("formal define in simulation")
     exe = "verilator" if shutil.which("verilator") else "verilator_bin"
-    args = [exe, "--lint-only", "-Wno-fatal", "-Ifpga/rtl", *entry["rtl"]]
+    args = [exe, "--lint-only", "-Wall", "-Wno-fatal", "-Ifpga/rtl", *entry["rtl"]]
     tops = re.findall(r"TOPLEVEL=(\w+)", recipe)
     if entry["id"] == "rtl:spi_ctrl_bridge":
         tops = ["spi_ctrl_bridge"]
@@ -92,12 +92,30 @@ def check(root, entry, out):
         if entry["type"] == "rtl":
             policy = json.loads((root / "tools/verification/policies.yaml").read_text())
             accepted = policy["existing"].get(entry["id"] + "/" + label, [])
-            for warning in diagnostics(log):
-                if warning not in accepted:
-                    raise RuntimeError(f"new warning: {warning}")
-                accepted.remove(warning)
+            check_warnings(root, log, accepted)
 
 
 def diagnostics(log):
     return [line.replace(chr(92), "/") for line in log.read_text(errors="replace").splitlines()
             if line.startswith("%Warning")]
+
+
+def warning_key(root, warning):
+    """Match the actual statement and diagnostic across unrelated line movement."""
+    match = re.fullmatch(r"%Warning-([A-Z0-9_]+): (fpga/rtl/[^:]+):(\d+):\d+: (.+)", warning)
+    if not match or match[1].startswith("WIDTH"):
+        raise RuntimeError(f"unwaivable warning: {warning}")
+    category, source, line, message = match.groups()
+    statement = (root / source).read_text(encoding="utf8").splitlines()[int(line)-1].strip()
+    return f"{category}: {source}: {message} | {statement}"
+
+
+def check_warnings(root, log, accepted):
+    remaining = list(accepted)
+    for warning in diagnostics(log):
+        key = warning_key(root, warning)
+        if key not in remaining:
+            raise RuntimeError(f"new warning: {warning}")
+        remaining.remove(key)
+    if remaining:
+        raise RuntimeError(f"stale lint exceptions in {log}: {remaining}")

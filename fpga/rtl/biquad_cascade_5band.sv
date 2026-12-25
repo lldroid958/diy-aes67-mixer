@@ -115,7 +115,7 @@ module biquad_cascade_5band #(
   localparam wide_t DMAX_W = (W_ONE <<< DATA_FRAC) - W_ONE;  // 8388607
   localparam wide_t DMIN_W = -DMAX_W;
   localparam wide_t OHALF  = W_ONE <<< (OS - 1);
-  localparam logic [CCW-1:0] CC_LAST = (SEQ_CYCLES_PER_BAND - 1);
+  localparam logic [CCW-1:0] CC_LAST = CCW'(SEQ_CYCLES_PER_BAND - 1);
 
   localparam logic [2:0] FT_BELL = 3'd0, FT_LSHF = 3'd1, FT_HSHF = 3'd2,
                          FT_HPF  = 3'd3, FT_LPF  = 3'd4;

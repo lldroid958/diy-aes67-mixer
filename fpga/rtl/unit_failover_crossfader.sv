@@ -82,8 +82,8 @@ module unit_failover_crossfader #(
   localparam logic signed [DATA_W-1:0] SYM_MIN = -SYM_MAX;                    // -8388607
   localparam mix_t RND_HALF = (XFADE_SHIFT > 0) ? (mix_t'(1) <<< (XFADE_SHIFT - 1))
                                                 : mix_t'(0);                  // N/2
-  localparam logic [HB_W-1:0]   HB_MAX   = HB_TIMEOUT_CYCLES;
-  localparam logic [HOLD_W-1:0] HOLD_MAX = RECOVER_HOLD_SAMPLES;
+  localparam logic [HB_W-1:0]   HB_MAX   = HB_W'(HB_TIMEOUT_CYCLES);
+  localparam logic [HOLD_W-1:0] HOLD_MAX = HOLD_W'(RECOVER_HOLD_SAMPLES);
 
   typedef enum logic [1:0] {
     S_PRI    = 2'd0,

@@ -160,11 +160,11 @@ module spi_ctrl_bridge #(
       endaddr = {1'b0, addr} + {3'b0, len[7:2]};
       frame_ok_fn =
         (cmd[3:0] == 4'h0) &&
-        (len != 8'd0) && (len <= PAY_BYTES) && (len[1:0] == 2'b00) &&
+        (len != 8'd0) && (32'(len) <= PAY_BYTES) && (len[1:0] == 2'b00) &&
         (cmd[6] || (len == 8'd4)) &&                 // BURST=0 -> single word
         (!cmd[5] || !cmd[7]) &&                      // commit: writes only
         (!cmd[4] || (cmd[7] && (addr < 8'h80))) &&   // shadow sel: reg reads only
-        ((addr < 8'h80) ? (endaddr <= REG_NUM_REGS)
+        ((addr < 8'h80) ? (32'(endaddr) <= REG_NUM_REGS)
                         : (!cmd[6] && !cmd[5]));     // bridge space: single, no commit
     end
   endfunction
@@ -179,7 +179,7 @@ module spi_ctrl_bridge #(
 
   wire logic [7:0] rx_byte = {shift_q, mosi_q[2]};
   wire logic       is_crc_byte = (cmd_q[7] && (byte_cnt == 3)) ||
-                                 (!cmd_q[7] && (byte_cnt == (3 + len_q)));
+                                 (!cmd_q[7] && (32'(byte_cnt) == (3 + 32'(len_q))));
   wire logic [NW-1:0] nwords = len_q[NW+1:2];        // LEN/4 (LEN validated <= 4*MAX_WORDS)
 
   // ---- read TX / prefetch state ------------------------------------------------
@@ -314,7 +314,7 @@ module spi_ctrl_bridge #(
                 pidx    <= {NW{1'b0}};
               end
             end else if (!cmd_q[7] && frame_ok_q &&
-                         (byte_cnt < (3 + len_q))) begin
+                         (32'(byte_cnt) < (3 + 32'(len_q)))) begin
               pay_buf[(byte_cnt - 3)*8 +: 8] <= rx_byte; // payload buffer (no writes yet)
             end
             if (is_crc_byte) begin
@@ -362,7 +362,7 @@ module spi_ctrl_bridge #(
       if (sclk_fall && cs_active && rd_go && !tx_done) begin
         if (rd_err_q) begin
           spi_miso <= 1'b1;                     // all-0xFF guaranteed-fail marker
-        end else if (tx_byte_cnt < len_q) begin
+        end else if (32'(tx_byte_cnt) < 32'(len_q)) begin
           spi_miso <= tx_shreg[31];
           tx_shreg <= {tx_shreg[30:0], 1'b0};
         end else begin
@@ -373,15 +373,15 @@ module spi_ctrl_bridge #(
         if (tx_bit_cnt == 3'd7) begin
           tx_bit_cnt  <= 3'd0;
           tx_byte_cnt <= tx_byte_cnt + 1'b1;
-          if ((tx_byte_cnt == len_q) || (tx_byte_cnt >= PAY_BYTES)) begin
+          if ((32'(tx_byte_cnt) == 32'(len_q)) || (32'(tx_byte_cnt) >= PAY_BYTES)) begin
             tx_done <= 1'b1;                    // trailer fully shifted (or cap)
           end else if (!rd_err_q && (tx_byte_cnt[1:0] == 2'd3) &&
-                       (tx_byte_cnt < (len_q - 1))) begin
+                       (32'(tx_byte_cnt) < (32'(len_q) - 1))) begin
             tx_shreg    <= rd_word_q;           // next word (prefetched)
             tx_crc_q    <= crc8_word(tx_crc_q, rd_word_q);
             tx_load_cnt <= tx_load_cnt + 1'b1;
           end
-          if (tx_byte_cnt == (len_q - 1))
+          if (32'(tx_byte_cnt) == (32'(len_q) - 1))
             tx_crc_sh <= rd_err_q ? 8'hFF : tx_crc_q;      // trailer value
         end
       end else if (sclk_fall && cs_active && rd_go && tx_done && !rd_err_q) begin

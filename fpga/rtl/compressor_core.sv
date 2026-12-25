@@ -162,7 +162,7 @@ module compressor_core #(
         mant = W_ONE <<< DATA_FRAC;
       end
       u    = mant - (W_ONE <<< DATA_FRAC);
-      idx  = u >>> (DATA_FRAC - 6);
+      idx  = 32'(u >>> (DATA_FRAC - 6));
       r17  = u & ((W_ONE <<< (DATA_FRAC - 6)) - W_ONE);
       prod = {{(W-15){1'b0}}, log_slp_f(idx)} * r17;
       val  = {{(W-15){1'b0}}, log_val_f(idx)} + rnd_sh(prod, DATA_FRAC - 6);
@@ -178,9 +178,9 @@ module compressor_core #(
     int e, idx;
     wide_t frac, r9, prod, mant;
     begin
-      e    = z >>> GR_FRAC;                     // arithmetic floor shift
+      e    = 32'(z >>> GR_FRAC);                     // arithmetic floor shift
       frac = z - (wint(e) <<< GR_FRAC);         // 0 .. 2^15-1
-      idx  = frac >>> (GR_FRAC - 6);
+      idx  = 32'(frac >>> (GR_FRAC - 6));
       r9   = frac & ((W_ONE <<< (GR_FRAC - 6)) - W_ONE);
       prod = {{(W-32){1'b0}}, exp_slp_f(idx)} * r9;
       mant = {{(W-32){1'b0}}, exp_val_f(idx)} + rnd_sh(prod, GR_FRAC - 6);

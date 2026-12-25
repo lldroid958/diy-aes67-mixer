@@ -145,6 +145,28 @@ jobs:
             -o build/test_fpga_ctrl_spi
           ./build/test_fpga_ctrl_spi | tee build/test_fpga_ctrl_spi.log
           grep -q "TEST_FPGA_CTRL_SPI: PASS" build/test_fpga_ctrl_spi.log
+      - name: CH32H417 control-surface <-> DFAC bridge C99 host test (-Werror)
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/ctrl_surface_map.c \
+            firmware/ch32h417/stack_dfac.c firmware/ch32h417/ctrl_dfac_bridge.c \
+            firmware/ch32h417/test_ctrl_dfac_bridge.c \
+            -o build/test_ctrl_dfac_bridge -lm
+          ./build/test_ctrl_dfac_bridge | tee build/test_ctrl_dfac_bridge.log
+          grep -q "TEST_CTRL_DFAC_BRIDGE: PASS" build/test_ctrl_dfac_bridge.log
+      - name: LVDS-EXP v1.0 DNA EEPROM CLI self-test & unit tests (GAP-19)
+        run: |
+          mkdir -p build
+          python3 tools/lvds_dna_eeprom.py --self-test | tee build/lvds_dna_eeprom.log
+          grep -q "LVDS_DNA_EEPROM: PASS" build/lvds_dna_eeprom.log
+          python3 -m unittest -v tools/test_lvds_dna_eeprom.py
+      - name: PCIe DMA host ring & watchdog bridge self-test & unit tests (GAP-11)
+        run: |
+          mkdir -p build
+          python3 tools/pcie_dma_host_bridge.py --self-test | tee build/pcie_dma_host_bridge.log
+          grep -q "PCIE_DMA_HOST_BRIDGE: PASS" build/pcie_dma_host_bridge.log
+          python3 -m unittest -v tools/test_pcie_dma_host_bridge.py
 
   pdf:
     runs-on: ubuntu-latest

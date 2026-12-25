@@ -15,7 +15,8 @@
         "grep -q \"TB_ATOMIC_CTRL_REGBANK: PASS\" build/tb_atomic_ctrl_regbank.log"
       ],
       "related": [
-        "formal:atomic_ctrl_regbank"
+        "formal:atomic_ctrl_regbank",
+        "formal:m3a_system_top"
       ]
     },
     {
@@ -361,6 +362,43 @@
       ]
     },
     {
+      "id": "rtl:m3a_system_top",
+      "type": "rtl",
+      "config": "fpga/sim/targets/m3a_system_top.mk",
+      "rtl": [
+        "fpga/rtl/atomic_ctrl_regbank.sv",
+        "fpga/rtl/biquad_cascade_5band.sv",
+        "fpga/rtl/compressor_core.sv",
+        "fpga/rtl/m3a_pilot_top.sv",
+        "fpga/rtl/m3a_system_top.sv",
+        "fpga/rtl/tdm8_i2s_framer.sv",
+        "fpga/rtl/tdm_crossbar_router.sv",
+        "fpga/rtl/unit_failover_crossfader.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [
+        "TOPLEVEL=m3a_system_top",
+        "MODULE=test_m3a_system_top",
+        "EXTRA_ARGS=\"+incdir+$(CURDIR)/fpga/rtl -Wno-fatal -GCLK_PER_BCLK=2 -GHB_TIMEOUT_CYCLES=64\""
+      ],
+      "evidence": [
+        "grep -q \"TB_M3A_SYSTEM_RESET: PASS\" build/tb_m3a_system_reset.log",
+        "python3 fpga/sim/check_cocotb_xml.py build/results_m3a_system.xml"
+      ],
+      "related": [
+        "formal:atomic_ctrl_regbank",
+        "formal:biquad_cascade_5band",
+        "formal:compressor_core",
+        "formal:m3a_pilot_top",
+        "formal:m3a_system_top",
+        "formal:tdm8_i2s_framer",
+        "formal:tdm_crossbar_router",
+        "formal:unit_failover_crossfader"
+      ]
+    },
+    {
       "id": "rtl:pcie_insert",
       "type": "rtl",
       "config": "fpga/sim/targets/pcie_insert.mk",
@@ -419,6 +457,7 @@
       ],
       "related": [
         "formal:atomic_ctrl_regbank",
+        "formal:m3a_system_top",
         "formal:spi_ctrl_bridge"
       ]
     },
@@ -460,6 +499,7 @@
         "grep -q \"TB_TDM8_I2S_FRAMER: PASS\" build/tb_tdm8_i2s_framer.log"
       ],
       "related": [
+        "formal:m3a_system_top",
         "formal:tdm8_i2s_framer"
       ]
     },
@@ -534,6 +574,7 @@
       ],
       "related": [
         "rtl:atomic_ctrl_regbank",
+        "rtl:m3a_system_top",
         "rtl:spi_ctrl_bridge"
       ]
     },
@@ -581,7 +622,8 @@
         "rtl:cascade",
         "rtl:gate_b1_wrapper",
         "rtl:m3a_32ch",
-        "rtl:m3a_4ch"
+        "rtl:m3a_4ch",
+        "rtl:m3a_system_top"
       ]
     },
     {
@@ -668,7 +710,8 @@
         "rtl:comp",
         "rtl:gate_b1_wrapper",
         "rtl:m3a_32ch",
-        "rtl:m3a_4ch"
+        "rtl:m3a_4ch",
+        "rtl:m3a_system_top"
       ]
     },
     {
@@ -822,7 +865,53 @@
         "rtl:crossbar_wd_b",
         "rtl:gate_b1_wrapper",
         "rtl:m3a_32ch",
-        "rtl:m3a_4ch"
+        "rtl:m3a_4ch",
+        "rtl:m3a_system_top"
+      ]
+    },
+    {
+      "id": "formal:m3a_system_top",
+      "type": "formal",
+      "config": "fpga/sim/m3a_system_top.sby",
+      "rtl": [
+        "fpga/rtl/atomic_ctrl_regbank.sv",
+        "fpga/rtl/m3a_system_top.sv",
+        "fpga/rtl/tdm8_i2s_framer.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "30",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "28",
+          "timeout": "900",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": []
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "related": [
+        "rtl:atomic_ctrl_regbank",
+        "rtl:m3a_system_top",
+        "rtl:spi_ctrl_bridge",
+        "rtl:tdm8_i2s_framer"
       ]
     },
     {
@@ -1052,6 +1141,7 @@
         "reachable covers"
       ],
       "related": [
+        "rtl:m3a_system_top",
         "rtl:tdm8_i2s_framer"
       ]
     },
@@ -1114,7 +1204,8 @@
         "rtl:crossbar_wd_b",
         "rtl:gate_b1_wrapper",
         "rtl:m3a_32ch",
-        "rtl:m3a_4ch"
+        "rtl:m3a_4ch",
+        "rtl:m3a_system_top"
       ]
     },
     {
@@ -1158,6 +1249,7 @@
         "reachable covers"
       ],
       "related": [
+        "rtl:m3a_system_top",
         "rtl:unit_failover_crossfader"
       ]
     }

@@ -377,6 +377,7 @@
       ],
       "evidence": [
         "grep -q \"TB_PCIE_INSERT_RESET: PASS\" build/tb_pcie_insert_reset.log",
+        "grep -q \"TB_PCIE_INSERT_RESET: PASS\" build/tb_pcie_insert_one.log",
         "python3 fpga/sim/check_cocotb_xml.py build/results_pcie.xml"
       ],
       "related": [

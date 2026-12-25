@@ -13,6 +13,10 @@ PR | Sections and acceptance gates | Existing at base | I/T/V
 
 ## Affected verification follow-up
 
+- PR #75 PCIe blocker. A sequence change during a partial transfer must report the abandoned block independently of the replacement window. See [reproduction and evidence](../reports/pcie-restart-20261225.md). Require fresh PR results and proof-input sign-off before merge.
+- Nonblocking lint work. Audit the reported 213 existing width diagnostics, review broader -Wall coverage and replace line-sensitive matching without accepting new warnings.
+- Nonblocking formal work. Record per-task expected elaborated assertion, assumption and cover counts and fail on unexpected changes, including partial loss. The current nonzero check alone cannot detect that failure.
+
 - PR #75 on cc3e4e2 passed all 40 GitHub checks in [run 51651504312](https://github.com/lldroid958/diy-aes67-mixer/actions/runs/51651504312). All 34 target artifacts passed with seed 1. Timing baselines remain pending. Code-owner review and acceptance items remain open. Recheck the latest head after every push.
 - Adaptive CI polling lives in tools/watch-ci.ps1. Offline timing, failure, cancellation, action-required and timeout tests run with `powershell -NoProfile -File tools/test-watch-ci.ps1`.
 - M3 implemented and tested on Windows. Channel meter BMC timed out with Z3. Bitwuzla passed at the same depth with the same memory lowering. Z3 cover passed unchanged. See reports/verification-20261224.md. Ledger review and independent validation remain open.

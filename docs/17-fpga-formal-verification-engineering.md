@@ -27,7 +27,7 @@ compressor_core | Accept, stall, drain, bypass freeze and parameter swap | No st
 halfband_fir | Shift, sequence pairs, hold output and change mode when idle | Single channel and legal tap address per coefficient interface, no general MAC proof
 lvds_expansion_link | Complete frames, acquire lock, inject error and recover | TX producer hold, reduced framing, no physical link claim
 m3a_pilot_top | Fill pipeline and stall, release and commit at frame boundaries | Valid block/channel and dirty-before-commit configuration protocol, abstract EQ arithmetic and leaf logic, no numerical claim
-pcie_insert_wrapper | Fill dry delay, miss a block, fade and recover with stalls | Input hold, one channel, reduced fade, no DMA host correctness
+pcie_insert_wrapper | Fill dry delay, miss a block, fade and recover with stalls. Restart RX on beats 4 and 8 inside and outside the commit window | Input hold, one channel, reduced fade, no DMA host correctness
 ptp_vcxo_pi_servo | Update, blank, lock and reach both rails | Active-low startup, operating gains only in BMC, free cover gains cannot demonstrate operating-gain reachability
 spi_ctrl_bridge | Receive bytes, CRC, deselect and replay | COVER_FAST constrains clock and select and shortens payload only for covers, no full-size timing claim
 svf_tpt_band | Shadow writes, pending commit, consumption and stalled output | Startup, no floating-point equivalence

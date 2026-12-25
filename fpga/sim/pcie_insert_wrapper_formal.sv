@@ -90,6 +90,9 @@ module pcie_insert_props (
   localparam logic [2:0] J_LAST  = B - 1;          // 7
   localparam logic [2:0] RX_LAST = 8 - 1;          // N_CH*B - 1 = 7
 
+  wire restart_rx = rx_fire && stg_wc != 0 && dma_rx_seq != stg_seq;
+  wire reject_full = rx_fire && stg_wc == RX_LAST && dma_rx_seq == stg_seq && !rx_commit_ok;
+
   reg f_pv = 1'b0;
   reg f_seen_dry = 1'b0;
   always @(posedge clk) begin
@@ -224,7 +227,12 @@ module pcie_insert_props (
         a_txv_det: assert (dma_tx_valid == ($past(in_fire) ? 1'b1
                                        : ($past(tx_fire) ? 1'b0 : $past(dma_tx_valid))));
         a_disc_det: assert (dma_rx_discard
-                            == $past(rx_fire && stg_wc == RX_LAST && !rx_commit_ok));
+                            == $past(restart_rx || reject_full));
+        if ($past(restart_rx)) begin
+          a_restart_first: assert (stg_wc == 1 && stg_seq == $past(dma_rx_seq));
+          a_restart_atomic: assert ($stable(f_slot_valid) && $stable(f_slot_seq)
+                                    && $stable(f_slot_arr));
+        end
       end
 
       // AXI-Stream master stability under backpressure
@@ -259,6 +267,11 @@ module pcie_insert_props (
       c_miss:        cover (miss_pulse && out_fire);
       c_recov:       cover (recov_pulse && out_fire);
       c_discard:     cover (dma_rx_discard);
+      c_reject_full: cover (dma_rx_discard && $past(!rst && reject_full));
+      c_restart4_in: cover (restart_rx && stg_wc == 3 && rx_commit_ok);
+      c_restart4_out: cover (restart_rx && stg_wc == 3 && !rx_commit_ok);
+      c_restart8_in: cover (restart_rx && stg_wc == RX_LAST && rx_commit_ok);
+      c_restart8_out: cover (restart_rx && stg_wc == RX_LAST && !rx_commit_ok);
       c_stall:       cover (y_valid && !y_ready);
       c_prefix:      cover (out_fire && smp_cnt <= L);
     end

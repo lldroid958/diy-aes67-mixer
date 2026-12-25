@@ -640,9 +640,9 @@
   },
   "pcie_insert_wrapper": {
     "inputs": {
-      "fpga/rtl/pcie_insert_wrapper.sv": "e0cad0e508b4a84095ef2731e46d933a1cf594f81a7dd490f991a758579da58c",
+      "fpga/rtl/pcie_insert_wrapper.sv": "7022e56408507ca02ebcd39d92519371aafb6622fb8e661056f9ea044f9078c4",
       "fpga/sim/pcie_insert_wrapper.sby": "8614d4cb41d480e650fef336cbf87e7b68bf564faec8e8650d07bef794b69f65",
-      "fpga/sim/pcie_insert_wrapper_formal.sv": "25b2f1666daa6ce6326bd13dea856df5dae84b06f8483086054af14acef9e9c8"
+      "fpga/sim/pcie_insert_wrapper_formal.sv": "5004293d396f54635d2ead1ae5eeb7d2a567a294e2aa6d456e1f2815d8cbd5bd"
     },
     "properties": [
       "assert (y_out == 24'd0);",
@@ -709,7 +709,9 @@
       "assert (a_cur == $past(a_cur));",
       "assert (y_valid == ($past(in_fire) ? 1'b1 : ($past(out_fire) ? 1'b0 : $past(y_valid))));",
       "assert (dma_tx_valid == ($past(in_fire) ? 1'b1 : ($past(tx_fire) ? 1'b0 : $past(dma_tx_valid))));",
-      "assert (dma_rx_discard == $past(rx_fire && stg_wc == RX_LAST && !rx_commit_ok));",
+      "assert (dma_rx_discard == $past(restart_rx || reject_full));",
+      "assert (stg_wc == 1 && stg_seq == $past(dma_rx_seq));",
+      "assert ($stable(f_slot_valid) && $stable(f_slot_seq) && $stable(f_slot_arr));",
       "assert (y_valid);",
       "assert ($stable(y_out));",
       "assert ($stable(sat_flag0));",
@@ -724,6 +726,11 @@
       "cover (miss_pulse && out_fire);",
       "cover (recov_pulse && out_fire);",
       "cover (dma_rx_discard);",
+      "cover (dma_rx_discard && $past(!rst && reject_full));",
+      "cover (restart_rx && stg_wc == 3 && rx_commit_ok);",
+      "cover (restart_rx && stg_wc == 3 && !rx_commit_ok);",
+      "cover (restart_rx && stg_wc == RX_LAST && rx_commit_ok);",
+      "cover (restart_rx && stg_wc == RX_LAST && !rx_commit_ok);",
       "cover (y_valid && !y_ready);",
       "cover (out_fire && smp_cnt <= L);",
       "cover ($past(started && !rst) && rst);",

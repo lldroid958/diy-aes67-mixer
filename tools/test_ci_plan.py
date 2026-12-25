@@ -291,8 +291,11 @@ class TestCIPlan(unittest.TestCase):
             restore_if = restore_steps[0].get("if", "")
             self.assertIn("force_all", restore_if)
             self.assertIn("schedule", restore_if)
-            self.assertIn("github.event_name != 'pull_request'", restore_if)
-            self.assertIn("github.event_name == 'pull_request'", save_steps[0]["if"])
+            self.assertNotIn("pull_request", restore_if)
+            save_if = save_steps[0].get("if", "")
+            self.assertIn("force_all", save_if)
+            self.assertIn("schedule", save_if)
+            self.assertNotIn("pull_request", save_if)
             self.assertTrue(
                 save_steps[0].get("continue-on-error"),
                 f"{run_job} cache/save must set continue-on-error: true",

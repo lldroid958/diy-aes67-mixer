@@ -155,6 +155,17 @@ jobs:
             -o build/test_ctrl_dfac_bridge -lm
           ./build/test_ctrl_dfac_bridge | tee build/test_ctrl_dfac_bridge.log
           grep -q "TEST_CTRL_DFAC_BRIDGE: PASS" build/test_ctrl_dfac_bridge.log
+      - name: CH32H417 unified control-plane runtime C99 host test (-Werror)
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/ctrl_surface_map.c \
+            firmware/ch32h417/stack_dfac.c firmware/ch32h417/ctrl_dfac_bridge.c \
+            firmware/ch32h417/aes67_sdp_sap.c firmware/ch32h417/mixer_ctrl_app.c \
+            firmware/ch32h417/test_mixer_ctrl_app.c \
+            -o build/test_mixer_ctrl_app -lm
+          ./build/test_mixer_ctrl_app | tee build/test_mixer_ctrl_app.log
+          grep -q "TEST_MIXER_CTRL_APP: PASS" build/test_mixer_ctrl_app.log
       - name: LVDS-EXP v1.0 DNA EEPROM CLI self-test & unit tests (GAP-19)
         run: |
           mkdir -p build

@@ -178,6 +178,8 @@ jobs:
           python3 tools/pcie_dma_host_bridge.py --self-test | tee build/pcie_dma_host_bridge.log
           grep -q "PCIE_DMA_HOST_BRIDGE: PASS" build/pcie_dma_host_bridge.log
           python3 -m unittest -v tools/test_pcie_dma_host_bridge.py
+      - name: Nexys Video Gate B1 & M1/M2 bring-up static & CLI unit tests (ECO-001)
+        run: python3 -m unittest -v tools/test_nexys_video_bringup.py
 
   pdf:
     runs-on: ubuntu-latest

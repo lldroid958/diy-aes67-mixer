@@ -84,6 +84,29 @@ fpga:
     dma_block_samples: 8
     dry_align_delay_samples: 20
     watchdog_crossfade_samples: 4
+    bar0_mmio:
+      status: LOCKED
+      resolved_by: ECO-004
+      abi_version: "0x41360100"
+      frame_magic: "0xA601"
+      register_width_bits: 32
+      bar0_size_bytes: 256
+      offsets:
+        ctrl: 0x00
+        tx_ring_base_lo: 0x04
+        tx_ring_base_hi: 0x08
+        rx_ring_base_lo: 0x0C
+        rx_ring_base_hi: 0x10
+        doorbell: 0x14
+        wd_status: 0x18
+        miss_cnt: 0x1C
+        recov_cnt: 0x20
+        discard_cnt: 0x24
+        wd_fade_q: 0x28
+        tx_seq_last: 0x2C
+        geometry: 0x30
+        abi_version: 0x34
+        shim_err_cnt: 0x38
 
   lvds_expansion:
     status: PENDING_DECISION

@@ -1,0 +1,34 @@
+# -----------------------------------------------------------------------------
+# pcie_xdma_shim -- SymbiYosys formal harness (bmc + cover), Bitwuzla SMTBMC.
+#
+# Elaborated at N_CH=2, B=2, L=4, RING_SLOTS=16 (NW=4 payload words per block)
+# to prove AXI4-Lite stability/SLVERR/immutability, dma_tx_ready == ~rst,
+# C2H 0xA601 framing & AXI-Stream stability, H2C deframer bounds, and
+# saturating counter safety without blowing up solver runtime.
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 36
+bmc: timeout 900
+cover: mode cover
+cover: depth 40
+cover: timeout 900
+
+[engines]
+bmc: smtbmc bitwuzla
+cover: smtbmc bitwuzla
+
+[script]
+read_verilog -sv -formal -mem2reg -defer -DPCIE_XDMA_SHIM_PROPERTIES fpga/rtl/pcie_xdma_shim.sv
+read_verilog -sv -formal -defer -I fpga/sim fpga/sim/pcie_xdma_shim_formal.sv
+prep -top pcie_xdma_shim_formal
+opt -fast
+
+[files]
+fpga/rtl/pcie_xdma_shim.sv        fpga/rtl/pcie_xdma_shim.sv
+fpga/sim/pcie_xdma_shim_formal.sv fpga/sim/pcie_xdma_shim_formal.sv

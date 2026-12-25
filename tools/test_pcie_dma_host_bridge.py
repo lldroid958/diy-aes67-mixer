@@ -126,6 +126,82 @@ class TestPcieDmaHostBridge(unittest.TestCase):
         self.assertGreater(res.oracle_result.rx_sat_events, 0)
         self.assertTrue(np.all(res.oracle_result.y_q[pcie.L :] == pcie.DATA_MAX))
 
+    def test_bar0_map_zero_fallback_and_new_ro_regs(self):
+        meta = pcie.load_bar0_map()
+        self.assertEqual(meta["fallback_count"], 0)
+        self.assertEqual(meta["resolved_by"], "ECO-004")
+        self.assertEqual(meta["abi_version"], 0x41360100)
+        self.assertEqual(meta["frame_magic"], 0xA601)
+
+        bar0 = pcie.Bar0Regs()
+        self.assertEqual(bar0.read(pcie.BAR0_ABI_VERSION), 0x41360100)
+        self.assertEqual(bar0.read(pcie.BAR0_GEOMETRY), 0x14100820)
+        for ro in (
+            pcie.BAR0_WD_STATUS,
+            pcie.BAR0_MISS_CNT,
+            pcie.BAR0_RECOV_CNT,
+            pcie.BAR0_DISCARD_CNT,
+            pcie.BAR0_WD_FADE_Q,
+            pcie.BAR0_TX_SEQ_LAST,
+            pcie.BAR0_GEOMETRY,
+            pcie.BAR0_ABI_VERSION,
+            pcie.BAR0_SHIM_ERR_CNT,
+        ):
+            with self.assertRaises(PermissionError):
+                bar0.write(ro, 0x12345678)
+
+        bar0.set_telemetry(
+            wd_status=2,
+            miss_cnt=5,
+            recov_cnt=2,
+            discard_cnt=3,
+            wd_fade_q=0x40000000,
+            tx_seq_last=0x80000012,
+            shim_err_cnt=0x00040007,
+        )
+        self.assertEqual(bar0.read(pcie.BAR0_WD_FADE_Q), 0x40000000)
+        self.assertEqual(bar0.read(pcie.BAR0_TX_SEQ_LAST), 0x80000012)
+        self.assertEqual(bar0.read(pcie.BAR0_SHIM_ERR_CNT), 0x00040007)
+
+        bar0.write(pcie.BAR0_CTRL, pcie.BAR0_CTRL_ENABLE | pcie.BAR0_CTRL_CLR_COUNTERS)
+        self.assertEqual(bar0.clear_pulses, 1)
+        self.assertEqual(bar0.read(pcie.BAR0_CTRL), pcie.BAR0_CTRL_ENABLE)
+        self.assertEqual(bar0.read(pcie.BAR0_MISS_CNT), 0)
+        self.assertEqual(bar0.read(pcie.BAR0_RECOV_CNT), 0)
+        self.assertEqual(bar0.read(pcie.BAR0_DISCARD_CNT), 0)
+        self.assertEqual(bar0.read(pcie.BAR0_SHIM_ERR_CNT), 0)
+        self.assertEqual(bar0.read(pcie.BAR0_TX_SEQ_LAST), 0)
+        # Live watchdog status and fade word are not cleared by CLR_COUNTERS.
+        self.assertEqual(bar0.read(pcie.BAR0_WD_STATUS), 2)
+        self.assertEqual(bar0.read(pcie.BAR0_WD_FADE_Q), 0x40000000)
+
+    def test_xdma_frame_pack_and_unpack(self):
+        n_ch, b_smp = 4, 8
+        slot = np.zeros((n_ch, b_smp), dtype=np.float32)
+        slot[0, 0] = pcie.dma_word_to_float32(pcie.q123_to_dma_word(123456))
+        slot[2, 5] = pcie.dma_word_to_float32(pcie.q123_to_dma_word(-654321))
+        slot[3, 7] = np.float32(1.5)  # overdrive -> clamp + sat bit[0]
+
+        words = pcie.pack_h2c_frame(slot, 0x00AB)
+        self.assertEqual(len(words), 1 + n_ch * b_smp)
+        self.assertEqual(words[0], 0xA60100AB)
+        self.assertEqual(words[1 + 0 * b_smp + 0] & 0xFF, 0)
+        self.assertEqual(words[1 + 3 * b_smp + 7] & 0xFF, 1)
+        self.assertEqual(pcie.dma_word_to_q123(words[1 + 3 * b_smp + 7]), pcie.DATA_MAX)
+
+        seq_out, unpacked = pcie.unpack_c2h_frame(words, n_ch=n_ch, block_samples=b_smp)
+        self.assertEqual(seq_out, 0x00AB)
+        self.assertEqual(unpacked[0, 0], slot[0, 0])
+        self.assertEqual(unpacked[2, 5], slot[2, 5])
+        self.assertEqual(pcie.float32_to_dma_word(unpacked[3, 7])[0], pcie.q123_to_dma_word(pcie.DATA_MAX))
+
+        bad_magic = list(words)
+        bad_magic[0] = 0xDEAD00AB
+        with self.assertRaises(ValueError):
+            pcie.unpack_c2h_frame(bad_magic, n_ch=n_ch, block_samples=b_smp)
+        with self.assertRaises(ValueError):
+            pcie.unpack_c2h_frame(words[:-1], n_ch=n_ch, block_samples=b_smp)
+
     def test_cli_selftest(self):
         script = str(REPO_ROOT / "tools" / "pcie_dma_host_bridge.py")
         r = subprocess.run(

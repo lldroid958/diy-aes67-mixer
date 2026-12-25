@@ -9,6 +9,13 @@
  * Prints "TEST_STACK_DFAC: PASS" only if every assertion passes.
  * Golden wire vectors are shared byte-for-byte with tools/dfac_codec.py
  * (--self-test), proving C99 <-> Python3 codec equivalence.
+ *
+ * Opt-in interop modes (tools/test_stack_dfac_c_interop.py):
+ *   --emit-hex    : print named C-encoded vectors as "name hex" lines
+ *   --decode-hex  : read one hex frame per line on stdin, print
+ *                   "OK type flags seq src dst plen crc_present payload_hex
+ *                    reencode_hex" or "ERR <status_name>" (payload_hex is
+ *                   "-" when plen == 0)
  */
 #include "stack_dfac.h"
 
@@ -875,8 +882,269 @@ static void test_misc_gates(void)
     printf("  queue-full / dst filter / no-REQ_ACK / range / NOOP gates: ok\n");
 }
 
-int main(void)
+/* ------------------------------------------------------------------ */
+/* Python interop modes (tools/test_stack_dfac_c_interop.py)           */
+/* ------------------------------------------------------------------ */
+/* Payload fields interpreted per message type:
+ *   HEARTBEAT   b0=role b1=state x0=boot_id x1=epoch
+ *   PARAM_*     x0=param_id b0=src_id v=value(i32)
+ *   SCENE_RELAY b0=ch b1=k_line b2=k_48v b3=k_xfmr_sel v=gain x1=epoch
+ *   METER_TELEM b0=ch b1=flags v=rms w=peak x0=clips
+ *   ACK/NACK    x0=ack_seq b0=status b1=orig_type
+ * Mirrors VECTORS in tools/test_stack_dfac_c_interop.py. */
+typedef struct {
+    const char *name;
+    uint8_t  type;
+    uint8_t  flags;
+    uint32_t seq;
+    uint8_t  src;
+    uint8_t  dst;
+    uint8_t  b0, b1, b2, b3;
+    int32_t  v, w;
+    uint32_t x0, x1;
+    uint8_t  no_payload;
+} interop_vec_t;
+
+static const interop_vec_t VEC[] = {
+    { "hb_master_crc", 0, 0x08, 1u, 1, 2,
+      0, 1, 0, 0, 0, 0, 42u, 7u, 0 },
+    { "hb_worker_nocrc", 0, 0x00, 0u, 2, 0xFF,
+      1, 0, 0, 0, 0, 0, 0u, 0u, 0 },
+    { "hb_fallback_retry", 0, 0x0F, 0xFFFFFFFFu, 3, 1,
+      1, 2, 0, 0, 0, 0, 0xFFFFFFFFu, 0xFFFFFFFFu, 0 },
+    { "hb_reqack_nocrc", 0, 0x01, 2u, 1, 2,
+      0, 3, 0, 0, 0, 0, 1u, 0xFFFFFFFFu, 0 },
+    { "param_set_crc", 1, 0x09, 0x12345678u, 1, 2,
+      5, 0, 0, 0, -123456, 0, 0x1234u, 0u, 0 },
+    { "param_sync_nocrc", 2, 0x01, 0u, 1, 0xFF,
+      7, 0, 0, 0, 2147483647, 0, 0xFFFFu, 0u, 0 },
+    { "param_set_retry_min", 1, 0x0B, 0xFFFFFFFFu, 4, 2,
+      0, 0, 0, 0, (-2147483647 - 1), 0, 0u, 0u, 0 },
+    { "scene_golden_crc", 3, 0x09, 101u, 1, 2,
+      3, 1, 0, 0, 10, 0, 0u, 7u, 0 },
+    { "scene_gain_min_nocrc", 3, 0x01, 0u, 1, 2,
+      0, 0, 0, 2, DFAC_GAIN_MIN_X10, 0, 0u, 0u, 0 },
+    { "scene_gain_max_crc", 3, 0x0B, 0xFFFFFFFFu, 7, 0xFF,
+      15, 1, 0, 1, DFAC_GAIN_MAX_X10, 0, 0u, 0xFFFFFFFFu, 0 },
+    { "scene_interlock_req", 3, 0x0D, 0xFFFFFFFEu, 2, 3,
+      5, 1, 1, 2, 0, 0, 0u, 1u, 0 },
+    { "meter_crc", 4, 0x08, 0x12345678u, 2, 1,
+      9, 1, 0, 0, -235, -120, 7u, 0u, 0 },
+    { "meter_nocrc_extremes", 4, 0x04, 0xFFFFFFFFu, 2, 0xFF,
+      15, 0xFF, 0, 0, -32768, 32767, 0xFFFFu, 0u, 0 },
+    { "ack_golden_crc", 5, 0x08, 5u, 2, 1,
+      0, 3, 0, 0, 0, 0, 101u, 0u, 0 },
+    { "nack_interlock_nocrc", 6, 0x02, 0u, 2, 1,
+      15, 3, 0, 0, 0, 0, 0xFFFFFFFFu, 0u, 0 },
+    { "ack_retry_crc", 5, 0x0B, 0xFFFFFFFFu, 3, 4,
+      13, 1, 0, 0, 0, 0, 0u, 0u, 0 },
+    { "ack_empty_nocrc", 5, 0x00, 7u, 2, 1,
+      0, 0, 0, 0, 0, 0, 0u, 0u, 1 }
+};
+#define VEC_N ((int)(sizeof(VEC) / sizeof(VEC[0])))
+
+/* Exact names of the STATUS table in tools/dfac_codec.py. */
+static const char *dfac_status_name(dfac_status_t st)
 {
+    switch (st) {
+    case DFAC_OK:             return "OK";
+    case DFAC_ERR_NULL:       return "ERR_NULL";
+    case DFAC_ERR_BOUNDS:     return "ERR_BOUNDS";
+    case DFAC_ERR_MAGIC:      return "ERR_MAGIC";
+    case DFAC_ERR_VERSION:    return "ERR_VERSION";
+    case DFAC_ERR_TYPE:       return "ERR_TYPE";
+    case DFAC_ERR_FLAGS:      return "ERR_FLAGS";
+    case DFAC_ERR_LENGTH:     return "ERR_LENGTH";
+    case DFAC_ERR_CRC:        return "ERR_CRC";
+    case DFAC_ERR_PARAM:      return "ERR_PARAM";
+    case DFAC_ERR_BUSY:       return "ERR_BUSY";
+    case DFAC_ERR_NO_SPACE:   return "ERR_NO_SPACE";
+    case DFAC_ERR_HW:         return "ERR_HW";
+    case DFAC_ST_DUPLICATE:   return "ST_DUPLICATE";
+    case DFAC_ST_STALE:       return "ST_STALE";
+    case DFAC_ST_INTERLOCK:   return "ST_INTERLOCK";
+    case DFAC_ST_LINK_LOST:   return "ST_LINK_LOST";
+    case DFAC_ST_STALE_EPOCH: return "ST_STALE_EPOCH";
+    case DFAC_ST_IGNORED:     return "ST_IGNORED";
+    case DFAC_ST_RESUMED:     return "ST_RESUMED";
+    case DFAC_ST_PROTO:       return "ST_PROTO";
+    case DFAC_ST_NOOP:        return "ST_NOOP";
+    default:                  return "UNKNOWN";
+    }
+}
+
+static void wr16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)(v & 0xFFu);
+}
+
+static void wr32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)(v & 0xFFu);
+}
+
+static uint16_t vec_payload(const interop_vec_t *e, uint8_t *pl)
+{
+    if (e->no_payload != 0u) {
+        return 0u;
+    }
+    switch (e->type) {
+    case DFAC_MSG_HEARTBEAT:
+        pl[0] = e->b0;
+        pl[1] = e->b1;
+        wr32(pl + 2, e->x0);
+        wr32(pl + 6, e->x1);
+        return DFAC_HEARTBEAT_BYTES;
+    case DFAC_MSG_PARAM_SET:
+    case DFAC_MSG_PARAM_SYNC:
+        wr16(pl, (uint16_t)e->x0);
+        pl[2] = e->b0;
+        pl[3] = 0u;
+        wr32(pl + 4, (uint32_t)e->v);
+        return DFAC_PARAM_BYTES;
+    case DFAC_MSG_SCENE_RELAY: {
+        dfac_scene_t s;
+        s.channel = e->b0;
+        s.k_line = e->b1;
+        s.k_48v = e->b2;
+        s.k_xfmr_sel = e->b3;
+        s.preamp_gain_db_x10 = (int16_t)e->v;
+        s.epoch_id = e->x1;
+        CHECK(dfac_scene_pack(&s, pl) == DFAC_OK);
+        return DFAC_SCENE_BYTES;
+    }
+    case DFAC_MSG_METER_TELEM:
+        pl[0] = e->b0;
+        pl[1] = e->b1;
+        wr16(pl + 2, (uint16_t)e->v);
+        wr16(pl + 4, (uint16_t)e->w);
+        wr16(pl + 6, (uint16_t)e->x0);
+        return DFAC_METER_BYTES;
+    default:                    /* ACK / NACK */
+        wr32(pl, e->x0);
+        pl[4] = e->b0;
+        pl[5] = e->b1;
+        return DFAC_ACK_BYTES;
+    }
+}
+
+static int hex_nib(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static void print_hex(const uint8_t *p, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        printf("%02x", p[i]);
+    }
+}
+
+static int emit_vectors(void)
+{
+    uint8_t pl[DFAC_MAX_PAYLOAD], frame[DFAC_MAX_FRAME];
+    size_t n = 0;
+    int i;
+
+    for (i = 0; i < VEC_N; i++) {
+        const interop_vec_t *e = &VEC[i];
+        uint16_t plen = vec_payload(e, pl);
+        if (dfac_encode(e->type, e->flags, e->seq, e->src, e->dst, pl, plen,
+                        frame, sizeof(frame), &n) != DFAC_OK) {
+            fprintf(stderr, "emit encode failed: %s\n", e->name);
+            return 2;
+        }
+        printf("%s ", e->name);
+        print_hex(frame, n);
+        printf("\n");
+    }
+    return 0;
+}
+
+static int decode_mode(void)
+{
+    /* ASSUMPTION: 512 B frame / 1024 char line caps bound the interop
+     * harness only; valid v1 frames are <= DFAC_MAX_FRAME (78 B) and the
+     * malformed matrix stays far below these caps. */
+    char line[1024];
+    uint8_t buf[512], re[DFAC_MAX_FRAME];
+    dfac_header_t h;
+    const uint8_t *pl;
+    dfac_status_t st;
+    size_t n, rn;
+
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+        char *p = line;
+        n = 0;
+        while (*p == ' ' || *p == '\t') {
+            p++;
+        }
+        while (p[0] != '\0' && p[0] != '\n' && p[0] != '\r') {
+            int hi = hex_nib(p[0]);
+            int lo = hex_nib(p[1]);
+            if (hi < 0 || lo < 0 || n >= sizeof(buf)) {
+                fprintf(stderr, "bad hex input\n");
+                return 2;
+            }
+            buf[n++] = (uint8_t)((hi << 4) | lo);
+            p += 2;
+        }
+        pl = NULL;
+        st = dfac_decode(buf, n, &h, &pl);
+        if (st != DFAC_OK) {
+            printf("ERR %s\n", dfac_status_name(st));
+            continue;
+        }
+        printf("OK %u %u %lu %u %u %u %u ",
+               (unsigned)h.type, (unsigned)h.flags, (unsigned long)h.seq,
+               (unsigned)h.src_unit, (unsigned)h.dst_unit,
+               (unsigned)h.payload_len, (unsigned)h.crc_present);
+        if (h.payload_len != 0u) {
+            print_hex(pl, h.payload_len);
+        } else {
+            printf("-");
+        }
+        rn = 0;
+        st = dfac_encode(h.type, h.flags, h.seq, h.src_unit, h.dst_unit,
+                         pl, h.payload_len, re, sizeof(re), &rn);
+        if (st != DFAC_OK) {
+            fprintf(stderr, "re-encode failed: %s\n", dfac_status_name(st));
+            return 2;
+        }
+        printf(" ");
+        print_hex(re, rn);
+        printf("\n");
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--emit-hex") == 0) {
+        return emit_vectors();
+    }
+    if (argc == 2 && strcmp(argv[1], "--decode-hex") == 0) {
+        return decode_mode();
+    }
+    if (argc != 1) {
+        fprintf(stderr, "usage: %s [--emit-hex | --decode-hex]\n", argv[0]);
+        return 2;
+    }
     printf("TEST_STACK_DFAC: host unit tests (GAP-05)\n");
     test_codec_roundtrip();
     test_golden_vectors();

@@ -33,11 +33,42 @@ This file is the canonical instruction set for AI agents (Claude, Gemini, Antigr
 - If modifying `benchmarks/stm32h723-dsp/`, keep `host_test.c` passing (`COVERAGE OK`).
 
 ## 4. Handoff & Verification Rules
-1. **Check live PRs & keep the handoff tracker conflict-free (`eco/HANDOFF_TRACKER.md`):** Before issuing or checking in any external-agent handoff, check both `gh pr list --state open` (live source of truth for open work) and `eco/HANDOFF_TRACKER.md` to ensure no overlap. **Do not** edit `eco/HANDOFF_TRACKER.md` inside feature PRs (parallel feature branches editing it cause stale views on `main` and merge conflicts); instead, update `eco/HANDOFF_TRACKER.md` only in dedicated tracker-sync PRs (or post-merge).
-2. **Read-only external access:** External agents (e.g., Qwen) read `https://github.com/lldroid958/diy-aes67-mixer` and return complete, runnable files (never assume write access).
-3. **Assumptions & zero fallbacks:** All non-repo estimates must be tagged `# ASSUMPTION:`, and `params/*.yaml` loaders must use zero silent fallbacks (`fallback_count == 0`).
-4. **Local verification before PR:** Run the quick gate and relevant targeted authoring checks in §5. Disclose failures and unrun tests. GitHub Actions owns full verification.
-5. **Protected layers:** Handoff tasks must never modify `spec/`, `params/`, `freeze/`, `reference/vectors/*.json`, or `fpga/golden/` without a formal ECO.
+1. **Check live PRs & keep the handoff tracker conflict-free (`eco/HANDOFF_TRACKER.md`):** Before issuing or checking in any external-agent handoff, check `gh pr list --state open` (live source of truth for open work), `eco/HANDOFF_TRACKER.md`, and `eco/BACKLOG.md` to ensure no overlap. **Do not** edit `eco/HANDOFF_TRACKER.md` inside feature PRs (parallel feature branches editing it cause stale views on `main` and merge conflicts); instead, update `eco/HANDOFF_TRACKER.md` only in dedicated tracker-sync PRs (or post-merge).
+2. **Local handoff briefs (`handoff/`):** Use `git worktree list --porcelain` to locate the worktree on `refs/heads/main`. Store per-task briefs (`handoff/qwen-task-<N>-<slug>.md`, copied from `handoff/TEMPLATE.md`) there and keep new briefs untracked unless the user explicitly requests publication.
+3. **Required brief contents:** State the full public repo URL (`https://github.com/lldroid958/diy-aes67-mixer`), the pinned `origin/main` SHA, `main`-only dependencies (no unmerged branches or sibling tasks), exact assigned paths, protected layers, `# ASSUMPTION:` tagging for non-repo values, zero-fallback `params/*.yaml` loading, and exact verification commands.
+4. **Local Qwen authoring:** Give each task a fresh detached worktree at the recorded `origin/main` commit. Qwen may edit only its assigned files, run native Python, Icarus, and other relevant local tools, and fix failures there. Qwen must leave changes uncommitted and unstaged, and report changed paths, commands run, outcomes, and omissions. No staging, commits, pushes, PRs, merges, or changes to other worktrees by Qwen.
+5. **Integrator check-in:** Inspect tracked and untracked files, review the diff, and independently rerun relevant checks on the approved changes on a feature branch from `origin/main`. Run `python tools/check_params.py` and `python tools/verify.py check --level quick`, disclose failures or omissions in the PR, and remove the task worktree only after preserving all needed work. GitHub Actions owns full verification.
+6. **Assumptions & zero fallbacks:** All non-repo estimates must be tagged `# ASSUMPTION:`, and `params/*.yaml` loaders must use zero silent fallbacks (`fallback_count == 0`).
+7. **Protected layers:** Handoff tasks must never modify `spec/`, `params/`, `freeze/`, `reference/vectors/*.json`, or `fpga/golden/` without a formal ECO.
+
+### Native Windows handoff
+
+Use a trusted local session. A detached worktree separates edits but shares Git metadata and Windows account permissions. No container or custom tool server is required. For Icarus/OSS CAD Suite, prepend this repo's `build\cad\oss-cad-suite\{bin,lib}` directories to `$env:Path` in the dispatch shell only:
+
+```powershell
+$cad = "C:\Users\user1\Documents\diy-aes67-mixer\build\cad\oss-cad-suite"
+$env:Path = "$cad\bin;$cad\lib;$env:Path"
+```
+
+Run the following from the `main` worktree after preparing the brief. Set `$brief` to its path and `$pin` to the full SHA recorded from the fetched `origin/main`. On Windows without a sandbox, headless `--approval-mode auto -p` disables `write_file`, `edit`, and `run_shell_command`; use `--approval-mode yolo` so Qwen can edit assigned files and run local Python/Icarus (the unsandboxed warning is expected and runs at the caller's privilege level).
+
+```powershell
+$task = Join-Path $env:TEMP ("diy-aes67-qwen-" + [guid]::NewGuid())
+$instructions = Get-Content -Raw -LiteralPath $brief -ErrorAction Stop
+git worktree add --detach $task $pin
+if ($LASTEXITCODE) { throw 'Worktree creation failed' }
+Push-Location -LiteralPath $task -ErrorAction Stop
+try {
+    $instructions | qwen --approval-mode yolo -p "Follow the supplied brief and leave edits uncommitted."
+    if ($LASTEXITCODE) { Write-Warning "Review incomplete Qwen run in $task" }
+    git status --short --untracked-files=all
+    git diff
+} finally {
+    Pop-Location
+}
+```
+
+For interactive work, use `qwen --approval-mode auto-edit` inside the task worktree, supply the brief in the session, and review shell requests. Inspect new files separately because `git diff` omits untracked files. Keep the brief and tracker outside the task worktree.
 
 ## 5. FPGA verification contract
 
@@ -46,8 +77,12 @@ related shards in the registry and read their assertions, assumptions,
 parameters, covers and ledger entries. Preserve coverage.
 
 Before feature pushes run `python tools/check_params.py` and
-`python tools/verify.py check --level quick` in the pinned Windows environment.
-Use `git config --local core.hooksPath .githooks` after checking existing hooks.
+`python tools/verify.py check --level quick` in the pinned Windows environment
+(`build\verify-env\Scripts\python.exe` when present).
+Use `git config --local core.hooksPath .githooks` after checking existing hooks;
+when `.githooks` is enabled, `git push` runs both checks automatically in
+`build/verify-env`, so you do not need to rerun them manually right before
+pushing unless debugging.
 Quick runs unit tests and preflight only. Do not run a full matrix locally
 before a commit or push. Shared tooling edits need no local Verilator bridge.
 Use a specific local formal or Icarus target when debugging it.

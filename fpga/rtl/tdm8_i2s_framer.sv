@@ -63,19 +63,19 @@ module tdm8_i2s_framer #(
   logic             bclk_rise_en;
   logic             bclk_fall_en;
 
-  assign bclk_rise_en = (div_cnt == DIV_HALF - 1);
-  assign bclk_fall_en = (div_cnt == CLK_PER_BCLK - 1);
+  assign bclk_rise_en = (32'(div_cnt) == DIV_HALF - 1);
+  assign bclk_fall_en = (32'(div_cnt) == CLK_PER_BCLK - 1);
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin
       div_cnt  <= '0;
       bclk_out <= 1'b0;
-    end else if (div_cnt == CLK_PER_BCLK - 1) begin
+    end else if (32'(div_cnt) == CLK_PER_BCLK - 1) begin
       div_cnt  <= '0;
       bclk_out <= 1'b0;
     end else begin
       div_cnt <= div_cnt + 1'b1;
-      if (div_cnt == DIV_HALF - 1) begin
+      if (32'(div_cnt) == DIV_HALF - 1) begin
         bclk_out <= 1'b1;
       end
     end
@@ -112,7 +112,7 @@ module tdm8_i2s_framer #(
         tx_eff_active = 1'b0;
       end else if (tx_bit_cnt == '0) begin
         tx_eff_slot   = tx_slot_cnt - 1'b1;
-        tx_eff_bit    = SLOT_BITS - 1;
+        tx_eff_bit    = BIT_W'(SLOT_BITS - 1);
         tx_eff_active = 1'b1;
       end else begin
         tx_eff_slot   = tx_slot_cnt;
@@ -132,7 +132,7 @@ module tdm8_i2s_framer #(
         rx_eff_active = 1'b0;
       end else if (rx_bit_cnt == '0) begin
         rx_eff_slot   = rx_slot_cnt - 1'b1;
-        rx_eff_bit    = SLOT_BITS - 1;
+        rx_eff_bit    = BIT_W'(SLOT_BITS - 1);
         rx_eff_active = 1'b1;
       end else begin
         rx_eff_slot   = rx_slot_cnt;
@@ -151,7 +151,7 @@ module tdm8_i2s_framer #(
 
   always_comb begin
     tx_bclk_next = tx_bclk_cnt + 1'b1;
-    if (tx_bit_cnt == SLOT_BITS - 1) begin
+    if (32'(tx_bit_cnt) == SLOT_BITS - 1) begin
       tx_bit_next  = '0;
       tx_slot_next = tx_slot_cnt + 1'b1;
     end else begin
@@ -177,7 +177,7 @@ module tdm8_i2s_framer #(
         tx_nxt_active = 1'b0;
       end else if (tx_bit_next == '0) begin
         tx_nxt_slot   = tx_slot_next - 1'b1;
-        tx_nxt_bit    = SLOT_BITS - 1;
+        tx_nxt_bit    = BIT_W'(SLOT_BITS - 1);
         tx_nxt_active = 1'b1;
       end else begin
         tx_nxt_slot   = tx_slot_next;
@@ -195,7 +195,7 @@ module tdm8_i2s_framer #(
   logic [N_SLOTS*AUDIO_BITS-1:0] next_shift_frame;
   logic                          frame_wrap_fall;
 
-  assign frame_wrap_fall = bclk_fall_en && (!started_once || (tx_bclk_cnt == FRAME_BCLK - 1));
+  assign frame_wrap_fall = bclk_fall_en && (!started_once || (32'(tx_bclk_cnt) == FRAME_BCLK - 1));
   assign frame_tick      = frame_wrap_fall;
   assign tx_ready        = !tx_hold_valid;
 
@@ -231,7 +231,7 @@ module tdm8_i2s_framer #(
       if (bclk_fall_en) begin
         started_once <= 1'b1;
 
-        if (!started_once || (tx_bclk_cnt == FRAME_BCLK - 1)) begin
+        if (!started_once || (32'(tx_bclk_cnt) == FRAME_BCLK - 1)) begin
           if (tx_hold_valid) begin
             next_shift_frame = tx_hold_buf;
             tx_shift_buf    <= tx_hold_buf;
@@ -267,13 +267,13 @@ module tdm8_i2s_framer #(
           tx_bclk_cnt <= tx_bclk_next;
 
           if (MODE == 0) begin
-            fsync_out <= (tx_bclk_next >= (FRAME_BCLK / 2)) ? 1'b1 : 1'b0;
+            fsync_out <= (32'(tx_bclk_next) >= (FRAME_BCLK / 2)) ? 1'b1 : 1'b0;
           end else begin
             fsync_out <= 1'b0;
           end
 
-          if (tx_nxt_active && (tx_nxt_bit < AUDIO_BITS)) begin
-            sd_out <= tx_shift_buf[tx_nxt_slot * AUDIO_BITS + (AUDIO_BITS - 1 - tx_nxt_bit)];
+          if (tx_nxt_active && (32'(tx_nxt_bit) < AUDIO_BITS)) begin
+            sd_out <= tx_shift_buf[tx_nxt_slot * AUDIO_BITS + (AUDIO_BITS - 1 - 32'(tx_nxt_bit))];
           end else begin
             sd_out <= 1'b0;
           end
@@ -284,11 +284,11 @@ module tdm8_i2s_framer #(
       // counters stay in lockstep with TX (bit-exact loopback). Steady-state
       // behaviour is unchanged; no assertion is relaxed.
       if (bclk_rise_en && started_once) begin
-        if (rx_eff_active && (rx_eff_bit < AUDIO_BITS)) begin
-          rx_frame_buf[rx_eff_slot * AUDIO_BITS + (AUDIO_BITS - 1 - rx_eff_bit)] <= sd_in;
+        if (rx_eff_active && (32'(rx_eff_bit) < AUDIO_BITS)) begin
+          rx_frame_buf[rx_eff_slot * AUDIO_BITS + (AUDIO_BITS - 1 - 32'(rx_eff_bit))] <= sd_in;
         end
 
-        if (rx_bclk_cnt == FRAME_BCLK - 1) begin
+        if (32'(rx_bclk_cnt) == FRAME_BCLK - 1) begin
           if (rx_valid && !rx_ready) begin
             rx_overrun_cnt <= rx_overrun_cnt + 1'b1;
           end else begin
@@ -299,7 +299,7 @@ module tdm8_i2s_framer #(
           rx_slot_cnt <= '0;
           rx_bit_cnt  <= '0;
         end else begin
-          if (rx_bit_cnt == SLOT_BITS - 1) begin
+          if (32'(rx_bit_cnt) == SLOT_BITS - 1) begin
             rx_bit_cnt  <= '0;
             rx_slot_cnt <= rx_slot_cnt + 1'b1;
           end else begin

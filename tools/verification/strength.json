@@ -1,7 +1,7 @@
 {
   "atomic_ctrl_regbank": {
     "inputs": {
-      "fpga/rtl/atomic_ctrl_regbank.sv": "cd6ee4f69745af54f52e8d9668376b41702b96abeacbcc24dd7c922163151c47",
+      "fpga/rtl/atomic_ctrl_regbank.sv": "770db9eb3801bf65fa680494d2c6cdfadc8315156e5315bbc1b63aa6bb44450b",
       "fpga/sim/atomic_ctrl_regbank.sby": "7f49496c1bf6b771af684d58ad7e38186880ff4362a6d67758cc0a1db06cd296",
       "fpga/sim/atomic_ctrl_regbank_formal.sv": "1b645773aa9912ff8e61f183598d138348d2fca6facc906cdf1d612375393421"
     },
@@ -59,7 +59,7 @@
   },
   "biquad_cascade_5band": {
     "inputs": {
-      "fpga/rtl/biquad_cascade_5band.sv": "4e2aae71a9a21df258ea3f84e78f9984daccb3d9851d30e4db205f497fded2ad",
+      "fpga/rtl/biquad_cascade_5band.sv": "ebf28e3017cd43fa82a66103ac0f471ea032b7952754a1bfc3e4096191a40e37",
       "fpga/sim/biquad_cascade_5band.sby": "e5269812afb0f04193fe54dfcb50dfb154514deb11469be6872adf83baa0a641",
       "fpga/sim/biquad_cascade_5band_formal.sv": "354bb4ca90a69bf25b5dc44dbf11a1898e275808583220e1211e107d7ec9ceab"
     },
@@ -164,7 +164,7 @@
   },
   "channel_meter_and_hit_det": {
     "inputs": {
-      "fpga/rtl/channel_meter_and_hit_det.sv": "9d1f74d7f2b0ea6ad98f5d55d9d0d052ff8a5db2a176d5fdb44a4c9f74b09b02",
+      "fpga/rtl/channel_meter_and_hit_det.sv": "13c00c7b360922672e44dc6e25b0499c00a3468d4c162346ed66cefc65530cab",
       "fpga/sim/channel_meter_and_hit_det.sby": "e5064df029b0ec44e1a15ce22e7ec3f349a01fb2da2dc7914f85b03dd1dfa879",
       "fpga/sim/channel_meter_and_hit_det_formal.sv": "a166e9be62484c8ac742b5d166075d83a5ff2f30a42f2c05346232a52593fbc2"
     },
@@ -203,7 +203,7 @@
   "compressor_core": {
     "inputs": {
       "fpga/rtl/comp_luts.svh": "7b33f804566803c7683673769cd22e3540321bc4a0ac26500789e9cc7ad3a10a",
-      "fpga/rtl/compressor_core.sv": "0646679715d6201c83d938dc7a3b9baed170e42f1ab4b6a2c323cef87067a782",
+      "fpga/rtl/compressor_core.sv": "698d1ceaef3551cf1b062f695ce3b09f546c01df6a46b6060b78bd525495558f",
       "fpga/sim/compressor_core.sby": "9fc40ada174f64bf8af7d48b9a82fb35d93d065b88340ea86e696c795ff3ef5f",
       "fpga/sim/compressor_core_formal.sv": "bce5c67ea6732381dc1025bef62527ddb8bfb8510fe3f5b9677398c6a6d456c1"
     },
@@ -259,7 +259,7 @@
   },
   "halfband_fir": {
     "inputs": {
-      "fpga/rtl/halfband_fir.sv": "70c60e026e78ec59ea71b6d8b20e52cdda9bc3ed923682a2a9b6c1b067b5fb6b",
+      "fpga/rtl/halfband_fir.sv": "57dc8930f8e216d3039096dd2b8d39302178155f28e4f0ae1ac2391665c8befa",
       "fpga/sim/halfband_fir.sby": "3d1c2043eb37f443d4c41ff39e7dfc4f40579176506b649624e7902de1c9984f",
       "fpga/sim/halfband_fir_formal.sv": "8fb9d4dc649b86cb66ecf796c0dc2e77d32c6c33717f8c6ca3ef3644b32d6a5f"
     },
@@ -335,7 +335,7 @@
   },
   "lvds_expansion_link": {
     "inputs": {
-      "fpga/rtl/lvds_expansion_link.sv": "182847b2dd30c9eed29e246c9150b5f593057726379f1e1c120451b1c7b0ff8b",
+      "fpga/rtl/lvds_expansion_link.sv": "69ed159737db750649a709b8b7a291c8d269f7a171490b70dbd9f5f2887569d7",
       "fpga/sim/lvds_expansion_link.sby": "83b5fc309e08f467d6d6225af53ab8f33776d3c084b15fd9e5e34b1fa128924a",
       "fpga/sim/lvds_expansion_link_formal.sv": "11393353021fbba2bf3b9e8d9570d6073e02b6d24e2366131359daacde5d4e1b"
     },
@@ -431,9 +431,9 @@
   "m3a_pilot_top": {
     "inputs": {
       "fpga/rtl/comp_luts.svh": "7b33f804566803c7683673769cd22e3540321bc4a0ac26500789e9cc7ad3a10a",
-      "fpga/rtl/compressor_core.sv": "0646679715d6201c83d938dc7a3b9baed170e42f1ab4b6a2c323cef87067a782",
+      "fpga/rtl/compressor_core.sv": "698d1ceaef3551cf1b062f695ce3b09f546c01df6a46b6060b78bd525495558f",
       "fpga/rtl/m3a_pilot_top.sv": "d2f80b27087394f2f9ad693a55dd7ad910f4a1e9fea9d28c74299354103f9f7b",
-      "fpga/rtl/tdm_crossbar_router.sv": "d684290a4a86776ee5fd398505bf7bae2244990446b7e8182ce70bbd907ce77a",
+      "fpga/rtl/tdm_crossbar_router.sv": "a7460c5abb2c242c06b8c2148134e3f916f6f40373d9f1707b57bf831f66e8e4",
       "fpga/sim/compressor_core_formal.sv": "bce5c67ea6732381dc1025bef62527ddb8bfb8510fe3f5b9677398c6a6d456c1",
       "fpga/sim/crossbar_formal.sv": "b15482840570868d1cef7ddae2b0f9cc2aa788a97673d0b78ecefa1adc8a8e8f",
       "fpga/sim/m3a_pilot_top.sby": "39aa9ccdca4ff595de65b30d6cd25dcccdd87cb109b0177fb4f9532b4cb69d2f",
@@ -640,7 +640,7 @@
   },
   "pcie_insert_wrapper": {
     "inputs": {
-      "fpga/rtl/pcie_insert_wrapper.sv": "7022e56408507ca02ebcd39d92519371aafb6622fb8e661056f9ea044f9078c4",
+      "fpga/rtl/pcie_insert_wrapper.sv": "4ca99de529e7fbefbb4350cab88168fc490d0fb4df78c4aed453051efacd45d3",
       "fpga/sim/pcie_insert_wrapper.sby": "8614d4cb41d480e650fef336cbf87e7b68bf564faec8e8650d07bef794b69f65",
       "fpga/sim/pcie_insert_wrapper_formal.sv": "5004293d396f54635d2ead1ae5eeb7d2a567a294e2aa6d456e1f2815d8cbd5bd"
     },
@@ -741,7 +741,7 @@
   },
   "ptp_vcxo_pi_servo": {
     "inputs": {
-      "fpga/rtl/ptp_vcxo_pi_servo.sv": "c33206b180901ceecafab30e62df89f8a187699ff8733b597e60b8d7e17a3563",
+      "fpga/rtl/ptp_vcxo_pi_servo.sv": "6c2e1cacbd8d974baf26736a717d08447ba617ee67e2f3e536cfe922a802c798",
       "fpga/sim/ptp_vcxo_pi_servo.sby": "8685669cd12662c0760258ac9c03882ebee4a9a6bd55198b5a3cbd4579d2fce3",
       "fpga/sim/ptp_vcxo_pi_servo_formal.sv": "5522489dec56d6726e1176792af59e38f8b5fd95f690cd8e157da90b295fed3d"
     },
@@ -806,7 +806,7 @@
   },
   "spi_ctrl_bridge": {
     "inputs": {
-      "fpga/rtl/spi_ctrl_bridge.sv": "65783d403d039e7a5a8f89b3923c203640ff986eb32661fb52414ca83ef1a633",
+      "fpga/rtl/spi_ctrl_bridge.sv": "2a481ee573b63764bba46a4cd7744a2a1b0a99108bf5ea5bab30d73083f704ac",
       "fpga/sim/spi_ctrl_bridge.sby": "a0f3d10c1325b8eb79a81d9cb6cc3d335204cf4c54f9d43e04d9e9d3610bf241",
       "fpga/sim/spi_ctrl_bridge_formal.sv": "2a0e0940a06b85a9dbc419704a60b5f83cd6063ae1ea5214a7c9df0c39e1bc1c"
     },
@@ -957,7 +957,7 @@
   },
   "tdm8_i2s_framer": {
     "inputs": {
-      "fpga/rtl/tdm8_i2s_framer.sv": "4c4209b473ecd532d5eb6bf8c224f8a0e0406b376a82a607a38a999cf9e6cbf0",
+      "fpga/rtl/tdm8_i2s_framer.sv": "9ed877db58836361d60f182f2476a16ad718f5ddad187a7311a28d8afbb76aeb",
       "fpga/sim/tdm8_i2s_framer.sby": "1769a298653baaed8f847f6c17fdafdfca7b6aaa2a1fdfd94d8900b459abf42e",
       "fpga/sim/tdm8_i2s_framer_formal.sv": "f6f61364fc778c5c41cd5d6c55b5498bf995188fb66ddd9fbc8fa3492c870b9d"
     },
@@ -975,7 +975,7 @@
   },
   "tdm_crossbar_router": {
     "inputs": {
-      "fpga/rtl/tdm_crossbar_router.sv": "d684290a4a86776ee5fd398505bf7bae2244990446b7e8182ce70bbd907ce77a",
+      "fpga/rtl/tdm_crossbar_router.sv": "a7460c5abb2c242c06b8c2148134e3f916f6f40373d9f1707b57bf831f66e8e4",
       "fpga/sim/crossbar_formal.sv": "b15482840570868d1cef7ddae2b0f9cc2aa788a97673d0b78ecefa1adc8a8e8f",
       "fpga/sim/tdm_crossbar_router.sby": "7f012cb59d6b5984c2f18e688d8623c70961a3db05f61c2b0103e09f426c1a68"
     },
@@ -1074,7 +1074,7 @@
   },
   "unit_failover_crossfader": {
     "inputs": {
-      "fpga/rtl/unit_failover_crossfader.sv": "33df5e4b91626749dc031d5a4d79c9cd341dc47108b8d44dc03790a0ab1bbf1d",
+      "fpga/rtl/unit_failover_crossfader.sv": "fdb4e883be4864cfc633695398a070b5f6801cdb2df08c416e5036fcf7ccc5c1",
       "fpga/sim/unit_failover_crossfader.sby": "e17fb973aa9254e9e2dce255657160edfa3a3f58647e13b072e283544f7e99a9",
       "fpga/sim/unit_failover_crossfader_formal.sv": "66b19826dd383197d5f46431b1dfb52896669b7635014e5e4b9635933e8aa137"
     },

@@ -114,7 +114,7 @@ module atomic_ctrl_regbank #(
   logic [EPOCH_W-1:0] pend_epoch;  // epoch latched with the snapshot
 
   // ---- decode (pre-edge samples; all updates below are non-blocking) --------
-  wire logic wr_eff = wr_en & (|wr_be) & (wr_addr < NUM_REGS);
+  wire logic wr_eff = wr_en & (|wr_be) & (32'(wr_addr) < NUM_REGS);
   wire logic arm    = commit_req | scene_recall;
   wire logic apply  = frame_boundary & commit_pending;
 
@@ -169,7 +169,7 @@ module atomic_ctrl_regbank #(
         drop_conflict_cnt <= conflict_sum[16] ? 16'hFFFF : conflict_sum[15:0];
 
       // (7) registered readback of PRE-edge banks (latency 1)
-      if (rd_addr < NUM_REGS)
+      if (32'(rd_addr) < NUM_REGS)
         rd_data <= rd_sel_shadow ? sh[rd_addr*DATA_W +: DATA_W]
                                  : active_regs[rd_addr*DATA_W +: DATA_W];
       else

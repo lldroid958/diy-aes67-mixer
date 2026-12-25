@@ -124,7 +124,7 @@ module halfband_fir #(
   localparam wide_t W_ONE  = {{(W-1){1'b0}}, 1'b1};
   localparam wide_t DMAX_W = (W_ONE <<< DATA_FRAC) - W_ONE;   // 8388607
   localparam wide_t DMIN_W = -DMAX_W;
-  localparam logic [CCW-1:0] CC_LAST = (SEQ - 1);
+  localparam logic [CCW-1:0] CC_LAST = CCW'(SEQ - 1);
 
   localparam logic [1:0] S_IDLE = 2'd0, S_RUN = 2'd1, S_ODD = 2'd2;
   localparam logic MODE_INTERP = 1'b0, MODE_DECIM = 1'b1;

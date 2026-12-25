@@ -130,13 +130,13 @@ module tdm_crossbar_router #(
   localparam wide_t DMIN_W = -DMAX_W;
   localparam wide_t PHALF  = W_ONE <<< (PROD_SHIFT - 1);      // 1<<14
   localparam wide_t OHALF  = W_ONE <<< (OUT_SHIFT - 1);       // 1<<14
-  localparam ramp_t RAMP_W = RAMP_SAMPLES;
+  localparam ramp_t RAMP_W = RW'(RAMP_SAMPLES);
 
-  localparam logic [SRCW-1:0] SRC_LAST = N_SRC - 1;
-  localparam logic [DSTW-1:0] DST_LAST = N_DST - 1;
-  localparam logic [CCW-1:0]  CC_LAST  = SEQ - 1;
+  localparam logic [SRCW-1:0] SRC_LAST = SRCW'(N_SRC - 1);
+  localparam logic [DSTW-1:0] DST_LAST = DSTW'(N_DST - 1);
+  localparam logic [CCW-1:0]  CC_LAST  = CCW'(SEQ - 1);
   localparam logic [KW-1:0]   K_ONE    = 1;
-  localparam logic [KW-1:0]   K_LAST   = RAMP_EN ? (RAMP_SAMPLES - 1) : 0;
+  localparam logic [KW-1:0]   K_LAST   = KW'(RAMP_EN ? (RAMP_SAMPLES - 1) : 0);
 
   localparam logic S_IDLE = 1'b0, S_RUN = 1'b1;
 
@@ -146,8 +146,8 @@ module tdm_crossbar_router #(
   function automatic ramp_t ramp_div(input ramp_t num);
     ramp_t t, r;
     begin
-      t = num / DEN;
-      r = num % DEN;
+      t = num / RW'(DEN);
+      r = num % RW'(DEN);
       ramp_div = (num < 0 && r != 0) ? t - 1 : t;
     end
   endfunction
@@ -200,7 +200,7 @@ module tdm_crossbar_router #(
     d_w = {{(RW-33){d33[32]}}, d33};
     k_w = {{(RW-KW){1'b0}}, k};
     rnum  = (d_w <<< 1) * k_w + RAMP_W;          // 2*d*k + RAMP (exact, RW bits)
-    eff_w = g0s + ramp_div(rnum);                // g0 + round_nearest(d*k, RAMP)
+    eff_w = RW'(g0s) + ramp_div(rnum);                // g0 + round_nearest(d*k, RAMP)
     if (k == {KW{1'b0}} || !RAMP_EN) g_eff = g_act[d][s];
     else                             g_eff = eff_w[31:0];
   end
@@ -213,8 +213,8 @@ module tdm_crossbar_router #(
 `ifndef FORMAL
   always_comb begin
     xw   = {{(W-DW){x_frame[s][DW-1]}}, x_frame[s]};
-    g_hi = $signed(g_eff) >>> 14;                 // 18-bit signed (arithmetic floor)
-    g_lo = $signed(g_eff) - (g_hi <<< 14);        // 14-bit unsigned 0..16383 (exact)
+    g_hi = W'($signed(g_eff)) >>> 14;                 // 18-bit signed (arithmetic floor)
+    g_lo = W'($signed(g_eff)) - (g_hi <<< 14);        // 14-bit unsigned 0..16383 (exact)
     prod = ((g_hi * xw) <<< 14) + (g_lo * xw);    // == g_eff*x, 2x DSP48E1 split
     pr_w = (prod + PHALF) >>> PROD_SHIFT;         // per-product round site -> Q9.38
     acc_tot = ((s == {SRCW{1'b0}}) ? wide_t'(0)

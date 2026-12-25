@@ -62,9 +62,9 @@ module ptp_vcxo_pi_servo #(
   localparam logic signed [RAW_W-1:0] DAC_MID  = RAW_ONE <<< 15;
   localparam logic signed [RAW_W-1:0] DAC_HI   = (RAW_ONE <<< 16) - RAW_ONE;
 
-  localparam logic [LOCK_W-1:0]  LOCK_MAX   = LOCK_COUNT;
-  localparam logic [LOCK_W-1:0]  LOCK_THR   = LOCK_COUNT - 1;
-  localparam logic [BLANK_W-1:0] BLANK_LOAD = P_BLANK_UPDATES;
+  localparam logic [LOCK_W-1:0]  LOCK_MAX   = LOCK_W'(LOCK_COUNT);
+  localparam logic [LOCK_W-1:0]  LOCK_THR   = LOCK_W'(LOCK_COUNT - 1);
+  localparam logic [BLANK_W-1:0] BLANK_LOAD = BLANK_W'(P_BLANK_UPDATES);
 
   logic signed [ACC_W-1:0] acc_q;
   logic [15:0]             dac_q;

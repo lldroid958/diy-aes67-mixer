@@ -188,6 +188,44 @@ class RunnerTests(unittest.TestCase):
                          ["ptp_vcxo_pi_servo"])
 
 
+class WidthLintTests(unittest.TestCase):
+    def test_width_diagnostics_always_fail(self):
+        from verification_lib.preflight import lint, warning_key
+        entries = json.loads((ROOT / REGISTRY).read_text())["targets"]
+        for row in entries:
+            if row["type"] == "rtl":
+                for command in lint(ROOT, row):
+                    self.assertIn("-Wall", command)
+                    self.assertFalse(any(arg.startswith("-Wno-WIDTH") for arg in command))
+        for category in ("WIDTH", "WIDTHEXPAND", "WIDTHTRUNC", "WIDTHXZEXPAND"):
+            with self.assertRaisesRegex(RuntimeError, "unwaivable"):
+                warning_key(ROOT, f"%Warning-{category}: fpga/rtl/a.sv:1:3: mismatch")
+
+    def test_lint_identity_and_multiplicity(self):
+        from verification_lib.preflight import check_warnings, warning_key
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / "fpga/rtl/a.sv"
+            src.parent.mkdir(parents=True)
+            src.write_text("logic a;\n")
+            line = "%Warning-UNUSEDSIGNAL: fpga/rtl/a.sv:1:1: unused"
+            key = warning_key(root, line)
+            src.write_text("// heading\n  logic a;\n")
+            log = root / "lint.log"
+            moved = line.replace(":1:1:", ":2:3:") + "\n"
+            log.write_text(moved)
+            check_warnings(root, log, [key])
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                check_warnings(root, log, [key, key])
+            log.write_text(moved * 2)
+            with self.assertRaisesRegex(RuntimeError, "new warning"):
+                check_warnings(root, log, [key])
+            src.write_text("// heading\nlogic b;\n")
+            with self.assertRaisesRegex(RuntimeError, "new warning"):
+                check_warnings(root, log, [key, key])
+
+
 class PerformanceTests(unittest.TestCase):
     def test_sustained(self):
         from verification_lib.regression import compare

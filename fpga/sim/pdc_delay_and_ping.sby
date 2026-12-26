@@ -1,0 +1,34 @@
+# -----------------------------------------------------------------------------
+# pdc_delay_and_ping -- SymbiYosys formal harness (Bitwuzla BMC, Z3 cover).
+# Proves delay bounds, PDC opt-in/cap/no-overflow, downstream mute during ping,
+# ping impulse/abort/timeout preservation, unwritten-tap gating, and output clamp.
+# Elaborated at N_CH=2, MAX_DELAY=8, XFADE_SHIFT=2, PING_TIMEOUT_SAMPLES=6 via
+# chparam so full crossfade, PDC, and ping timeout windows close quickly.
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 28
+bmc: timeout 300
+cover: mode cover
+cover: depth 28
+cover: timeout 300
+
+[engines]
+bmc: smtbmc bitwuzla
+cover: smtbmc z3
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/pdc_delay_and_ping.sv
+chparam -set N_CH 2 -set MAX_DELAY 8 -set XFADE_SHIFT 2 -set PING_TIMEOUT_SAMPLES 6 pdc_delay_and_ping
+prep -top pdc_delay_and_ping
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/pdc_delay_and_ping.sv fpga/rtl/pdc_delay_and_ping.sv
+fpga/sim/pdc_delay_and_ping_formal.sv fpga/sim/pdc_delay_and_ping_formal.sv

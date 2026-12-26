@@ -1,14 +1,24 @@
 // -----------------------------------------------------------------------------
-// mixer_fpga_top -- FPGA Slice 3 Unified Artix-7 Top-Level Integration.
+// mixer_fpga_top -- FPGA Slice 4 Unified Artix-7 Top-Level Integration.
 //
-// Integrates the complete digital mixer, networking, clocking, PCIe insert,
-// LVDS expansion, and SPI control-plane datapath (all frozen module RTL
-// instantiated VERBATIM, zero edits to submodules or fpga/golden/):
-//   * m3a_system_top          : TDM8 RX/TX framers, atomic_ctrl_regbank,
-//                               descriptor replay, m3a_pilot_top (5-band EQ ->
-//                               compressor -> crossbar), unit_failover_crossfader
-//   * spi_ctrl_bridge         : CH32H417 SPI2 Mode-0 slave -> m3a_system_top's
-//                               internal atomic_ctrl_regbank shadow-write port
+// Integrates the complete multi-stage digital mixing console, BRAM alignment
+// delay / PDC / Ping Insert, networking, clocking, PCIe insert, LVDS expansion,
+// and SPI control-plane datapath (all frozen module RTL instantiated VERBATIM,
+// zero edits to submodules or fpga/golden/):
+//   * tdm8_i2s_framer (RX/TX) : TDM8 serial audio framers (replacing the
+//                               single-stage m3a_system_top pilot wrapper)
+//   * mixer_console_engine    : Multi-stage Strip -> Bus -> Main -> Matrix
+//                               console (biquad_cascade_5band, compressor_core,
+//                               tdm_crossbar_router x3, insert_tap_router x4
+//                               with Pre/Post-DSP loops & feedback-loop guard)
+//   * pdc_delay_and_ping      : Per-channel BRAM alignment delay, opt-in/capped
+//                               per-bus PDC, and user-triggered Ping Insert
+//   * unit_failover_crossfader: Unit B primary / local console+PDC backup
+//   * atomic_ctrl_regbank     : Frame-boundary atomic shadow/active regbank
+//                               (LIVE_CTRL + backward-compatible EQ/COMP/ROUTE
+//                               descriptor replay extended with d_hi[25:24]
+//                               cfg_stage targeting)
+//   * spi_ctrl_bridge         : CH32H417 SPI2 Mode-0 slave -> regbank
 //   * aes67_rtp_l24_engine    : RFC 3550 / RFC 3190 L24 RTP packetizer/jitter
 //                               buffer, bridged to switch Port 2 via lightweight
 //                               L2 + IPv4 + UDP encap/decap and CPU/PTP mux
@@ -22,10 +32,28 @@
 //
 // Clock / Reset:
 //   Single synchronous clock domain `clk` (98.304 MHz @ 48 kHz; 147.456 MHz @
-//   96 kHz nominal). Synchronous active-high `rst`; ptp_vcxo_pi_servo receives
-//   `rst_n = ~rst`. Vendor primitives (MMCM, ODDR, IDELAYE2, ISERDES/OSERDES,
-//   GTP/XDMA hard IP) stay isolated outside this core (docs/12, docs/16).
-//   Synthesis resource/timing numbers: PENDING_MEASUREMENT (AGENTS.md Sec.2.1).
+//   96 kHz nominal). Synchronous active-high `rst`; tdm8_i2s_framer and
+//   ptp_vcxo_pi_servo receive `rst_n = ~rst`. Vendor primitives (MMCM, ODDR,
+//   IDELAYE2, ISERDES/OSERDES, GTP/XDMA hard IP) stay isolated outside this core
+//   (docs/12, docs/16). Synthesis resource/timing numbers: PENDING_MEASUREMENT
+//   (AGENTS.md Sec.2.1).
+//
+// Console -> PDC/Ping -> Failover Handshake:
+//   pdc_delay_and_ping is a fixed 2-clk pipeline without a backpressure ready
+//   port. `pdc_busy` tracks the single in-flight beat from `pdc_sample_en`
+//   (matrix_valid & matrix_ready) to `pdc_out_valid`, guaranteeing zero drops,
+//   zero overwrites, and clean backpressure into mixer_console_engine:
+//     matrix_ready = (~pdc_busy) & ((~out_valid) | tx_ready)
+//   On `pdc_out_valid`, unit_failover_crossfader registers the new crossfaded
+//   frame and `out_valid` presents it to the TX TDM8 framer.
+//
+// Control Plane (SPI regbank + Direct Console Config):
+//   `spi_ctrl_bridge` -> `atomic_ctrl_regbank` drives `LIVE_CTRL`
+//   (force_backup, auto_recover, clear_fault, strip EQ/COMP/band bypass OR'd
+//   with top-level bypass_strip_* pins) and triggers the frame-atomic descriptor
+//   replay FSM (`con_replay_busy`). While `con_replay_busy == 1`, the replay
+//   FSM drives `u_console`'s unified `cfg_*` bus; otherwise `con_cfg_*` drives
+//   it directly (including all 4 insert_tap_router stages via `ins_*`).
 //
 // Port 2 Boundary (Slice 1 <-> Slice 2):
 //   eth_switch_3port_ptp switches Ethernet L2 frames, while aes67_rtp_l24_engine
@@ -50,7 +78,7 @@
 `default_nettype none
 
 module mixer_fpga_top #(
-    // Audio / M3A system parameters
+    // Audio / TDM8 / Failover / Control Regbank parameters
     parameter int unsigned M3A_NUM_CHANNELS         = 8,
     parameter int unsigned FS_HZ                    = 48000,
     parameter int unsigned M3A_RAMP_SAMPLES         = 96,
@@ -61,6 +89,21 @@ module mixer_fpga_top #(
     parameter int unsigned M3A_NUM_REGS             = 64,
     parameter int unsigned M3A_EPOCH_W              = 16,
     parameter int unsigned SPI_MAX_WORDS            = 16,
+    // Multi-stage Console Engine & Insert Tap Router parameters (Slice 4)
+    parameter int unsigned CONSOLE_N_STRIPS         = M3A_NUM_CHANNELS,
+    parameter int unsigned CONSOLE_N_BUSES          = 4,
+    parameter int unsigned CONSOLE_N_MAIN           = 2,
+    parameter int unsigned CONSOLE_N_MATRIX         = 4,
+    parameter int          CONSOLE_COEFF_FRAC       = 33,
+    parameter int unsigned CONSOLE_SEQ_BAND         = 1,
+    parameter int unsigned CONSOLE_SEQ_MAC          = 1,
+    parameter int unsigned INS_ID_W                 = 8,
+    parameter bit          INS_ALLOW_EXT_SELF_ID    = 1'b0,
+    // BRAM Alignment Delay, Opt-In/Capped PDC & Ping Insert parameters (Slice 4)
+    parameter int unsigned PDC_MAX_DELAY            = 1024,
+    parameter int unsigned PDC_XFADE_SHIFT          = 3,
+    parameter int unsigned PDC_PING_TIMEOUT_SAMPLES = PDC_MAX_DELAY,
+    parameter logic signed [23:0] PDC_PING_IMPULSE_AMP = 24'sh400000,
     // AES67 RTP/L24 parameters
     parameter int unsigned AES67_N_CH               = 8,
     parameter int unsigned AES67_SPP                = 48,
@@ -95,228 +138,345 @@ module mixer_fpga_top #(
     parameter int unsigned LVDS_CRC_ERR_LIMIT       = 3,
     parameter int unsigned LVDS_RX_TIMEOUT_CYC      = 2 * LVDS_FRAME_SYMS * LVDS_SYM_DIV,
     // Derived boundary widths (do not override)
+    parameter int unsigned CON_MAX_SB               = (CONSOLE_N_STRIPS > CONSOLE_N_BUSES) ? CONSOLE_N_STRIPS : CONSOLE_N_BUSES,
+    parameter int unsigned CON_MAX_SM               = (CON_MAX_SB > CONSOLE_N_MAIN) ? CON_MAX_SB : CONSOLE_N_MAIN,
+    parameter int unsigned CON_MAX_CH               = (CON_MAX_SM > CONSOLE_N_MATRIX) ? CON_MAX_SM : CONSOLE_N_MATRIX,
+    parameter int unsigned CON_CFGW                 = (CON_MAX_CH > 1) ? $clog2(CON_MAX_CH) : 1,
+    parameter int unsigned CON_SRCW                 = (CON_MAX_SB > 1) ? $clog2(CON_MAX_SB) : 1,
+    parameter int unsigned PDC_DELAY_W              = $clog2(PDC_MAX_DELAY + 1),
+    parameter int unsigned PDC_LAT_W                = PDC_DELAY_W + 1,
     parameter int unsigned AES67_FILL_W             = $clog2(AES67_JB_SLOTS + 1),
     parameter int unsigned SW_FDB_IDX_W             = $clog2((SW_FDB_ENTRIES > 1) ? SW_FDB_ENTRIES : 2)
 ) (
-    input  wire logic                            clk,
-    input  wire logic                            rst,          // sync, active-high
+    input  wire logic                                 clk,
+    input  wire logic                                 rst,          // sync, active-high
 
-    // ---- M3A TDM8 serial audio & Unit B failover interface ------------------
-    output wire logic                            m3a_rx_bclk_out,
-    output wire logic                            m3a_rx_fsync_out,
-    input  wire logic                            m3a_rx_sd_in,
-    output wire logic                            m3a_tx_bclk_out,
-    output wire logic                            m3a_tx_fsync_out,
-    output wire logic                            m3a_tx_sd_out,
-    output wire logic                            m3a_frame_tick,
-    input  wire logic [M3A_NUM_CHANNELS*24-1:0]  unit_b_in,
-    input  wire logic                            unit_b_ok,
-    output wire logic                            active_is_backup,
-    output wire logic                            fault_latched,
-    output wire logic [M3A_XFADE_SHIFT:0]        xfade_pos,
-    input  wire logic                            hard_mute,
-    input  wire logic                            sat_clear,
-    output wire logic                            sat_sticky,
-    output wire logic [M3A_NUM_CHANNELS-1:0]     sat_flag,
-    output wire logic [M3A_NUM_CHANNELS-1:0]     sat_strip,
-    output wire logic                            sat_any,
-    output wire logic [M3A_NUM_CHANNELS*25-1:0]  gr_meter,
-    output wire logic [31:0]                     m3a_rx_overrun_cnt,
-    output wire logic [31:0]                     m3a_tx_underrun_cnt,
+    // ---- TDM8 serial audio & Unit B failover interface -----------------------
+    output wire logic                                 m3a_rx_bclk_out,
+    output wire logic                                 m3a_rx_fsync_out,
+    input  wire logic                                 m3a_rx_sd_in,
+    output wire logic                                 m3a_tx_bclk_out,
+    output wire logic                                 m3a_tx_fsync_out,
+    output wire logic                                 m3a_tx_sd_out,
+    output wire logic                                 m3a_frame_tick,
+    input  wire logic [M3A_NUM_CHANNELS*24-1:0]       unit_b_in,
+    input  wire logic                                 unit_b_ok,
+    output wire logic                                 active_is_backup,
+    output wire logic                                 fault_latched,
+    output wire logic [M3A_XFADE_SHIFT:0]             xfade_pos,
+    input  wire logic                                 hard_mute,
+    input  wire logic                                 sat_clear,
+    output logic                                      sat_sticky,
+    output wire logic                                 sat_any,
+    output wire logic [CONSOLE_N_BUSES-1:0]           xb_sb_sat,
+    output wire logic [CONSOLE_N_MAIN-1:0]            xb_bm_sat,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          xb_mm_sat,
+    output wire logic [CONSOLE_N_STRIPS*25-1:0]       strip_gr_meter,
+    output wire logic [CONSOLE_N_BUSES*25-1:0]        bus_gr_meter,
+    output wire logic [CONSOLE_N_MAIN*25-1:0]         main_gr_meter,
+    output wire logic [31:0]                          m3a_rx_overrun_cnt,
+    output wire logic [31:0]                          m3a_tx_underrun_cnt,
 
-    // ---- CH32H417 SPI2 control bridge -> atomic_ctrl_regbank (Bank 35) ------
-    input  wire logic                            spi_sclk,
-    input  wire logic                            spi_cs_n,
-    input  wire logic                            spi_mosi,
-    output wire logic                            spi_miso,
-    output wire logic                            spi_irq_n,
-    input  wire logic                            scene_recall,
-    output wire logic                            commit_pending,
-    output wire logic                            commit_applied,
-    output wire logic [M3A_EPOCH_W-1:0]          active_epoch,
-    output wire logic                            shadow_dirty,
-    output wire logic [15:0]                     drop_conflict_cnt,
+    // ---- Multi-stage Console monitor taps, bypasses & unified config bus -----
+    output wire logic [CONSOLE_N_BUSES*24-1:0]        bus_tap_out,
+    output wire logic                                 bus_tap_valid,
+    output wire logic [CONSOLE_N_MAIN*24-1:0]         main_tap_out,
+    output wire logic                                 main_tap_valid,
+    output wire logic                                 con_replay_busy,
 
-    // ---- External dual RGMII MAC Ports 0 & 1 (Banks 14 & 15) ----------------
-    input  wire logic [15:0]                     eth_rx_axis_tdata,
-    input  wire logic [1:0]                      eth_rx_axis_tvalid,
-    output wire logic [1:0]                      eth_rx_axis_tready,
-    input  wire logic [1:0]                      eth_rx_axis_tlast,
-    input  wire logic [1:0]                      eth_rx_axis_tuser,
-    output wire logic [15:0]                     eth_tx_axis_tdata,
-    output wire logic [1:0]                      eth_tx_axis_tvalid,
-    input  wire logic [1:0]                      eth_tx_axis_tready,
-    output wire logic [1:0]                      eth_tx_axis_tlast,
+    input  wire logic [CONSOLE_N_STRIPS-1:0]          bypass_strip_eq,
+    input  wire logic [CONSOLE_N_STRIPS*5-1:0]        bypass_strip_band,
+    input  wire logic [CONSOLE_N_STRIPS-1:0]          bypass_strip_comp,
+    input  wire logic [CONSOLE_N_STRIPS-1:0]          bypass_strip_ins,
+    input  wire logic [CONSOLE_N_BUSES-1:0]           bypass_bus_eq,
+    input  wire logic [CONSOLE_N_BUSES*5-1:0]         bypass_bus_band,
+    input  wire logic [CONSOLE_N_BUSES-1:0]           bypass_bus_comp,
+    input  wire logic [CONSOLE_N_BUSES-1:0]           bypass_bus_ins,
+    input  wire logic [CONSOLE_N_MAIN-1:0]            bypass_main_eq,
+    input  wire logic [CONSOLE_N_MAIN*5-1:0]          bypass_main_band,
+    input  wire logic [CONSOLE_N_MAIN-1:0]            bypass_main_comp,
+    input  wire logic [CONSOLE_N_MAIN-1:0]            bypass_main_ins,
+    input  wire logic [CONSOLE_N_MATRIX-1:0]          bypass_mtx_ins,
+
+    input  wire logic                                 con_cfg_we,
+    input  wire logic                                 con_cfg_commit,
+    input  wire logic [1:0]                           con_cfg_stage,
+    input  wire logic [1:0]                           con_cfg_block,
+    input  wire logic [CON_CFGW-1:0]                  con_cfg_chan,
+    input  wire logic [2:0]                           con_cfg_band,
+    input  wire logic [CON_SRCW-1:0]                  con_cfg_src,
+    input  wire logic [2:0]                           con_cfg_addr,
+    input  wire logic signed [CONSOLE_COEFF_FRAC+1:0] con_cfg_wdata,
+    input  wire logic [2:0]                           con_cfg_ftype,
+    input  wire logic                                 con_cfg_det,
+
+    // ---- Pre/Post-DSP Insert Send/Return & Feedback-Loop Guard ---------------
+    output wire logic [CONSOLE_N_STRIPS*24-1:0]       strip_ins_send_data,
+    output wire logic [CONSOLE_N_STRIPS-1:0]          strip_ins_send_valid,
+    input  wire logic [CONSOLE_N_STRIPS*24-1:0]       strip_ins_ret_data,
+    input  wire logic [CONSOLE_N_STRIPS-1:0]          strip_ins_ret_valid,
+    output wire logic [CONSOLE_N_BUSES*24-1:0]        bus_ins_send_data,
+    output wire logic [CONSOLE_N_BUSES-1:0]           bus_ins_send_valid,
+    input  wire logic [CONSOLE_N_BUSES*24-1:0]        bus_ins_ret_data,
+    input  wire logic [CONSOLE_N_BUSES-1:0]           bus_ins_ret_valid,
+    output wire logic [CONSOLE_N_MAIN*24-1:0]         main_ins_send_data,
+    output wire logic [CONSOLE_N_MAIN-1:0]            main_ins_send_valid,
+    input  wire logic [CONSOLE_N_MAIN*24-1:0]         main_ins_ret_data,
+    input  wire logic [CONSOLE_N_MAIN-1:0]            main_ins_ret_valid,
+    output wire logic [CONSOLE_N_MATRIX*24-1:0]       mtx_ins_send_data,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          mtx_ins_send_valid,
+    input  wire logic [CONSOLE_N_MATRIX*24-1:0]       mtx_ins_ret_data,
+    input  wire logic [CONSOLE_N_MATRIX-1:0]          mtx_ins_ret_valid,
+
+    input  wire logic                                 ins_en,
+    input  wire logic                                 ins_tap_post,
+    input  wire logic                                 ins_ext_rt,
+    input  wire logic [INS_ID_W-1:0]                  ins_dst_id,
+    input  wire logic [INS_ID_W-1:0]                  ins_src_id,
+    input  wire logic [CON_MAX_CH-1:0]                ins_bus_zd_mask,
+    input  wire logic [3:0]                           ins_fault_clear,
+    output wire logic [3:0]                           ins_cfg_ready,
+    output wire logic [3:0]                           ins_commit_ok,
+    output wire logic [3:0]                           ins_fault_latched,
+    output wire logic [3:0]                           ins_fault_reject_pulse,
+    output wire logic [7:0]                           ins_fault_code,
+    output wire logic [4*CON_CFGW-1:0]                ins_fault_chan,
+    output wire logic [63:0]                          ins_reject_count,
+    output wire logic                                 any_fault_latched,
+    output wire logic                                 any_fault_reject_pulse,
+
+    // ---- BRAM Alignment Delay, Opt-In/Capped Per-Bus PDC & Ping Insert -------
+    output wire logic                                 pdc_sample_tick,
+    output wire logic                                 pdc_out_valid,
+    output wire logic [CONSOLE_N_MATRIX*24-1:0]       pdc_audio_out,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_in_sat_flag,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_sat_flag,
+    input  wire logic                                 pdc_bus_en,
+    input  wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ch_en,
+    input  wire logic [PDC_DELAY_W-1:0]               pdc_cap,
+    input  wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] pdc_l_internal,
+    input  wire logic [CONSOLE_N_MATRIX-1:0]          pdc_insert_lat_use_ext,
+    input  wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] pdc_ext_insert_latency,
+    input  wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] pdc_d_manual,
+    output wire logic [PDC_LAT_W-1:0]                 pdc_group_l_max,
+    output wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] pdc_target_delay,
+    output wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] pdc_active_delay,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_clamped,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_xfade_active,
+    output wire logic [CONSOLE_N_MATRIX*(PDC_XFADE_SHIFT+1)-1:0] pdc_xfade_pos,
+    input  wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_start,
+    input  wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_abort,
+    input  wire logic [23:0]                          pdc_ping_thresh,
+    input  wire logic [CONSOLE_N_MATRIX*24-1:0]       pdc_insert_return_in,
+    output wire logic [CONSOLE_N_MATRIX*24-1:0]       pdc_insert_send_out,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_busy,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_mute,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_done,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_timeout,
+    output wire logic [CONSOLE_N_MATRIX-1:0]          pdc_ping_valid,
+    output wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] pdc_ping_latency,
+
+    // ---- CH32H417 SPI2 control bridge -> atomic_ctrl_regbank (Bank 35) -------
+    input  wire logic                                 spi_sclk,
+    input  wire logic                                 spi_cs_n,
+    input  wire logic                                 spi_mosi,
+    output wire logic                                 spi_miso,
+    output wire logic                                 spi_irq_n,
+    input  wire logic                                 scene_recall,
+    output wire logic                                 commit_pending,
+    output wire logic                                 commit_applied,
+    output wire logic [M3A_EPOCH_W-1:0]               active_epoch,
+    output wire logic                                 shadow_dirty,
+    output wire logic [15:0]                          drop_conflict_cnt,
+
+    // ---- External dual RGMII MAC Ports 0 & 1 (Banks 14 & 15) -----------------
+    input  wire logic [15:0]                          eth_rx_axis_tdata,
+    input  wire logic [1:0]                           eth_rx_axis_tvalid,
+    output wire logic [1:0]                           eth_rx_axis_tready,
+    input  wire logic [1:0]                           eth_rx_axis_tlast,
+    input  wire logic [1:0]                           eth_rx_axis_tuser,
+    output wire logic [15:0]                          eth_tx_axis_tdata,
+    output wire logic [1:0]                           eth_tx_axis_tvalid,
+    input  wire logic [1:0]                           eth_tx_axis_tready,
+    output wire logic [1:0]                           eth_tx_axis_tlast,
 
     // ---- Internal CPU / PTPv2 raw L2 Ethernet port (shared on Switch Port 2) -
-    input  wire logic [7:0]                      cpu_tx_axis_tdata,
-    input  wire logic                            cpu_tx_axis_tvalid,
-    output wire logic                            cpu_tx_axis_tready,
-    input  wire logic                            cpu_tx_axis_tlast,
-    input  wire logic                            cpu_tx_axis_tuser,
-    output wire logic [7:0]                      cpu_rx_axis_tdata,
-    output wire logic                            cpu_rx_axis_tvalid,
-    input  wire logic                            cpu_rx_axis_tready,
-    output wire logic                            cpu_rx_axis_tlast,
+    input  wire logic [7:0]                           cpu_tx_axis_tdata,
+    input  wire logic                                 cpu_tx_axis_tvalid,
+    output wire logic                                 cpu_tx_axis_tready,
+    input  wire logic                                 cpu_tx_axis_tlast,
+    input  wire logic                                 cpu_tx_axis_tuser,
+    output wire logic [7:0]                           cpu_rx_axis_tdata,
+    output wire logic                                 cpu_rx_axis_tvalid,
+    input  wire logic                                 cpu_rx_axis_tready,
+    output wire logic                                 cpu_rx_axis_tlast,
 
-    // ---- Switch configuration, managed FDB, and telemetry -------------------
-    input  wire logic [2:0]                      cfg_sw_port_fwd_en,
-    input  wire logic [1:0]                      cfg_sw_port_link_up,
-    input  wire logic                            cfg_sw_rx_drop_on_busy,
-    input  wire logic                            cfg_sw_learn_en,
-    input  wire logic                            cfg_sw_uuc_flood_en,
-    input  wire logic                            cfg_sw_mcast_flood_en,
-    input  wire logic                            cfg_sw_ptp_trap_local,
-    input  wire logic                            cfg_sw_domain_filter_en,
-    input  wire logic [7:0]                      cfg_sw_ptp_domain,
-    input  wire logic [1:0]                      cfg_sw_ptp_servo_port,
-    input  wire logic                            cfg_sw_st2022_7_dup_en,
-    input  wire logic [1:0]                      cfg_sw_st2022_7_rx_mode,
-    input  wire logic                            fdb_wr_en,
-    input  wire logic [SW_FDB_IDX_W-1:0]         fdb_wr_idx,
-    input  wire logic                            fdb_wr_valid,
-    input  wire logic [47:0]                     fdb_wr_mac,
-    input  wire logic [2:0]                      fdb_wr_port_mask,
-    input  wire logic                            fdb_wr_static,
-    output wire logic [3*CNT_W-1:0]              sw_rx_ok_cnt,
-    output wire logic [3*CNT_W-1:0]              sw_tx_ok_cnt,
-    output wire logic [3*CNT_W-1:0]              sw_drop_err_cnt,
-    output wire logic [3*CNT_W-1:0]              sw_drop_runt_cnt,
-    output wire logic [3*CNT_W-1:0]              sw_drop_ovf_cnt,
-    output wire logic [3*CNT_W-1:0]              sw_drop_filter_cnt,
-    output wire logic [3*CNT_W-1:0]              sw_drop_busy_cnt,
-    output wire logic [CNT_W-1:0]                sw_st2022_7_dup_cnt,
+    // ---- Switch configuration, managed FDB, and telemetry --------------------
+    input  wire logic [2:0]                           cfg_sw_port_fwd_en,
+    input  wire logic [1:0]                           cfg_sw_port_link_up,
+    input  wire logic                                 cfg_sw_rx_drop_on_busy,
+    input  wire logic                                 cfg_sw_learn_en,
+    input  wire logic                                 cfg_sw_uuc_flood_en,
+    input  wire logic                                 cfg_sw_mcast_flood_en,
+    input  wire logic                                 cfg_sw_ptp_trap_local,
+    input  wire logic                                 cfg_sw_domain_filter_en,
+    input  wire logic [7:0]                           cfg_sw_ptp_domain,
+    input  wire logic [1:0]                           cfg_sw_ptp_servo_port,
+    input  wire logic                                 cfg_sw_st2022_7_dup_en,
+    input  wire logic [1:0]                           cfg_sw_st2022_7_rx_mode,
+    input  wire logic                                 fdb_wr_en,
+    input  wire logic [SW_FDB_IDX_W-1:0]              fdb_wr_idx,
+    input  wire logic                                 fdb_wr_valid,
+    input  wire logic [47:0]                          fdb_wr_mac,
+    input  wire logic [2:0]                           fdb_wr_port_mask,
+    input  wire logic                                 fdb_wr_static,
+    output wire logic [3*CNT_W-1:0]                   sw_rx_ok_cnt,
+    output wire logic [3*CNT_W-1:0]                   sw_tx_ok_cnt,
+    output wire logic [3*CNT_W-1:0]                   sw_drop_err_cnt,
+    output wire logic [3*CNT_W-1:0]                   sw_drop_runt_cnt,
+    output wire logic [3*CNT_W-1:0]                   sw_drop_ovf_cnt,
+    output wire logic [3*CNT_W-1:0]                   sw_drop_filter_cnt,
+    output wire logic [3*CNT_W-1:0]                   sw_drop_busy_cnt,
+    output wire logic [CNT_W-1:0]                     sw_st2022_7_dup_cnt,
 
-    // ---- IEEE 1588-2008 clock, HW timestamps & VCXO PI servo DAC ------------
-    input  wire logic [79:0]                     ptp_time_in,
-    input  wire logic                            cfg_ptp_holdover_en,
-    input  wire logic [15:0]                     cfg_ptp_kp_q,
-    input  wire logic [15:0]                     cfg_ptp_ki_q,
-    input  wire logic [15:0]                     cfg_ptp_max_step_lsb,
-    output wire logic [2:0]                      ptp_rx_ts_valid,
-    output wire logic [2:0]                      ptp_tx_ts_valid,
-    output wire logic [3*CNT_W-1:0]              ptp_rx_ts_event_cnt,
-    output wire logic [3*CNT_W-1:0]              ptp_tx_ts_event_cnt,
-    output wire logic                            servo_sample_valid,
-    output wire logic signed [31:0]              servo_phase_err_ns,
-    output wire logic signed [31:0]              servo_path_delay_ns,
-    output wire logic                            servo_gm_switch_pulse,
-    output wire logic [63:0]                     servo_gm_clock_id,
-    output wire logic [15:0]                     vcxo_dac_code,
-    output wire logic                            vcxo_dac_valid,
-    output wire logic                            vcxo_locked,
-    output wire logic                            vcxo_sat_hi,
-    output wire logic                            vcxo_sat_lo,
+    // ---- IEEE 1588-2008 clock, HW timestamps & VCXO PI servo DAC -------------
+    input  wire logic [79:0]                          ptp_time_in,
+    input  wire logic                                 cfg_ptp_holdover_en,
+    input  wire logic [15:0]                          cfg_ptp_kp_q,
+    input  wire logic [15:0]                          cfg_ptp_ki_q,
+    input  wire logic [15:0]                          cfg_ptp_max_step_lsb,
+    output wire logic [2:0]                           ptp_rx_ts_valid,
+    output wire logic [2:0]                           ptp_tx_ts_valid,
+    output wire logic [3*CNT_W-1:0]                   ptp_rx_ts_event_cnt,
+    output wire logic [3*CNT_W-1:0]                   ptp_tx_ts_event_cnt,
+    output wire logic                                 servo_sample_valid,
+    output wire logic signed [31:0]                   servo_phase_err_ns,
+    output wire logic signed [31:0]                   servo_path_delay_ns,
+    output wire logic                                 servo_gm_switch_pulse,
+    output wire logic [63:0]                          servo_gm_clock_id,
+    output wire logic [15:0]                          vcxo_dac_code,
+    output wire logic                                 vcxo_dac_valid,
+    output wire logic                                 vcxo_locked,
+    output wire logic                                 vcxo_sat_hi,
+    output wire logic                                 vcxo_sat_lo,
 
-    // ---- AES67 RTP/L24 audio & L2/IPv4/UDP encap config ---------------------
-    input  wire logic [47:0]                     cfg_aes67_dst_mac,
-    input  wire logic [47:0]                     cfg_aes67_src_mac,
-    input  wire logic [31:0]                     cfg_aes67_src_ip,
-    input  wire logic [31:0]                     cfg_aes67_dst_ip,
-    input  wire logic [15:0]                     cfg_aes67_udp_src_port,
-    input  wire logic [15:0]                     cfg_aes67_udp_dst_port,
-    input  wire logic [6:0]                      cfg_aes67_payload_type,
-    input  wire logic [31:0]                     cfg_aes67_tx_ssrc,
-    input  wire logic [15:0]                     cfg_aes67_tx_init_seq,
-    input  wire logic [31:0]                     cfg_aes67_tx_init_ts,
-    input  wire logic                            cfg_aes67_tx_en,
-    input  wire logic                            cfg_aes67_tx_marker,
-    input  wire logic                            cfg_aes67_rx_en,
-    input  wire logic                            cfg_aes67_rx_flush,
-    input  wire logic [AES67_FILL_W-1:0]         cfg_aes67_jb_depth_pkts,
-    input  wire logic                            aes67_tx_audio_valid,
-    output wire logic                            aes67_tx_audio_ready,
-    input  wire logic [AES67_N_CH*24-1:0]        aes67_tx_audio_data,
-    input  wire logic                            aes67_rx_playout_tick,
-    output wire logic                            aes67_rx_audio_valid,
-    output wire logic [AES67_N_CH*24-1:0]        aes67_rx_audio_data,
-    output wire logic                            aes67_rx_audio_underrun,
-    output wire logic                            aes67_rx_ssrc_locked,
-    output wire logic [31:0]                     aes67_rx_locked_ssrc,
-    output wire logic                            aes67_rx_primed,
-    output wire logic [31:0]                     aes67_rx_playout_ts,
-    output wire logic [AES67_FILL_W-1:0]         aes67_rx_fill_pkts,
-    output wire logic [CNT_W-1:0]                aes67_tx_pkt_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_pkt_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_malformed_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_late_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_overrun_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_dup_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_underrun_cnt,
-    output wire logic [CNT_W-1:0]                aes67_rx_seq_gap_cnt,
+    // ---- AES67 RTP/L24 audio & L2/IPv4/UDP encap config ----------------------
+    input  wire logic [47:0]                          cfg_aes67_dst_mac,
+    input  wire logic [47:0]                          cfg_aes67_src_mac,
+    input  wire logic [31:0]                          cfg_aes67_src_ip,
+    input  wire logic [31:0]                          cfg_aes67_dst_ip,
+    input  wire logic [15:0]                          cfg_aes67_udp_src_port,
+    input  wire logic [15:0]                          cfg_aes67_udp_dst_port,
+    input  wire logic [6:0]                           cfg_aes67_payload_type,
+    input  wire logic [31:0]                          cfg_aes67_tx_ssrc,
+    input  wire logic [15:0]                          cfg_aes67_tx_init_seq,
+    input  wire logic [31:0]                          cfg_aes67_tx_init_ts,
+    input  wire logic                                 cfg_aes67_tx_en,
+    input  wire logic                                 cfg_aes67_tx_marker,
+    input  wire logic                                 cfg_aes67_rx_en,
+    input  wire logic                                 cfg_aes67_rx_flush,
+    input  wire logic [AES67_FILL_W-1:0]              cfg_aes67_jb_depth_pkts,
+    input  wire logic                                 aes67_tx_audio_valid,
+    output wire logic                                 aes67_tx_audio_ready,
+    input  wire logic [AES67_N_CH*24-1:0]             aes67_tx_audio_data,
+    input  wire logic                                 aes67_rx_playout_tick,
+    output wire logic                                 aes67_rx_audio_valid,
+    output wire logic [AES67_N_CH*24-1:0]             aes67_rx_audio_data,
+    output wire logic                                 aes67_rx_audio_underrun,
+    output wire logic                                 aes67_rx_ssrc_locked,
+    output wire logic [31:0]                          aes67_rx_locked_ssrc,
+    output wire logic                                 aes67_rx_primed,
+    output wire logic [31:0]                          aes67_rx_playout_ts,
+    output wire logic [AES67_FILL_W-1:0]              aes67_rx_fill_pkts,
+    output wire logic [CNT_W-1:0]                     aes67_tx_pkt_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_pkt_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_malformed_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_late_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_overrun_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_dup_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_underrun_cnt,
+    output wire logic [CNT_W-1:0]                     aes67_rx_seq_gap_cnt,
 
-    // ---- PCIe Gen2 x1 VST3 insert & XDMA BAR0 v1.0 shim (Bank 216) ----------
-    input  wire logic [PCIE_N_CH*24-1:0]         pcie_x_in,
-    input  wire logic                            pcie_x_valid,
-    output wire logic                            pcie_x_ready,
-    output wire logic [PCIE_N_CH*24-1:0]         pcie_y_out,
-    output wire logic [PCIE_N_CH-1:0]            pcie_sat_flag,
-    output wire logic                            pcie_y_valid,
-    input  wire logic                            pcie_y_ready,
-    input  wire logic [PCIE_AXIL_ADDR_W-1:0]     s_axil_awaddr,
-    input  wire logic                            s_axil_awvalid,
-    output wire logic                            s_axil_awready,
-    input  wire logic [31:0]                     s_axil_wdata,
-    input  wire logic [3:0]                      s_axil_wstrb,
-    input  wire logic                            s_axil_wvalid,
-    output wire logic                            s_axil_wready,
-    output wire logic [1:0]                      s_axil_bresp,
-    output wire logic                            s_axil_bvalid,
-    input  wire logic                            s_axil_bready,
-    input  wire logic [PCIE_AXIL_ADDR_W-1:0]     s_axil_araddr,
-    input  wire logic                            s_axil_arvalid,
-    output wire logic                            s_axil_arready,
-    output wire logic [31:0]                     s_axil_rdata,
-    output wire logic [1:0]                      s_axil_rresp,
-    output wire logic                            s_axil_rvalid,
-    input  wire logic                            s_axil_rready,
-    output wire logic [31:0]                     m_axis_c2h_tdata,
-    output wire logic                            m_axis_c2h_tvalid,
-    input  wire logic                            m_axis_c2h_tready,
-    output wire logic                            m_axis_c2h_tlast,
-    input  wire logic [31:0]                     s_axis_h2c_tdata,
-    input  wire logic                            s_axis_h2c_tvalid,
-    output wire logic                            s_axis_h2c_tready,
-    input  wire logic                            s_axis_h2c_tlast,
-    output wire logic                            pcie_ctrl_enable,
-    output wire logic [63:0]                     pcie_tx_ring_base,
-    output wire logic [63:0]                     pcie_rx_ring_base,
-    output wire logic                            pcie_doorbell_pulse,
-    output wire logic [15:0]                     pcie_doorbell_seq,
-    output wire logic [1:0]                      pcie_wd_state,
-    output wire logic [31:0]                     pcie_wd_a_q,
-    output wire logic                            pcie_miss_pulse,
-    output wire logic                            pcie_recov_pulse,
-    output wire logic                            pcie_dma_rx_discard,
+    // ---- PCIe Gen2 x1 VST3 insert & XDMA BAR0 v1.0 shim (Bank 216) -----------
+    input  wire logic [PCIE_N_CH*24-1:0]              pcie_x_in,
+    input  wire logic                                 pcie_x_valid,
+    output wire logic                                 pcie_x_ready,
+    output wire logic [PCIE_N_CH*24-1:0]              pcie_y_out,
+    output wire logic [PCIE_N_CH-1:0]                 pcie_sat_flag,
+    output wire logic                                 pcie_y_valid,
+    input  wire logic                                 pcie_y_ready,
+    input  wire logic [PCIE_AXIL_ADDR_W-1:0]          s_axil_awaddr,
+    input  wire logic                                 s_axil_awvalid,
+    output wire logic                                 s_axil_awready,
+    input  wire logic [31:0]                          s_axil_wdata,
+    input  wire logic [3:0]                           s_axil_wstrb,
+    input  wire logic                                 s_axil_wvalid,
+    output wire logic                                 s_axil_wready,
+    output wire logic [1:0]                           s_axil_bresp,
+    output wire logic                                 s_axil_bvalid,
+    input  wire logic                                 s_axil_bready,
+    input  wire logic [PCIE_AXIL_ADDR_W-1:0]          s_axil_araddr,
+    input  wire logic                                 s_axil_arvalid,
+    output wire logic                                 s_axil_arready,
+    output wire logic [31:0]                          s_axil_rdata,
+    output wire logic [1:0]                           s_axil_rresp,
+    output wire logic                                 s_axil_rvalid,
+    input  wire logic                                 s_axil_rready,
+    output wire logic [31:0]                          m_axis_c2h_tdata,
+    output wire logic                                 m_axis_c2h_tvalid,
+    input  wire logic                                 m_axis_c2h_tready,
+    output wire logic                                 m_axis_c2h_tlast,
+    input  wire logic [31:0]                          s_axis_h2c_tdata,
+    input  wire logic                                 s_axis_h2c_tvalid,
+    output wire logic                                 s_axis_h2c_tready,
+    input  wire logic                                 s_axis_h2c_tlast,
+    output wire logic                                 pcie_ctrl_enable,
+    output wire logic [63:0]                          pcie_tx_ring_base,
+    output wire logic [63:0]                          pcie_rx_ring_base,
+    output wire logic                                 pcie_doorbell_pulse,
+    output wire logic [15:0]                          pcie_doorbell_seq,
+    output wire logic [1:0]                           pcie_wd_state,
+    output wire logic [31:0]                          pcie_wd_a_q,
+    output wire logic                                 pcie_miss_pulse,
+    output wire logic                                 pcie_recov_pulse,
+    output wire logic                                 pcie_dma_rx_discard,
 
-    // ---- Open LVDS-EXP v1.0 expansion link (Banks 34 / 16) ------------------
-    input  wire logic                            lvds_prsnt_n,
-    input  wire logic [2:0]                      lvds_tx_cap_flags,
-    input  wire logic [LVDS_N_CH*24-1:0]         lvds_tx_data,
-    input  wire logic                            lvds_tx_valid,
-    output wire logic                            lvds_tx_ready,
-    output wire logic [LVDS_N_CH*24-1:0]         lvds_rx_data,
-    output wire logic                            lvds_rx_valid,
-    input  wire logic                            lvds_rx_ready,
-    output wire logic [3:0]                      lvds_tx_lane_data,
-    output wire logic                            lvds_tx_sym_tick,
-    output wire logic                            lvds_tx_oe,
-    input  wire logic [3:0]                      lvds_rx_lane_data,
-    input  wire logic                            lvds_rx_sym_valid,
-    output wire logic                            lvds_tx_frame_tick,
-    output wire logic                            lvds_tx_superframe_sync,
-    output wire logic                            lvds_superframe_sync,
-    output wire logic                            lvds_link_up,
-    output wire logic                            lvds_proto_compat,
-    output wire logic [31:0]                     lvds_rx_hdr,
-    output wire logic [CNT_W-1:0]                lvds_crc_err_cnt,
-    output wire logic [CNT_W-1:0]                lvds_sync_loss_cnt,
-    output wire logic [CNT_W-1:0]                lvds_tx_underrun_cnt,
-    output wire logic [CNT_W-1:0]                lvds_rx_overrun_cnt
+    // ---- Open LVDS-EXP v1.0 expansion link (Banks 34 / 16) -------------------
+    input  wire logic                                 lvds_prsnt_n,
+    input  wire logic [2:0]                           lvds_tx_cap_flags,
+    input  wire logic [LVDS_N_CH*24-1:0]              lvds_tx_data,
+    input  wire logic                                 lvds_tx_valid,
+    output wire logic                                 lvds_tx_ready,
+    output wire logic [LVDS_N_CH*24-1:0]              lvds_rx_data,
+    output wire logic                                 lvds_rx_valid,
+    input  wire logic                                 lvds_rx_ready,
+    output wire logic [3:0]                           lvds_tx_lane_data,
+    output wire logic                                 lvds_tx_sym_tick,
+    output wire logic                                 lvds_tx_oe,
+    input  wire logic [3:0]                           lvds_rx_lane_data,
+    input  wire logic                                 lvds_rx_sym_valid,
+    output wire logic                                 lvds_tx_frame_tick,
+    output wire logic                                 lvds_tx_superframe_sync,
+    output wire logic                                 lvds_superframe_sync,
+    output wire logic                                 lvds_link_up,
+    output wire logic                                 lvds_proto_compat,
+    output wire logic [31:0]                          lvds_rx_hdr,
+    output wire logic [CNT_W-1:0]                     lvds_crc_err_cnt,
+    output wire logic [CNT_W-1:0]                     lvds_sync_loss_cnt,
+    output wire logic [CNT_W-1:0]                     lvds_tx_underrun_cnt,
+    output wire logic [CNT_W-1:0]                     lvds_rx_overrun_cnt
 );
 
-  // ---- local constants & parameter guards -----------------------------------
+  // ---- local constants & parameter guards ------------------------------------
   localparam int unsigned M3A_REG_ADDR_W   = (M3A_NUM_REGS > 1) ? $clog2(M3A_NUM_REGS) : 1;
+  localparam int unsigned M3A_BBR          = (M3A_NUM_CHANNELS * 5 + 31) / 32;
+  localparam int unsigned M3A_DESC_BASE    = M3A_BBR + 2;
+  localparam int unsigned M3A_N_DESC       = (M3A_NUM_REGS - M3A_DESC_BASE) / 2;
+  localparam int unsigned M3A_IDXPW        = (M3A_N_DESC > 1) ? $clog2(M3A_N_DESC) : 1;
+  localparam logic [M3A_IDXPW-1:0] M3A_DESC_LAST = M3A_IDXPW'(M3A_N_DESC - 1);
+  localparam logic [1:0]  RP_IDLE          = 2'd0;
+  localparam logic [1:0]  RP_RUN           = 2'd1;
+
   localparam int unsigned PCIE_SMP_W       = (PCIE_B > 1) ? $clog2(PCIE_B) : 1;
   localparam int unsigned AES67_ETH_HDR_B  = 42;
   localparam int unsigned AES67_RTP_BYTES  = 12 + AES67_SPP * AES67_N_CH * 3;
@@ -326,10 +486,10 @@ module mixer_fpga_top #(
   localparam logic [15:0] AES67_UDP_LEN16  = 16'(AES67_UDP_BYTES);
   localparam logic [15:0] AES67_IPV4_LEN16 = 16'(AES67_IPV4_BYTES);
 
-  localparam logic [1:0] P2TX_IDLE = 2'd0;
-  localparam logic [1:0] P2TX_CPU  = 2'd1;
-  localparam logic [1:0] P2TX_HDR  = 2'd2;
-  localparam logic [1:0] P2TX_PAY  = 2'd3;
+  localparam logic [1:0] P2TX_IDLE    = 2'd0;
+  localparam logic [1:0] P2TX_CPU     = 2'd1;
+  localparam logic [1:0] P2TX_HDR     = 2'd2;
+  localparam logic [1:0] P2TX_PAY     = 2'd3;
 
   localparam logic [1:0] P2RX_HDR     = 2'd0;
   localparam logic [1:0] P2RX_AES_PAY = 2'd1;
@@ -338,6 +498,8 @@ module mixer_fpga_top #(
 
   generate
     if ((M3A_NUM_REGS < 8) || (M3A_NUM_REGS > 128) ||
+        (M3A_NUM_REGS < (M3A_DESC_BASE + 2)) ||
+        (CONSOLE_COEFF_FRAC != 33) ||
         (AES67_ETH_BYTES < SW_MIN_FRAME_BYTES) ||
         (AES67_ETH_BYTES > SW_MAX_FRAME_BYTES)) begin : g_bad_top_params
       mixer_fpga_top_invalid_parameters u_bad_params();
@@ -347,7 +509,7 @@ module mixer_fpga_top #(
   wire logic rst_n = ~rst;
 
   // ===========================================================================
-  // 1. Control Plane: spi_ctrl_bridge <-> m3a_system_top (atomic_ctrl_regbank)
+  // 1. Control Plane: spi_ctrl_bridge <-> atomic_ctrl_regbank + replay FSM
   // ===========================================================================
   wire logic                      spi_reg_wr_en;
   wire logic [M3A_REG_ADDR_W-1:0] spi_reg_wr_addr;
@@ -357,7 +519,8 @@ module mixer_fpga_top #(
   wire logic [M3A_EPOCH_W-1:0]    spi_reg_commit_epoch;
   wire logic [M3A_REG_ADDR_W-1:0] spi_reg_rd_addr;
   wire logic                      spi_reg_rd_sel_shadow;
-  wire logic [31:0]               m3a_reg_rdata;
+  wire logic [31:0]               regbank_rdata;
+  wire logic [M3A_NUM_REGS*32-1:0] active_regs;
 
   spi_ctrl_bridge #(
       .REG_NUM_REGS(M3A_NUM_REGS),
@@ -380,7 +543,7 @@ module mixer_fpga_top #(
       .reg_commit_epoch(spi_reg_commit_epoch),
       .reg_rd_addr(spi_reg_rd_addr),
       .reg_rd_sel_shadow(spi_reg_rd_sel_shadow),
-      .reg_rd_data(m3a_reg_rdata),
+      .reg_rd_data(regbank_rdata),
       .commit_pending(commit_pending),
       .commit_applied(commit_applied),
       .shadow_dirty(shadow_dirty),
@@ -388,59 +551,466 @@ module mixer_fpga_top #(
       .active_epoch(active_epoch)
   );
 
-  m3a_system_top #(
-      .NUM_CHANNELS(M3A_NUM_CHANNELS),
-      .FS_HZ(FS_HZ),
-      .RAMP_SAMPLES(M3A_RAMP_SAMPLES),
-      .XFADE_SHIFT(M3A_XFADE_SHIFT),
-      .HB_TIMEOUT_CYCLES(M3A_HB_TIMEOUT_CYCLES),
-      .RECOVER_HOLD_SAMPLES(M3A_RECOVER_HOLD_SAMPLES),
-      .CLK_PER_BCLK(M3A_CLK_PER_BCLK),
+  atomic_ctrl_regbank #(
       .NUM_REGS(M3A_NUM_REGS),
-      .EPOCH_W(M3A_EPOCH_W)
-  ) u_m3a_sys (
+      .DATA_W(32),
+      .EPOCH_W(M3A_EPOCH_W),
+      .ADDR_W(M3A_REG_ADDR_W)
+  ) u_regbank (
       .clk(clk),
       .rst(rst),
-      .rx_bclk_out(m3a_rx_bclk_out),
-      .rx_fsync_out(m3a_rx_fsync_out),
-      .rx_sd_in(m3a_rx_sd_in),
-      .tx_bclk_out(m3a_tx_bclk_out),
-      .tx_fsync_out(m3a_tx_fsync_out),
-      .tx_sd_out(m3a_tx_sd_out),
-      .frame_tick(m3a_frame_tick),
-      .unit_b_in(unit_b_in),
-      .unit_b_ok(unit_b_ok),
-      .active_is_backup(active_is_backup),
-      .fault_latched(fault_latched),
-      .xfade_pos(xfade_pos),
-      .reg_we(spi_reg_wr_en),
-      .reg_addr(spi_reg_wr_addr),
-      .reg_wdata(spi_reg_wr_data),
-      .reg_be(spi_reg_wr_be),
-      .reg_commit(spi_reg_commit_req),
-      .reg_epoch(spi_reg_commit_epoch),
-      .reg_scene_recall(scene_recall),
-      .reg_rd_addr(spi_reg_rd_addr),
-      .reg_rd_sel_shadow(spi_reg_rd_sel_shadow),
-      .reg_rdata(m3a_reg_rdata),
+      .wr_en(spi_reg_wr_en),
+      .wr_addr(spi_reg_wr_addr),
+      .wr_data(spi_reg_wr_data),
+      .wr_be(spi_reg_wr_be),
+      .commit_req(spi_reg_commit_req),
+      .commit_epoch_in(spi_reg_commit_epoch),
+      .scene_recall(scene_recall),
+      .frame_boundary(m3a_frame_tick),
+      .active_regs(active_regs),
+      .active_epoch(active_epoch),
       .commit_pending(commit_pending),
       .commit_applied(commit_applied),
-      .active_epoch(active_epoch),
-      .shadow_dirty(shadow_dirty),
       .drop_conflict_cnt(drop_conflict_cnt),
+      .shadow_dirty(shadow_dirty),
+      .rd_addr(spi_reg_rd_addr),
+      .rd_sel_shadow(spi_reg_rd_sel_shadow),
+      .rd_data(regbank_rdata)
+  );
+
+  // Live controls from ACTIVE bank reg0 (frame-atomic)
+  wire logic [31:0] live_ctrl    = active_regs[31:0];
+  wire logic        force_backup = live_ctrl[0];
+  wire logic        auto_recover = live_ctrl[1];
+  wire logic        clear_fault  = live_ctrl[2];
+
+  // Descriptor replay FSM (backward-compatible with m3a_system_top; d_hi[25:24] = stage)
+  logic [1:0]           rp_state;
+  logic [M3A_IDXPW-1:0] replay_idx;
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      rp_state   <= RP_IDLE;
+      replay_idx <= {M3A_IDXPW{1'b0}};
+    end else begin
+      case (rp_state)
+        RP_IDLE: begin
+          if (commit_applied) begin
+            rp_state   <= RP_RUN;
+            replay_idx <= {M3A_IDXPW{1'b0}};
+          end
+        end
+        RP_RUN: begin
+          if (replay_idx == M3A_DESC_LAST) rp_state <= RP_IDLE;
+          else replay_idx <= replay_idx + {{(M3A_IDXPW-1){1'b0}}, 1'b1};
+        end
+        default: rp_state <= RP_IDLE;
+      endcase
+    end
+  end
+
+  assign con_replay_busy = (rp_state == RP_RUN);
+
+  logic [31:0] d_lo, d_hi;
+  logic        rp_cfg_we, rp_cfg_commit, rp_cfg_det;
+  logic [1:0]  rp_cfg_stage, rp_cfg_block;
+  logic [2:0]  rp_cfg_band, rp_cfg_addr, rp_cfg_ftype;
+  logic [3:0]  rp_chan_raw, rp_src_raw;
+  logic signed [CONSOLE_COEFF_FRAC+1:0] rp_cfg_wdata;
+
+  always_comb begin
+    d_lo          = 32'd0;
+    d_hi          = 32'd0;
+    rp_cfg_we     = 1'b0;
+    rp_cfg_commit = 1'b0;
+    rp_cfg_stage  = 2'd0;
+    rp_cfg_block  = 2'd0;
+    rp_cfg_band   = 3'd0;
+    rp_cfg_addr   = 3'd0;
+    rp_cfg_ftype  = 3'd0;
+    rp_cfg_det    = 1'b0;
+    rp_chan_raw   = 4'd0;
+    rp_src_raw    = 4'd0;
+    rp_cfg_wdata  = {(CONSOLE_COEFF_FRAC+2){1'b0}};
+    if (rp_state == RP_RUN) begin
+      d_lo = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx))*32 +: 32];
+      d_hi = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx) + 1)*32 +: 32];
+      if (d_hi[31]) begin
+        rp_chan_raw  = d_hi[9:6];
+        rp_cfg_band  = d_hi[12:10];
+        rp_src_raw   = d_hi[16:13];
+        rp_cfg_addr  = d_hi[19:17];
+        rp_cfg_ftype = d_hi[22:20];
+        rp_cfg_det   = d_hi[23];
+        rp_cfg_stage = d_hi[25:24];
+        case (d_hi[5:3])
+          3'd1: begin
+            rp_cfg_we    = 1'b1;
+            rp_cfg_block = 2'd0;
+            rp_cfg_wdata = $signed({d_hi[2:0], d_lo});
+          end
+          3'd2: begin
+            rp_cfg_we    = 1'b1;
+            rp_cfg_block = 2'd1;
+            rp_cfg_wdata = $signed({{3{d_lo[31]}}, d_lo});
+          end
+          3'd3: begin
+            rp_cfg_we    = 1'b1;
+            rp_cfg_block = 2'd2;
+            rp_cfg_wdata = $signed({{3{d_lo[31]}}, d_lo});
+          end
+          3'd4: begin
+            rp_cfg_commit = 1'b1;
+            rp_cfg_block  = 2'd0;
+          end
+          3'd5: begin
+            rp_cfg_commit = 1'b1;
+            rp_cfg_block  = 2'd1;
+          end
+          3'd6: begin
+            rp_cfg_commit = 1'b1;
+            rp_cfg_block  = 2'd2;
+          end
+          default: ;
+        endcase
+      end
+    end
+  end
+
+  wire logic [CON_CFGW-1:0] rp_cfg_chan;
+  wire logic [CON_SRCW-1:0] rp_cfg_src;
+  generate
+    for (genvar i = 0; i < CON_CFGW; i = i + 1) begin : g_rp_chan
+      if (i < 4) begin : g_lo
+        assign rp_cfg_chan[i] = rp_chan_raw[i];
+      end else begin : g_hi
+        assign rp_cfg_chan[i] = 1'b0;
+      end
+    end
+    for (genvar i = 0; i < CON_SRCW; i = i + 1) begin : g_rp_src
+      if (i < 4) begin : g_lo
+        assign rp_cfg_src[i] = rp_src_raw[i];
+      end else begin : g_hi
+        assign rp_cfg_src[i] = 1'b0;
+      end
+    end
+  endgenerate
+
+  wire logic                                 eff_cfg_we     = con_replay_busy ? rp_cfg_we     : con_cfg_we;
+  wire logic                                 eff_cfg_commit = con_replay_busy ? rp_cfg_commit : con_cfg_commit;
+  wire logic [1:0]                           eff_cfg_stage  = con_replay_busy ? rp_cfg_stage  : con_cfg_stage;
+  wire logic [1:0]                           eff_cfg_block  = con_replay_busy ? rp_cfg_block  : con_cfg_block;
+  wire logic [CON_CFGW-1:0]                  eff_cfg_chan   = con_replay_busy ? rp_cfg_chan   : con_cfg_chan;
+  wire logic [2:0]                           eff_cfg_band   = con_replay_busy ? rp_cfg_band   : con_cfg_band;
+  wire logic [CON_SRCW-1:0]                  eff_cfg_src    = con_replay_busy ? rp_cfg_src    : con_cfg_src;
+  wire logic [2:0]                           eff_cfg_addr   = con_replay_busy ? rp_cfg_addr   : con_cfg_addr;
+  wire logic signed [CONSOLE_COEFF_FRAC+1:0] eff_cfg_wdata  = con_replay_busy ? rp_cfg_wdata  : con_cfg_wdata;
+  wire logic [2:0]                           eff_cfg_ftype  = con_replay_busy ? rp_cfg_ftype  : con_cfg_ftype;
+  wire logic                                 eff_cfg_det    = con_replay_busy ? rp_cfg_det    : con_cfg_det;
+
+  // ===========================================================================
+  // 2. TDM8 RX -> mixer_console_engine -> pdc_delay_and_ping -> Failover -> TX
+  // ===========================================================================
+  wire logic [M3A_NUM_CHANNELS*24-1:0] rx_frame;
+  wire logic                           rx_v;
+  wire logic                           rx_r;
+
+  tdm8_i2s_framer #(
+      .MODE(1),
+      .N_SLOTS(M3A_NUM_CHANNELS),
+      .SLOT_BITS(32),
+      .AUDIO_BITS(24),
+      .FSYNC_DELAY_BCLK(0),
+      .CLK_PER_BCLK(M3A_CLK_PER_BCLK)
+  ) u_rx_framer (
+      .clk(clk),
+      .rst_n(rst_n),
+      .bclk_out(m3a_rx_bclk_out),
+      .fsync_out(m3a_rx_fsync_out),
+      .sd_out(),
+      .sd_in(m3a_rx_sd_in),
+      .frame_tick(m3a_frame_tick),
+      .tx_data({(M3A_NUM_CHANNELS*24){1'b0}}),
+      .tx_valid(1'b0),
+      .tx_ready(),
+      .rx_data(rx_frame),
+      .rx_valid(rx_v),
+      .rx_ready(rx_r),
+      .tx_underrun_cnt(),
+      .rx_overrun_cnt(m3a_rx_overrun_cnt)
+  );
+
+  // Bounds-safe RX-to-console packing & LIVE_CTRL bypass OR
+  wire logic [CONSOLE_N_STRIPS*24-1:0] con_x_in;
+  wire logic [CONSOLE_N_STRIPS-1:0]    eff_bypass_strip_eq;
+  wire logic [CONSOLE_N_STRIPS-1:0]    eff_bypass_strip_comp;
+  wire logic [CONSOLE_N_STRIPS*5-1:0]  eff_bypass_strip_band;
+
+  generate
+    for (genvar c = 0; c < CONSOLE_N_STRIPS; c = c + 1) begin : g_con_in
+      if (c < M3A_NUM_CHANNELS) begin : g_rx_map
+        assign con_x_in[c*24 +: 24] = rx_frame[c*24 +: 24];
+      end else begin : g_rx_zero
+        assign con_x_in[c*24 +: 24] = 24'd0;
+      end
+
+      if ((c < M3A_NUM_CHANNELS) && (c < 8)) begin : g_byp_map
+        assign eff_bypass_strip_eq[c]   = bypass_strip_eq[c]   | live_ctrl[8 + c];
+        assign eff_bypass_strip_comp[c] = bypass_strip_comp[c] | live_ctrl[16 + c];
+      end else begin : g_byp_ext
+        assign eff_bypass_strip_eq[c]   = bypass_strip_eq[c];
+        assign eff_bypass_strip_comp[c] = bypass_strip_comp[c];
+      end
+
+      if (c < M3A_NUM_CHANNELS) begin : g_band_map
+        assign eff_bypass_strip_band[c*5 +: 5] = bypass_strip_band[c*5 +: 5]
+                                               | active_regs[32 + c*5 +: 5];
+      end else begin : g_band_ext
+        assign eff_bypass_strip_band[c*5 +: 5] = bypass_strip_band[c*5 +: 5];
+      end
+    end
+  endgenerate
+
+  wire logic [CONSOLE_N_MATRIX*24-1:0] mtx_out;
+  wire logic                           mtx_valid;
+  wire logic                           mtx_ready;
+  wire logic                           con_sat_any;
+
+  mixer_console_engine #(
+      .N_STRIPS(CONSOLE_N_STRIPS),
+      .N_BUSES(CONSOLE_N_BUSES),
+      .N_MAIN(CONSOLE_N_MAIN),
+      .N_MATRIX(CONSOLE_N_MATRIX),
+      .FS_HZ(FS_HZ),
+      .COEFF_FRAC(CONSOLE_COEFF_FRAC),
+      .SEQ_CYCLES_PER_BAND(CONSOLE_SEQ_BAND),
+      .SEQ_CYCLES_PER_MAC(CONSOLE_SEQ_MAC),
+      .RAMP_SAMPLES(M3A_RAMP_SAMPLES),
+      .INS_ID_W(INS_ID_W),
+      .ALLOW_EXT_SELF_ID(INS_ALLOW_EXT_SELF_ID)
+  ) u_console (
+      .clk(clk),
+      .rst(rst),
+      .x_in(con_x_in),
+      .x_valid(rx_v),
+      .x_ready(rx_r),
+      .matrix_out(mtx_out),
+      .matrix_valid(mtx_valid),
+      .matrix_ready(mtx_ready),
+      .bus_tap_out(bus_tap_out),
+      .bus_tap_valid(bus_tap_valid),
+      .main_tap_out(main_tap_out),
+      .main_tap_valid(main_tap_valid),
+      .strip_ins_send_data(strip_ins_send_data),
+      .strip_ins_send_valid(strip_ins_send_valid),
+      .strip_ins_ret_data(strip_ins_ret_data),
+      .strip_ins_ret_valid(strip_ins_ret_valid),
+      .bus_ins_send_data(bus_ins_send_data),
+      .bus_ins_send_valid(bus_ins_send_valid),
+      .bus_ins_ret_data(bus_ins_ret_data),
+      .bus_ins_ret_valid(bus_ins_ret_valid),
+      .main_ins_send_data(main_ins_send_data),
+      .main_ins_send_valid(main_ins_send_valid),
+      .main_ins_ret_data(main_ins_ret_data),
+      .main_ins_ret_valid(main_ins_ret_valid),
+      .mtx_ins_send_data(mtx_ins_send_data),
+      .mtx_ins_send_valid(mtx_ins_send_valid),
+      .mtx_ins_ret_data(mtx_ins_ret_data),
+      .mtx_ins_ret_valid(mtx_ins_ret_valid),
+      .bypass_strip_eq(eff_bypass_strip_eq),
+      .bypass_strip_band(eff_bypass_strip_band),
+      .bypass_strip_comp(eff_bypass_strip_comp),
+      .bypass_strip_ins(bypass_strip_ins),
+      .bypass_bus_eq(bypass_bus_eq),
+      .bypass_bus_band(bypass_bus_band),
+      .bypass_bus_comp(bypass_bus_comp),
+      .bypass_bus_ins(bypass_bus_ins),
+      .bypass_main_eq(bypass_main_eq),
+      .bypass_main_band(bypass_main_band),
+      .bypass_main_comp(bypass_main_comp),
+      .bypass_main_ins(bypass_main_ins),
+      .bypass_mtx_ins(bypass_mtx_ins),
       .hard_mute(hard_mute),
-      .sat_clear(sat_clear),
-      .sat_sticky(sat_sticky),
-      .sat_flag(sat_flag),
-      .sat_strip(sat_strip),
-      .sat_any(sat_any),
-      .gr_meter(gr_meter),
-      .rx_overrun_cnt(m3a_rx_overrun_cnt),
-      .tx_underrun_cnt(m3a_tx_underrun_cnt)
+      .cfg_we(eff_cfg_we),
+      .cfg_commit(eff_cfg_commit),
+      .cfg_stage(eff_cfg_stage),
+      .cfg_block(eff_cfg_block),
+      .cfg_chan(eff_cfg_chan),
+      .cfg_band(eff_cfg_band),
+      .cfg_src(eff_cfg_src),
+      .cfg_addr(eff_cfg_addr),
+      .cfg_wdata(eff_cfg_wdata),
+      .cfg_ftype(eff_cfg_ftype),
+      .cfg_det(eff_cfg_det),
+      .ins_en(ins_en),
+      .ins_tap_post(ins_tap_post),
+      .ins_ext_rt(ins_ext_rt),
+      .ins_dst_id(ins_dst_id),
+      .ins_src_id(ins_src_id),
+      .ins_bus_zd_mask(ins_bus_zd_mask),
+      .ins_fault_clear(ins_fault_clear),
+      .ins_cfg_ready(ins_cfg_ready),
+      .ins_commit_ok(ins_commit_ok),
+      .ins_fault_latched(ins_fault_latched),
+      .ins_fault_reject_pulse(ins_fault_reject_pulse),
+      .ins_fault_code(ins_fault_code),
+      .ins_fault_chan(ins_fault_chan),
+      .ins_reject_count(ins_reject_count),
+      .any_fault_latched(any_fault_latched),
+      .any_fault_reject_pulse(any_fault_reject_pulse),
+      .xb_sb_sat(xb_sb_sat),
+      .xb_bm_sat(xb_bm_sat),
+      .xb_mm_sat(xb_mm_sat),
+      .strip_gr_meter(strip_gr_meter),
+      .bus_gr_meter(bus_gr_meter),
+      .main_gr_meter(main_gr_meter),
+      .sat_any(con_sat_any),
+      .sat_sticky(),
+      .sat_clear(1'b0)
+  );
+
+  // Handshake bridge around fixed 2-clk pdc_delay_and_ping pipeline
+  logic pdc_busy;
+  logic out_valid;
+  wire logic tx_ready;
+  assign mtx_ready = (~pdc_busy) & ((~out_valid) | tx_ready);
+  wire logic pdc_sample_en = mtx_valid & mtx_ready;
+  assign pdc_sample_tick = pdc_sample_en;
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      pdc_busy  <= 1'b0;
+      out_valid <= 1'b0;
+    end else begin
+      if (pdc_sample_en)      pdc_busy <= 1'b1;
+      else if (pdc_out_valid) pdc_busy <= 1'b0;
+
+      if (pdc_out_valid)              out_valid <= 1'b1;
+      else if (out_valid && tx_ready) out_valid <= 1'b0;
+    end
+  end
+
+  pdc_delay_and_ping #(
+      .N_CH(CONSOLE_N_MATRIX),
+      .DATA_W(24),
+      .MAX_DELAY(PDC_MAX_DELAY),
+      .XFADE_SHIFT(PDC_XFADE_SHIFT),
+      .PING_TIMEOUT_SAMPLES(PDC_PING_TIMEOUT_SAMPLES),
+      .PING_IMPULSE_AMP(PDC_PING_IMPULSE_AMP)
+  ) u_pdc_ping (
+      .clk(clk),
+      .rst(rst),
+      .sample_en(pdc_sample_en),
+      .audio_in(mtx_out),
+      .audio_out(pdc_audio_out),
+      .out_valid(pdc_out_valid),
+      .in_sat_flag(pdc_in_sat_flag),
+      .sat_flag(pdc_sat_flag),
+      .pdc_bus_en(pdc_bus_en),
+      .pdc_ch_en(pdc_ch_en),
+      .pdc_cap(pdc_cap),
+      .l_internal(pdc_l_internal),
+      .insert_lat_use_ext(pdc_insert_lat_use_ext),
+      .ext_insert_latency(pdc_ext_insert_latency),
+      .d_manual(pdc_d_manual),
+      .group_l_max(pdc_group_l_max),
+      .target_delay(pdc_target_delay),
+      .active_delay(pdc_active_delay),
+      .pdc_clamped(pdc_clamped),
+      .xfade_active(pdc_xfade_active),
+      .xfade_pos(pdc_xfade_pos),
+      .ping_start(pdc_ping_start),
+      .ping_abort(pdc_ping_abort),
+      .ping_thresh(pdc_ping_thresh),
+      .insert_return_in(pdc_insert_return_in),
+      .insert_send_out(pdc_insert_send_out),
+      .ping_busy(pdc_ping_busy),
+      .ping_mute(pdc_ping_mute),
+      .ping_done(pdc_ping_done),
+      .ping_timeout(pdc_ping_timeout),
+      .ping_valid(pdc_ping_valid),
+      .ping_latency(pdc_ping_latency)
+  );
+
+  // Combined console + PDC saturation telemetry
+  assign sat_any = con_sat_any | (pdc_out_valid & (|pdc_sat_flag)) | (|pdc_in_sat_flag);
+  always_ff @(posedge clk) begin
+    if (rst)            sat_sticky <= 1'b0;
+    else if (sat_clear) sat_sticky <= 1'b0;
+    else if (sat_any)   sat_sticky <= 1'b1;
+  end
+
+  // Unit B primary / local console+PDC backup failover crossfader bank
+  wire logic [M3A_NUM_CHANNELS*24-1:0] xf_bak_frame;
+  wire logic [M3A_NUM_CHANNELS*24-1:0] xf_frame;
+  wire logic [M3A_NUM_CHANNELS-1:0]    xf_active;
+  wire logic [M3A_NUM_CHANNELS-1:0]    xf_fault;
+  wire logic [M3A_XFADE_SHIFT:0]       xf_pos_bus [0:M3A_NUM_CHANNELS-1];
+
+  generate
+    for (genvar c = 0; c < M3A_NUM_CHANNELS; c = c + 1) begin : g_xfade
+      if (c < CONSOLE_N_MATRIX) begin : g_bak_map
+        assign xf_bak_frame[c*24 +: 24] = pdc_audio_out[c*24 +: 24];
+      end else begin : g_bak_zero
+        assign xf_bak_frame[c*24 +: 24] = 24'd0;
+      end
+
+      logic signed [23:0] xf_y_c;
+      unit_failover_crossfader #(
+          .DATA_W(24),
+          .XFADE_SHIFT(M3A_XFADE_SHIFT),
+          .HB_TIMEOUT_CYCLES(M3A_HB_TIMEOUT_CYCLES),
+          .RECOVER_HOLD_SAMPLES(M3A_RECOVER_HOLD_SAMPLES)
+      ) u_xf (
+          .clk(clk),
+          .rst(rst),
+          .sample_en(pdc_out_valid),
+          .pri_in($signed(unit_b_in[c*24 +: 24])),
+          .bak_in($signed(xf_bak_frame[c*24 +: 24])),
+          .pri_hb(unit_b_ok),
+          .force_backup(force_backup),
+          .auto_recover(auto_recover),
+          .clear_fault(clear_fault),
+          .audio_out(xf_y_c),
+          .active_is_backup(xf_active[c]),
+          .fault_latched(xf_fault[c]),
+          .xfade_pos(xf_pos_bus[c])
+      );
+      assign xf_frame[c*24 +: 24] = xf_y_c;
+    end
+  endgenerate
+
+  assign active_is_backup = xf_active[0];
+  assign fault_latched    = xf_fault[0];
+  assign xfade_pos        = xf_pos_bus[0];
+
+  tdm8_i2s_framer #(
+      .MODE(1),
+      .N_SLOTS(M3A_NUM_CHANNELS),
+      .SLOT_BITS(32),
+      .AUDIO_BITS(24),
+      .FSYNC_DELAY_BCLK(0),
+      .CLK_PER_BCLK(M3A_CLK_PER_BCLK)
+  ) u_tx_framer (
+      .clk(clk),
+      .rst_n(rst_n),
+      .bclk_out(m3a_tx_bclk_out),
+      .fsync_out(m3a_tx_fsync_out),
+      .sd_out(m3a_tx_sd_out),
+      .sd_in(1'b0),
+      .frame_tick(),
+      .tx_data(xf_frame),
+      .tx_valid(out_valid),
+      .tx_ready(tx_ready),
+      .rx_data(),
+      .rx_valid(),
+      .rx_ready(1'b1),
+      .tx_underrun_cnt(m3a_tx_underrun_cnt),
+      .rx_overrun_cnt()
   );
 
   // ===========================================================================
-  // 2. AES67 RTP/L24 Engine + Switch Port 2 Encap/Decap & CPU/PTP Mux
+  // 3. AES67 RTP/L24 Engine + Switch Port 2 Encap/Decap & CPU/PTP Mux
   // ===========================================================================
   wire logic [7:0] aes_tx_tdata;
   wire logic       aes_tx_tvalid;
@@ -711,7 +1281,7 @@ module mixer_fpga_top #(
       ({p2rx_hdr[36*8 +: 8], p2rx_hdr[37*8 +: 8]} != 16'd319) &&
       ({p2rx_hdr[36*8 +: 8], p2rx_hdr[37*8 +: 8]} != 16'd320);
 
-  logic p2_sw_tx_tready;
+  logic       p2_sw_tx_tready;
   logic [7:0] p2_cpu_rx_tdata;
   logic       p2_cpu_rx_tvalid;
   logic       p2_cpu_rx_tlast;
@@ -820,7 +1390,7 @@ module mixer_fpga_top #(
   end
 
   // ===========================================================================
-  // 3. Slice 2: 3-Port Ethernet Switch + 6x PTPv2 HW Timestampers + Offset Est.
+  // 4. 3-Port Ethernet Switch + 6x PTPv2 HW Timestampers + Offset Estimator
   // ===========================================================================
   wire logic [23:0] sw_rx_axis_tdata  = {p2_sw_rx_tdata,  eth_rx_axis_tdata};
   wire logic [2:0]  sw_rx_axis_tvalid = {p2_sw_rx_tvalid, eth_rx_axis_tvalid};
@@ -914,7 +1484,7 @@ module mixer_fpga_top #(
   );
 
   // ===========================================================================
-  // 4. PTPv2 -> 24.576 MHz VCXO 16-bit DAC PI Servo (active-low rst_n)
+  // 5. PTPv2 -> 24.576 MHz VCXO 16-bit DAC PI Servo (active-low rst_n)
   // ===========================================================================
   ptp_vcxo_pi_servo #(
       .RATE_SHIFT(PTP_RATE_SHIFT),
@@ -941,7 +1511,7 @@ module mixer_fpga_top #(
   );
 
   // ===========================================================================
-  // 5. PCIe Gen2 x1 VST3 Insert Wrapper <-> XDMA BAR0 v1.0 Shim (GAP-11)
+  // 6. PCIe Gen2 x1 VST3 Insert Wrapper <-> XDMA BAR0 v1.0 Shim (GAP-11)
   // ===========================================================================
   wire logic [PCIE_N_CH*32-1:0] dma_tx_data;
   wire logic [PCIE_SMP_W-1:0]   dma_tx_smp;
@@ -1055,7 +1625,7 @@ module mixer_fpga_top #(
   );
 
   // ===========================================================================
-  // 6. Open LVDS-EXP v1.0 Expansion Link (GAP-19, Banks 34 / 16)
+  // 7. Open LVDS-EXP v1.0 Expansion Link (GAP-19, Banks 34 / 16)
   // ===========================================================================
   lvds_expansion_link #(
       .N_CH(LVDS_N_CH),

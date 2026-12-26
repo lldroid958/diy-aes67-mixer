@@ -174,6 +174,31 @@ module mixer_console_engine #(
     output wire logic                         any_fault_latched,
     output wire logic                         any_fault_reject_pulse,
 
+    // Active Insert configuration readback (all 5 insert_tap_router act_*_o ports)
+    output wire logic [N_STRIPS-1:0]          strip_ins_act_en,
+    output wire logic [N_STRIPS-1:0]          strip_ins_act_tap_post,
+    output wire logic [N_STRIPS-1:0]          strip_ins_act_ext_rt,
+    output wire logic [N_STRIPS*INS_ID_W-1:0] strip_ins_act_dst_id,
+    output wire logic [N_STRIPS*INS_ID_W-1:0] strip_ins_act_src_id,
+
+    output wire logic [N_BUSES-1:0]           bus_ins_act_en,
+    output wire logic [N_BUSES-1:0]           bus_ins_act_tap_post,
+    output wire logic [N_BUSES-1:0]           bus_ins_act_ext_rt,
+    output wire logic [N_BUSES*INS_ID_W-1:0]  bus_ins_act_dst_id,
+    output wire logic [N_BUSES*INS_ID_W-1:0]  bus_ins_act_src_id,
+
+    output wire logic [N_MAIN-1:0]            main_ins_act_en,
+    output wire logic [N_MAIN-1:0]            main_ins_act_tap_post,
+    output wire logic [N_MAIN-1:0]            main_ins_act_ext_rt,
+    output wire logic [N_MAIN*INS_ID_W-1:0]   main_ins_act_dst_id,
+    output wire logic [N_MAIN*INS_ID_W-1:0]   main_ins_act_src_id,
+
+    output wire logic [N_MATRIX-1:0]          mtx_ins_act_en,
+    output wire logic [N_MATRIX-1:0]          mtx_ins_act_tap_post,
+    output wire logic [N_MATRIX-1:0]          mtx_ins_act_ext_rt,
+    output wire logic [N_MATRIX*INS_ID_W-1:0] mtx_ins_act_dst_id,
+    output wire logic [N_MATRIX*INS_ID_W-1:0] mtx_ins_act_src_id,
+
     // Saturation & GR diagnostics
     output wire logic [N_BUSES-1:0]           xb_sb_sat,
     output wire logic [N_MAIN-1:0]            xb_bm_sat,
@@ -297,8 +322,9 @@ module mixer_console_engine #(
       .fault_chan(s_ins_fchan),
       .reject_count(ins_reject_count[15:0]),
       .commit_ok_pulse(ins_commit_ok[0]),
-      .act_en_o(), .act_tap_post_o(), .act_ext_rt_o(),
-      .act_dst_id_o(), .act_src_id_o()
+      .act_en_o(strip_ins_act_en), .act_tap_post_o(strip_ins_act_tap_post),
+      .act_ext_rt_o(strip_ins_act_ext_rt),
+      .act_dst_id_o(strip_ins_act_dst_id), .act_src_id_o(strip_ins_act_src_id)
   );
 
   for (genvar c = 0; c < N_STRIPS; c = c + 1) begin : g_strip_dsp
@@ -449,8 +475,9 @@ module mixer_console_engine #(
       .fault_chan(b_ins_fchan),
       .reject_count(ins_reject_count[31:16]),
       .commit_ok_pulse(ins_commit_ok[1]),
-      .act_en_o(), .act_tap_post_o(), .act_ext_rt_o(),
-      .act_dst_id_o(), .act_src_id_o()
+      .act_en_o(bus_ins_act_en), .act_tap_post_o(bus_ins_act_tap_post),
+      .act_ext_rt_o(bus_ins_act_ext_rt),
+      .act_dst_id_o(bus_ins_act_dst_id), .act_src_id_o(bus_ins_act_src_id)
   );
 
   for (genvar c = 0; c < N_BUSES; c = c + 1) begin : g_bus_dsp
@@ -601,8 +628,9 @@ module mixer_console_engine #(
       .fault_chan(m_ins_fchan),
       .reject_count(ins_reject_count[47:32]),
       .commit_ok_pulse(ins_commit_ok[2]),
-      .act_en_o(), .act_tap_post_o(), .act_ext_rt_o(),
-      .act_dst_id_o(), .act_src_id_o()
+      .act_en_o(main_ins_act_en), .act_tap_post_o(main_ins_act_tap_post),
+      .act_ext_rt_o(main_ins_act_ext_rt),
+      .act_dst_id_o(main_ins_act_dst_id), .act_src_id_o(main_ins_act_src_id)
   );
 
   for (genvar c = 0; c < N_MAIN; c = c + 1) begin : g_main_dsp
@@ -700,8 +728,9 @@ module mixer_console_engine #(
       .fault_chan(mtx_ins_fchan),
       .reject_count(ins_reject_count[63:48]),
       .commit_ok_pulse(ins_commit_ok[3]),
-      .act_en_o(), .act_tap_post_o(), .act_ext_rt_o(),
-      .act_dst_id_o(), .act_src_id_o()
+      .act_en_o(mtx_ins_act_en), .act_tap_post_o(mtx_ins_act_tap_post),
+      .act_ext_rt_o(mtx_ins_act_ext_rt),
+      .act_dst_id_o(mtx_ins_act_dst_id), .act_src_id_o(mtx_ins_act_src_id)
   );
 
   assign ins_fault_chan[3*CFGW +: CFGW] = {{(CFGW-MTXW){1'b0}}, mtx_ins_fchan};

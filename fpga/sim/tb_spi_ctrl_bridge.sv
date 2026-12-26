@@ -76,7 +76,8 @@ module tb_spi_ctrl_bridge;
     .reg_rd_data(reg_rd_data),
     .commit_pending(commit_pending), .commit_applied(commit_applied),
     .shadow_dirty(shadow_dirty), .drop_conflict_cnt(drop_conflict_cnt),
-    .active_epoch(active_epoch)
+    .active_epoch(active_epoch),
+    .ext_rd_addr(), .ext_rd_data(32'd0)
   );
 
   atomic_ctrl_regbank #(.NUM_REGS(NUM_REGS), .DATA_W(DATA_W), .EPOCH_W(EPOCH_W))

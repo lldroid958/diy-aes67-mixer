@@ -1343,7 +1343,7 @@
   },
   "spi_ctrl_bridge": {
     "inputs": {
-      "fpga/rtl/spi_ctrl_bridge.sv": "2a481ee573b63764bba46a4cd7744a2a1b0a99108bf5ea5bab30d73083f704ac",
+      "fpga/rtl/spi_ctrl_bridge.sv": "86d07e32f3f0484055ceb76dd3adfd8b9fb472b2da1fc62597f82585d79cfa9c",
       "fpga/sim/spi_ctrl_bridge.sby": "a0f3d10c1325b8eb79a81d9cb6cc3d335204cf4c54f9d43e04d9e9d3610bf241",
       "fpga/sim/spi_ctrl_bridge_formal.sv": "2a0e0940a06b85a9dbc419704a60b5f83cd6063ae1ea5214a7c9df0c39e1bc1c"
     },

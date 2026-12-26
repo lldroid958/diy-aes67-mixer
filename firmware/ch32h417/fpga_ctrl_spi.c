@@ -39,13 +39,17 @@ uint8_t fpga_spi_crc8(const uint8_t *data, size_t len)
 /* ------------------------------------------------------------------ */
 static fpga_spi_status_t check_addr_nwords(uint8_t addr, uint8_t nwords,
                                            uint8_t is_read, uint8_t commit,
-                                           uint8_t shadow)
+                                           uint8_t shadow, uint8_t bank_regs)
 {
+    if (bank_regs != FPGA_SPI_REG_NUM_REGS &&
+        bank_regs != FPGA_SPI_REG_NUM_REGS_64) {
+        return FPGA_SPI_ERR_ARG;
+    }
     if (nwords == 0u || nwords > FPGA_SPI_MAX_WORDS) {
         return FPGA_SPI_ERR_ARG;
     }
     if (addr < FPGA_SPI_ADDR_BRIDGE) {
-        if ((unsigned)addr + (unsigned)nwords > FPGA_SPI_REG_NUM_REGS) {
+        if ((unsigned)addr + (unsigned)nwords > (unsigned)bank_regs) {
             return FPGA_SPI_ERR_ARG;   /* no silent address aliasing */
         }
         if (!is_read && shadow) {
@@ -79,10 +83,11 @@ static uint32_t get_u32(const uint8_t *p)
 /* ------------------------------------------------------------------ */
 /* Frame builders / parser                                             */
 /* ------------------------------------------------------------------ */
-fpga_spi_status_t fpga_spi_build_write(uint8_t addr, const uint32_t *words,
-                                       uint8_t nwords, uint8_t commit,
-                                       uint8_t *out, size_t out_cap,
-                                       size_t *out_len)
+fpga_spi_status_t fpga_spi_build_write_ex(uint8_t addr, const uint32_t *words,
+                                          uint8_t nwords, uint8_t commit,
+                                          uint8_t bank_regs,
+                                          uint8_t *out, size_t out_cap,
+                                          size_t *out_len)
 {
     fpga_spi_status_t st;
     size_t need;
@@ -92,7 +97,7 @@ fpga_spi_status_t fpga_spi_build_write(uint8_t addr, const uint32_t *words,
     if (words == NULL || out == NULL || out_len == NULL) {
         return FPGA_SPI_ERR_NULL;
     }
-    st = check_addr_nwords(addr, nwords, 0u, commit, 0u);
+    st = check_addr_nwords(addr, nwords, 0u, commit, 0u, bank_regs);
     if (st != FPGA_SPI_OK) {
         return st;
     }
@@ -113,8 +118,9 @@ fpga_spi_status_t fpga_spi_build_write(uint8_t addr, const uint32_t *words,
     return FPGA_SPI_OK;
 }
 
-fpga_spi_status_t fpga_spi_build_read(uint8_t addr, uint8_t nwords,
-                                      uint8_t shadow, uint8_t out[4])
+fpga_spi_status_t fpga_spi_build_read_ex(uint8_t addr, uint8_t nwords,
+                                         uint8_t shadow, uint8_t bank_regs,
+                                         uint8_t out[4])
 {
     fpga_spi_status_t st;
     uint8_t cmd;
@@ -122,7 +128,7 @@ fpga_spi_status_t fpga_spi_build_read(uint8_t addr, uint8_t nwords,
     if (out == NULL) {
         return FPGA_SPI_ERR_NULL;
     }
-    st = check_addr_nwords(addr, nwords, 1u, 0u, shadow);
+    st = check_addr_nwords(addr, nwords, 1u, 0u, shadow, bank_regs);
     if (st != FPGA_SPI_OK) {
         return st;
     }
@@ -134,6 +140,22 @@ fpga_spi_status_t fpga_spi_build_read(uint8_t addr, uint8_t nwords,
     out[2] = (uint8_t)(4u * nwords);
     out[3] = fpga_spi_crc8(out, 3u);
     return FPGA_SPI_OK;
+}
+
+fpga_spi_status_t fpga_spi_build_write(uint8_t addr, const uint32_t *words,
+                                       uint8_t nwords, uint8_t commit,
+                                       uint8_t *out, size_t out_cap,
+                                       size_t *out_len)
+{
+    return fpga_spi_build_write_ex(addr, words, nwords, commit,
+                                   FPGA_SPI_REG_NUM_REGS, out, out_cap, out_len);
+}
+
+fpga_spi_status_t fpga_spi_build_read(uint8_t addr, uint8_t nwords,
+                                      uint8_t shadow, uint8_t out[4])
+{
+    return fpga_spi_build_read_ex(addr, nwords, shadow,
+                                  FPGA_SPI_REG_NUM_REGS, out);
 }
 
 size_t fpga_spi_read_total(uint8_t nwords)

@@ -48,6 +48,7 @@ extern "C" {
 #define FPGA_SPI_CRC_POLY       0x07u
 #define FPGA_SPI_MAX_WORDS      16u
 #define FPGA_SPI_REG_NUM_REGS   32u   /* atomic_ctrl_regbank NUM_REGS default */
+#define FPGA_SPI_REG_NUM_REGS_64 64u  /* mixer_fpga_top M3A_NUM_REGS default */
 #define FPGA_SPI_HDR_BYTES      3u
 #define FPGA_SPI_CRC_BYTES      1u
 #define FPGA_SPI_MAX_FRAME      (FPGA_SPI_HDR_BYTES + 4u*FPGA_SPI_MAX_WORDS + FPGA_SPI_CRC_BYTES)
@@ -99,8 +100,22 @@ typedef enum {
 /* CRC-8: poly 0x07, init 0x00, no reflect, xorout 0x00. */
 uint8_t fpga_spi_crc8(const uint8_t *data, size_t len);
 
+/* Explicit bank-depth variants (ECO-006 / Q2 Option A).
+ * bank_regs must be exactly 32 (FPGA_SPI_REG_NUM_REGS) or
+ * 64 (FPGA_SPI_REG_NUM_REGS_64); any other value returns FPGA_SPI_ERR_ARG. */
+fpga_spi_status_t fpga_spi_build_write_ex(uint8_t addr, const uint32_t *words,
+                                          uint8_t nwords, uint8_t commit,
+                                          uint8_t bank_regs,
+                                          uint8_t *out, size_t out_cap,
+                                          size_t *out_len);
+
+fpga_spi_status_t fpga_spi_build_read_ex(uint8_t addr, uint8_t nwords,
+                                         uint8_t shadow, uint8_t bank_regs,
+                                         uint8_t out[4]);
+
 /* Build a WRITE frame (header + payload + CRC8). commit!=0 sets CMD[5].
- * BURST is set automatically iff nwords > 1. out_len receives 4+4*nwords. */
+ * BURST is set automatically iff nwords > 1. out_len receives 4+4*nwords.
+ * Wrapper targeting FPGA_SPI_REG_NUM_REGS (32). */
 fpga_spi_status_t fpga_spi_build_write(uint8_t addr, const uint32_t *words,
                                        uint8_t nwords, uint8_t commit,
                                        uint8_t *out, size_t out_cap,
@@ -108,7 +123,8 @@ fpga_spi_status_t fpga_spi_build_write(uint8_t addr, const uint32_t *words,
 
 /* Build the 4-byte READ request header (CMD/ADDR/LEN/CRC8). shadow!=0 reads
  * the shadow bank (regbank space only). After sending these 4 bytes the
- * master must clock fpga_spi_read_total(nwords)-4 more dummy bytes. */
+ * master must clock fpga_spi_read_total(nwords)-4 more dummy bytes.
+ * Wrapper targeting FPGA_SPI_REG_NUM_REGS (32). */
 fpga_spi_status_t fpga_spi_build_read(uint8_t addr, uint8_t nwords,
                                       uint8_t shadow, uint8_t out[4]);
 

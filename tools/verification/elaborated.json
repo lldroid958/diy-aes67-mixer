@@ -89,6 +89,21 @@
     "assume": 3,
     "cover": 8
   },
+  "formal:insert_tap_router/bmc": {
+    "assert": 176,
+    "assume": 1,
+    "cover": 9
+  },
+  "formal:insert_tap_router/cover": {
+    "assert": 176,
+    "assume": 1,
+    "cover": 9
+  },
+  "formal:insert_tap_router/prove": {
+    "assert": 176,
+    "assume": 1,
+    "cover": 9
+  },
   "formal:lvds_expansion_link/bmc": {
     "assert": 74,
     "assume": 2,

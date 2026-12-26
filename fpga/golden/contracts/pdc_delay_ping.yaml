@@ -1,0 +1,198 @@
+# Rate-Parameterized DSP Module Contract (Gate A1 - Phase 0)
+# Reference: docs/11-fpga-dsp-architecture.md (Sec.4 Insert Ping & Automatic Delay Compensation),
+# docs/13-fpga-dsp-rtl-acceptance-standards.md (Sec.2 bottom-up error budget,
+# Sec.4 LTI + Time-Varying Control metrics, Sec.5 structural & mutation tests).
+# Single source of truth for fpga/golden/pdc_delay_ping/pdc_delay_ping_model.py +
+# test_tier2_pdc_delay_ping.py. Nothing here is fitted to observed diff (AGENTS.md Sec.2.2).
+
+module: pdc_delay_and_ping
+status: frozen_gate_a1_passed
+block_class: delay_line_time_varying_control
+# Steady state = exact Q1.23 BRAM delay wire (LTI unity with integer sample delay d_i, ZERO
+# added arithmetic). Delay transitions = complementary linear dual-tap crossfade (time-varying
+# control, docs/13 Sec.4 zipper/sideband mask applies). Ping Insert = soundcheck impulse
+# injector + downstream mute + return arrival-index latch (exact sample index, 0 tolerance).
+
+sample_rate_policy:
+  dimensioned_at_hz: 96000        # tightest time window: 1024 samples = 10.667 ms, 1 sample = 10.417 us
+  timing_verified_at_hz: 48000    # AES67 Level A bring-up: 1024 samples = 21.333 ms, 1 sample = 20.833 us
+  bringup_order_hz: [48000, 96000]
+  cross_rate_consistency: sample_index_semantics_identical
+  # All delay, PDC, crossfade, and ping timeout/latch logic operates in integer SAMPLE indices.
+  # For the identical input stream, control schedule, and return schedule (in samples), the
+  # Q1.23 output and latched ping indices are IDENTICAL at both sample rates; only wall-clock
+  # time annotations scale with 1/fs.
+
+interface:
+  sample_rates_hz: [48000, 96000]
+  stream_protocol: sample_en_parallel_frame
+  channels: 32                    # parameterized N_CH (default 32; docs/11 Sec.4)
+  data_in_format: Q1.23           # 24-bit signed, symmetric +/- (FS - 1 LSB)
+  data_out_format: Q1.23
+  data_bits: 24
+  max_delay_samples: 1024         # 1024 / 48000 = 21.333 ms; 1024 / 96000 = 10.667 ms
+  delay_word_bits: 11             # $clog2(MAX_DELAY + 1), represents 0..1024 inclusive
+  latency_word_bits: 12           # DELAY_W + 1, lossless L_internal + L_insert (0..2048)
+  base_latency_samples: 0         # d_i = 0 yields y[n] == x[n] (2-clk pipeline, 0 sample offset)
+  bram_footprint_note: "32 ch x 1024 x 24-bit = 96 KB (<= 128 KB 32-bit budget, docs/11 Sec.4)"
+  reset_state: "fill_cnt=0, wr_ptr=0, cur_delay=0, tgt_delay=0, xfade_active=0, xfade_pos=0,
+                ping_state=IDLE, ping_cnt=0, ping_latency=0, ping_valid=0, ping_timeout=0,
+                audio_out=0, insert_send_out=0; unwritten taps (d > fill_cnt) return exact 0"
+
+pdc:
+  formula: "D_i = clamp(clamp(L_max - L_i, 0, min(PDC_CAP, MAX_DELAY)) + D_manual_i, 0, MAX_DELAY)"
+  channel_latency: "L_i = L_DSP_i + L_insert_i"
+  group_max: "L_max = max_{j : pdc_ch_en[j] == 1} (L_j), else 0"
+  opt_in_bus: true                # pdc_bus_en == 0 bypasses auto-PDC (IEM/monitor guard, docs/11 Sec.4.4)
+  opt_in_channel: true            # pdc_ch_en[i] == 0 excludes channel i from L_max and auto-PDC
+  default_pdc_cap_48k_samples: 240  # 5.0 ms @ 48 kHz (docs/11 Sec.4.4: cap auto-PDC <= 2-5 ms)
+  default_pdc_cap_96k_samples: 480  # 5.0 ms @ 96 kHz
+  wet_dry_note: "insert_latency register is exposed per channel so parallel wet/dry blends match L_insert_i"
+
+ping_insert:
+  trigger_policy: user_triggered_soundcheck_only   # never unprompted mid-show (docs/11 Sec.4.2)
+  states: [IDLE, SEND, WAIT]
+  impulse_amplitude_q23: 4194304  # 2^22 = +0.5 FS (-6.02 dBFS), safe converter headroom
+  impulse_width_samples: 1
+  return_detector: "abs(insert_return_in) > ping_thresh (strict >, handles polarity inversion; silence never fires)"
+  timeout_samples: 1024           # default == MAX_DELAY (21.333 ms @ 48 kHz; 10.667 ms @ 96 kHz)
+  resolution_us: {48000: 20.833, 96000: 10.417}   # 1 / fs
+  downstream_mute: "audio_out[c] == 0 EXACTLY on every sample emitted while ping_state[c] != IDLE"
+  abort_priority: "ping_abort dominates ping_start and active ping; preserves prior valid ping_latency"
+  timeout_policy: "sets sticky ping_timeout, exits to IDLE (unmutes), preserves prior valid ping_latency"
+
+numerics:
+  topology: complementary_dual_tap_crossfade
+  data_format: Q1.23
+  xfade_shift: 3                  # N_XFADE = 1 << 3 = 8 samples (166.7 us @ 48 kHz, 83.3 us @ 96 kHz)
+  xfade_samples: 8
+  weight_sum: "w_a + w_b == (N_XFADE - pos) + pos == N_XFADE EXACTLY at every sample"
+  rounding_mode: round_to_nearest # ties toward +inf: (mix + N_XFADE/2) >> XFADE_SHIFT
+  saturation_policy: symmetric_saturate   # [-8388607, +8388607]; -8388608 never leaks out
+  accumulator_width_bits: 30      # DATA_W + XFADE_SHIFT + 3 = 24 + 3 + 3 = 30 (exact 2-term sum)
+  input_clamp_policy: "x_in == -2^23 clamped to -(2^23 - 1) on BRAM write / bypass, sets in_sat_flag"
+  mid_fade_update_policy: "target_delay changes during active ramp are deferred until pos == N_XFADE"
+
+  structural_asserts:
+    - "steady state (xfade_active == 0, ping_mute == 0): y_q[n,c] == x_q[n - d_c, c] bit-exact (0 LSB)"
+    - "unwritten BRAM tap (d_c > n): y_q[n,c] == 0 bit-exact (no X-propagation, no stale garbage)"
+    - "DC / equal-tap invariance: tap_a == tap_b == v => y_q == clamp(v) bit-exact through full ramp"
+    - "weight complement: w_a + w_b == N_XFADE exactly at every sample"
+    - "ramp length exact: delay transition completes in exactly N_XFADE samples, pos = 1..N_XFADE"
+    - "mid-fade immunity: changing target_delay during fade never teleports or drops active tap"
+    - "delay bounds: 0 <= target_delay[c], active_delay[c] <= MAX_DELAY unconditionally"
+    - "PDC bypass: pdc_bus_en == 0 => auto-PDC == 0, D_i == clamp(d_manual_i, 0, MAX_DELAY)"
+    - "PDC cap: pdc_auto_i <= min(pdc_cap, MAX_DELAY) and pdc_clamped flags any capping"
+    - "ping mute: while ping_state[c] != IDLE, audio_out[c] == 0 bit-exact"
+    - "ping impulse: exactly 1 sample of PING_IMPULSE_AMP emitted on insert_send_out, then 0 in WAIT"
+    - "ping arrival index: external delay D in [0, TIMEOUT] latches ping_latency == D (0 error)"
+    - "ping polarity invariance: inverted return (-PING_IMPULSE_AMP) latches identical delay D"
+    - "ping timeout/abort preserve prior valid ping_latency and ping_valid, and clear ping_mute"
+    - "silence in => exact zero out, zero state toggling"
+    - "symmetric clamp: -8388608 never appears on audio_out or insert_send_out"
+
+  error_budget_derivation: |
+    Bottom-up per docs/13 Sec.2, derived BEFORE running the suite. Worst corner: 96 kHz
+    (and identical sample-index behavior at 48 kHz), 32 channels, back-to-back delay
+    crossfades (every evaluated residual sample is mixer-active: 0 < pos < N_XFADE).
+    Steady state is an exact BRAM wire (ZERO added arithmetic).
+    (1) SINGLE OUTPUT ROUNDING SITE: (w_a * tap_a + w_b * tap_b + N_XFADE/2) >> XFADE_SHIFT.
+        Step q = 2^-23, noise gain ||h||_2^2 = 1 (convex feedforward mix).
+        Uniform-site sigma = q / sqrt(12) = -146.26 dBFS (AES17 FS-sine reference).
+        Because N_XFADE = 8 is a power of two, ties occur at exact fractions of 1/8:
+        - Worst per-position RMS is at pos = 4 (1/2): residual in {0, +0.5} LSB -> RMS = 0.354 LSB = -144.5 dBFS.
+        - Absolute single-site bound |e| <= 0.5 LSB -> RMS <= -141.5 dBFS.
+        Gate = -140.0 dBFS (covers absolute bound + 1.5 dB; matches pcie_insert/crossbar precedent).
+    (2) WEIGHT QUANTIZATION: NONE. w_a = N_XFADE - pos and w_b = pos are exact integers summing
+        exactly to N_XFADE = 8. Arithmetic-only and total residual therefore coincide by derivation.
+    (3) MEAN BIAS (two-sided, derived): round-to-nearest ties+inf gives deterministic positive
+        bias +0.5 * P(tie) at each active fade position:
+          pos = 4: +0.2500 LSB (P(tie) = 1/2)
+          pos = 2, 6: +0.1250 LSB (P(tie) = 1/4)
+          pos = 1, 3, 5, 7: +0.0625 LSB (P(tie) = 1/8)
+        Average over all 7 active positions = (0.25 + 0.25 + 0.25) / 7 = +0.1071 LSB.
+        Clean gate: residual_mean_lsb_max = 0.30 (max pos bias +0.25 + 0.05 margin).
+        Truncation (floor) gives mean bias:
+          pos = 4: -0.2500 LSB; pos = 2, 6: -0.3750 LSB; pos = 1, 3, 5, 7: -0.4375 LSB
+          Average = -2.75 / 7 = -0.3929 LSB -> caught decisively by residual_mean_lsb_min = -0.10.
+    (4) ACCUMULATOR HEADROOM: |w_a * tap_a + w_b * tap_b| <= N_XFADE * SYM_MAX = 8 * 8388607
+        = 67108856 < 2^27 << 2^(30-1) = 2^29 (4x headroom margin; zero overflow).
+    (5) OUTPUT CLAMP: convex combination of inputs in [-SYM_MAX, +SYM_MAX] satisfies
+        |y_exact| <= SYM_MAX => sat_flag == 0 unconditionally for in-range inputs.
+    (6) STEP / DISCONTINUITY BOUND: during a delay jump from tap_a to tap_b, per-sample
+        fade weight changes by 1/N_XFADE -> worst-case step from anti-phase +/-SYM_MAX taps
+        satisfies |y[n] - y[n-1]| <= max(|da|, |db|) + ceil(2 * SYM_MAX / N_XFADE) + 2 LSB.
+        Zipper/sideband mask on (y_bit - y_float) residual during swept delay changes < -90 dBc
+        (docs/13 Sec.4 Time-Varying Control standard).
+    (7) TOP-DOWN CROSS-CHECK: mixer bus residual allocation -130 dBFS; delay engine adds
+        <= -144.5 dBFS during active fades and EXACTLY 0 in steady state -> passes.
+    (8) PING RESOLUTION: exact sample index (error == 0 samples = 0 us; resolution 20.833 us
+        @ 48 kHz, 10.417 us @ 96 kHz).
+
+tier1_gate:
+  comparison: rtl_vs_bit_accurate_model
+  tolerance: bit_exact_zero_mismatch
+
+tier2_gate:
+  comparison: bit_accurate_model_vs_float64_intent
+  run_at_sample_rates_hz: [48000, 96000]
+  # --- structural / bit-exact (0 tolerance) ---
+  steady_delay_bit_exact: true
+  unwritten_zero_bit_exact: true
+  dc_through_fade_bit_exact: true
+  pdc_formula_exact: true
+  pdc_opt_in_bypass_exact: true
+  pdc_cap_exact: true
+  ping_mute_exact: true
+  ping_impulse_exact: true
+  ping_latency_error_samples_max: 0
+  ping_timeout_abort_preserve_exact: true
+  cross_rate_output_identical: true
+  crossfade_length_exact: true
+  # --- derived numeric gates (error_budget_derivation), mixer-active samples ---
+  arithmetic_residual_rms_dbfs_max: -140.0
+  total_residual_rms_dbfs_max: -140.0
+  residual_mean_lsb_max: 0.30
+  residual_mean_lsb_min: -0.10
+  discrete_spur_dbfs_max: -125.0
+  crossfade_zipper_dbc_max: -90.0
+  sat_flag_events_max: 0
+  idle_tail_lsb_max: 1
+  dc_limit_cycle_toggles_max: 0
+
+vector_matrix:
+  channels: 32
+  levels_dbfs: [0.0, -6.0, -20.0, -60.0, -100.0]
+  grid_tone_hz: 997.0
+  offgrid_tone_hz: 997.3
+  multitone_count: 32
+  record_len: 4096
+  fast_record_len: 1024
+  test_delays: [0, 1, 7, 64, 255, 512, 1023, 1024]
+  noise_seeds: [7, 1234]
+
+mutation_tests:
+  delay_off_by_one:
+    description: "read pointer reads d-1 instead of d for d > 0 (address off-by-one)"
+    must_fail: steady_delay_bit_exact
+  truncate:
+    description: "floor instead of round-to-nearest ties+inf in crossfader"
+    must_fail: residual_mean_lsb_min
+  no_crossfade:
+    description: "instant jump to target_delay without N_XFADE ramp (click hazard)"
+    must_fail: crossfade_length_exact
+  pdc_ignore_cap:
+    description: "auto-PDC omits PDC_CAP clamp (allows slow insert to delay entire bus)"
+    must_fail: pdc_cap_exact
+  pdc_ignore_bus_en:
+    description: "pdc_bus_en == 0 still applies auto-PDC (breaks IEM monitor bypass)"
+    must_fail: pdc_opt_in_bypass_exact
+  ping_no_mute:
+    description: "downstream audio_out is NOT muted during active ping"
+    must_fail: ping_mute_exact
+  ping_latency_off_by_one:
+    description: "arrival counter latches ping_cnt + 1 instead of ping_cnt"
+    must_fail: ping_latency_error_samples_max
+  missing_clamp:
+    description: "input -2^23 (-8388608) is not symmetrically clamped to -8388607"
+    must_fail: steady_delay_bit_exact

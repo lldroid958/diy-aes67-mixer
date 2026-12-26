@@ -159,6 +159,16 @@
     "assume": 1,
     "cover": 8
   },
+  "formal:pdc_delay_and_ping/bmc": {
+    "assert": 85,
+    "assume": 1,
+    "cover": 10
+  },
+  "formal:pdc_delay_and_ping/cover": {
+    "assert": 85,
+    "assume": 1,
+    "cover": 10
+  },
   "formal:ptp_hw_timestamper/bmc": {
     "assert": 24,
     "assume": 1,

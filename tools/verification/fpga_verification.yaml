@@ -504,6 +504,25 @@
       ]
     },
     {
+      "type": "rtl",
+      "config": "fpga/sim/targets/pdc_delay_and_ping.mk",
+      "rtl": [
+        "fpga/rtl/pdc_delay_and_ping.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 1800,
+      "exceptions": [],
+      "parameters": [],
+      "evidence": [
+        "grep -q \"TB_PDC_DELAY_AND_PING: PASS\" build/tb_pdc_delay_and_ping.log",
+        "grep -q \"TEST_TIER1_PDC_DELAY_PING: PASS\" build/test_tier1_pdc_delay_ping.log"
+      ],
+      "id": "rtl:pdc_delay_and_ping",
+      "related": [
+        "formal:pdc_delay_and_ping"
+      ]
+    },
+    {
       "id": "rtl:ptp_vcxo_servo",
       "type": "rtl",
       "config": "fpga/sim/targets/ptp_vcxo_servo.mk",
@@ -1238,6 +1257,50 @@
       ],
       "related": [
         "rtl:pcie_xdma_shim"
+      ]
+    },
+    {
+      "type": "formal",
+      "config": "fpga/sim/pdc_delay_and_ping.sby",
+      "rtl": [
+        "fpga/rtl/pdc_delay_and_ping.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "28",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 2 -set MAX_DELAY 8 -set XFADE_SHIFT 2 -set PING_TIMEOUT_SAMPLES 6 pdc_delay_and_ping"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "28",
+          "timeout": "300",
+          "engines": [
+            "smtbmc z3"
+          ],
+          "parameters": [
+            "chparam -set N_CH 2 -set MAX_DELAY 8 -set XFADE_SHIFT 2 -set PING_TIMEOUT_SAMPLES 6 pdc_delay_and_ping"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "id": "formal:pdc_delay_and_ping",
+      "related": [
+        "rtl:pdc_delay_and_ping"
       ]
     },
     {

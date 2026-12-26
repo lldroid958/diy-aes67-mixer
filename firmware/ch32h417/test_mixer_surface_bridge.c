@@ -1,0 +1,165 @@
+/*
+ * test_mixer_surface_bridge.c - End-to-end host C99 test:
+ *   External Control Surface (SURF v1 UDP) -> dsp_ctrl_graph ->
+ *   dsp_fpga_lower (m3a_system_top LO/HI descriptors) -> mixer_ctrl_app SPI2 FSM.
+ *
+ * Build:
+ *   gcc -std=c99 -Wall -Wextra -Werror -O2 \
+ *     firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/ctrl_surface_map.c \
+ *     firmware/ch32h417/stack_dfac.c firmware/ch32h417/ctrl_dfac_bridge.c \
+ *     firmware/ch32h417/aes67_sdp_sap.c firmware/ch32h417/mixer_ctrl_app.c \
+ *     firmware/ch32h417/dsp_ctrl_graph.c firmware/ch32h417/dsp_fpga_lower.c \
+ *     firmware/ch32h417/mixer_surface_bridge.c \
+ *     firmware/ch32h417/test_mixer_surface_bridge.c \
+ *     -o build/test_mixer_surface_bridge -lm
+ *
+ * Prints "TEST_MIXER_SURFACE_BRIDGE: PASS" only if every assertion passes.
+ */
+#include "mixer_surface_bridge.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        if (!(cond)) {                                                       \
+            printf("TEST_MIXER_SURFACE_BRIDGE: FAIL %s:%d: %s\n", __FILE__,  \
+                   __LINE__, #cond);                                         \
+            exit(1);                                                         \
+        }                                                                    \
+    } while (0)
+
+typedef struct {
+    uint32_t now_ms;
+    uint32_t regbank[FPGA_SPI_REG_NUM_REGS];
+    uint32_t reg_epoch;
+    uint32_t spi_commits;
+    uint8_t  last_udp[DCG_SURF_MAX_FRAME];
+    size_t   last_udp_len;
+    uint32_t udp_tx_count;
+} fake_hw_t;
+
+static uint32_t fake_now_ms(void *user)
+{
+    return ((fake_hw_t *)user)->now_ms;
+}
+
+static int fake_udp_send(void *user, uint32_t dst_ip, uint16_t dst_port,
+                         uint8_t dst_unit, const uint8_t *data, size_t len)
+{
+    fake_hw_t *hw = (fake_hw_t *)user;
+    (void)dst_ip; (void)dst_port; (void)dst_unit;
+    if (len <= sizeof(hw->last_udp)) {
+        memcpy(hw->last_udp, data, len);
+        hw->last_udp_len = len;
+    }
+    hw->udp_tx_count++;
+    return 0;
+}
+
+static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
+{
+    fake_hw_t *hw = (fake_hw_t *)user;
+    uint8_t cmd = tx[0];
+    uint8_t addr = tx[1];
+    uint8_t blen = tx[2];
+    uint8_t nwords = (uint8_t)(blen / 4u);
+    uint8_t i;
+
+    if ((cmd & FPGA_SPI_CMD_READ) != 0u) {
+        /* Read STATUS or bridge reg: reply 0x00000000 (not busy, no errors) */
+        memset(rx, 0, len);
+        rx[len - 1u] = fpga_spi_crc8(&rx[4], blen);
+        return 0;
+    }
+
+    /* Verify write CRC-8 */
+    CHECK(tx[len - 1u] == fpga_spi_crc8(tx, len - 1u));
+    if (addr == FPGA_SPI_REG_EPOCH && nwords == 1u) {
+        hw->reg_epoch = ((uint32_t)tx[3] << 24) | ((uint32_t)tx[4] << 16) |
+                        ((uint32_t)tx[5] << 8)  | (uint32_t)tx[6];
+    } else if (addr == FPGA_SPI_REG_COMMIT) {
+        hw->spi_commits++;
+    } else if (addr < FPGA_SPI_REG_NUM_REGS) {
+        for (i = 0u; i < nwords; i++) {
+            const uint8_t *w = &tx[3u + 4u * i];
+            hw->regbank[addr + i] = ((uint32_t)w[0] << 24) | ((uint32_t)w[1] << 16) |
+                                    ((uint32_t)w[2] << 8)  | (uint32_t)w[3];
+        }
+        if ((cmd & FPGA_SPI_CMD_COMMIT) != 0u) {
+            hw->spi_commits++;
+        }
+    }
+    return 0;
+}
+
+static void pump_spi(mixer_ctrl_app_t *app, fake_hw_t *hw, int ticks)
+{
+    int i;
+    for (i = 0; i < ticks; i++) {
+        hw->now_ms += 10u;
+        mixer_ctrl_tick(app);
+    }
+}
+
+int main(void)
+{
+    fake_hw_t hw;
+    mixer_ctrl_config_t cfg;
+    mixer_ctrl_transport_t tr;
+    mixer_ctrl_app_t app;
+    mixer_surface_bridge_t msb;
+    dcg_caps_t v1 = dcg_caps_v1_pilot();
+    uint8_t frame[DCG_SURF_MAX_FRAME];
+    size_t flen = 0u;
+    dcg_surf_hdr_t hdr;
+
+    memset(&hw, 0, sizeof(hw));
+    mixer_ctrl_config_default(&cfg, 1u);
+    cfg.spi_coalesce_ms = 0u;
+    tr.user = &hw;
+    tr.spi_xfer = fake_spi_xfer;
+    tr.udp_send = fake_udp_send;
+    tr.now_ms = fake_now_ms;
+
+    CHECK(mixer_ctrl_init(&app, &cfg, &tr, NULL, NULL) == MCA_OK);
+    CHECK(msb_init(&msb, &app, &v1, MSB_DEFAULT_SURF_UDP_PORT) == DCG_OK);
+
+    /* 1. Surface HELLO -> CAPS reply over UDP */
+    CHECK(dcg_surf_encode_hello(1u, 0x0007u, frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 0xC0A8010Au, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(dcg_surf_decode_header(hw.last_udp, hw.last_udp_len, &hdr) == DCG_OK);
+    CHECK(hdr.msg_type == DCG_SURF_CAPS && hw.last_udp[DCG_SURF_HDR_BYTES] == 1u);
+
+    /* 2. Surface ROUTE_SET (strip 2 -> bus 1 @ unity) -> lowered to m3a descriptors -> SPI2 commit */
+    CHECK(dcg_surf_encode_route(2u, msb.graph.scene_epoch, 2u, DCG_MAX_STRIPS + 1u,
+                                DCG_Q230_UNITY, frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 0xC0A8010Au, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(dcg_surf_decode_header(hw.last_udp, hw.last_udp_len, &hdr) == DCG_OK);
+    CHECK(hdr.msg_type == DCG_SURF_ACK_NACK && hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+
+    pump_spi(&app, &hw, 8);
+    CHECK(hw.spi_commits >= 1u);
+    /* Descriptor 0 at DFL_M3A_DESC_BASE (reg 4..5) must be ROUTE_WE(src=2, dst=1, unity) */
+    CHECK(hw.regbank[DFL_M3A_DESC_BASE + 0u] == DCG_Q230_UNITY);
+    CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 1u] >> 3) & 0x7u) == DFL_OP_ROUTE_WE);
+    CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 1u] >> 13) & 0xFu) == 2u); /* src=2 */
+    CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 1u] >> 6) & 0xFu) == 1u);  /* dst=1 */
+    /* Descriptor 1 at reg 6..7 must be ROUTE_COMMIT */
+    CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 3u] >> 3) & 0x7u) == DFL_OP_ROUTE_COMMIT);
+
+    /* 3. Save Scene 0, mute route, then Surface SCENE_RECALL(0) restores SPI2 regbank */
+    CHECK(msb_scene_store(&msb, 0u) == DCG_OK);
+    CHECK(dcg_set_route(&msb.graph, 2u, DCG_MAX_STRIPS + 1u, DCG_Q230_MUTE) == DCG_OK);
+    CHECK(msb_surf_encode_scene_recall(3u, msb.graph.scene_epoch, 0u, 0u,
+                                       frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 0xC0A8010Au, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(dcg_surf_decode_header(hw.last_udp, hw.last_udp_len, &hdr) == DCG_OK);
+    CHECK(hdr.msg_type == DCG_SURF_ACK_NACK && hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    CHECK(msb.graph.routes[2][DCG_MAX_STRIPS + 1u] == DCG_Q230_UNITY);
+    CHECK(msb.stat_spi_lower_flushes == 2u);
+
+    printf("TEST_MIXER_SURFACE_BRIDGE: PASS\n");
+    return 0;
+}

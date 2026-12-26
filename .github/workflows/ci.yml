@@ -166,6 +166,29 @@ jobs:
             -o build/test_mixer_ctrl_app -lm
           ./build/test_mixer_ctrl_app | tee build/test_mixer_ctrl_app.log
           grep -q "TEST_MIXER_CTRL_APP: PASS" build/test_mixer_ctrl_app.log
+      - name: DSP control graph, FPGA lowering & surface bridge C99 host tests (-Werror, ECO-005 / GAP-20)
+        run: |
+          mkdir -p build
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/dsp_ctrl_graph.c firmware/ch32h417/test_dsp_ctrl_graph.c \
+            -o build/test_dsp_ctrl_graph -lm
+          ./build/test_dsp_ctrl_graph | tee build/test_dsp_ctrl_graph.log
+          grep -q "TEST_DSP_CTRL_GRAPH: PASS" build/test_dsp_ctrl_graph.log
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/dsp_ctrl_graph.c \
+            firmware/ch32h417/dsp_fpga_lower.c firmware/ch32h417/test_dsp_fpga_lower.c \
+            -o build/test_dsp_fpga_lower -lm
+          ./build/test_dsp_fpga_lower | tee build/test_dsp_fpga_lower.log
+          grep -q "TEST_DSP_FPGA_LOWER: PASS" build/test_dsp_fpga_lower.log
+          gcc -std=c99 -Wall -Wextra -Werror -O2 \
+            firmware/ch32h417/fpga_ctrl_spi.c firmware/ch32h417/ctrl_surface_map.c \
+            firmware/ch32h417/stack_dfac.c firmware/ch32h417/ctrl_dfac_bridge.c \
+            firmware/ch32h417/aes67_sdp_sap.c firmware/ch32h417/mixer_ctrl_app.c \
+            firmware/ch32h417/dsp_ctrl_graph.c firmware/ch32h417/dsp_fpga_lower.c \
+            firmware/ch32h417/mixer_surface_bridge.c firmware/ch32h417/test_mixer_surface_bridge.c \
+            -o build/test_mixer_surface_bridge -lm
+          ./build/test_mixer_surface_bridge | tee build/test_mixer_surface_bridge.log
+          grep -q "TEST_MIXER_SURFACE_BRIDGE: PASS" build/test_mixer_surface_bridge.log
       - name: LVDS-EXP v1.0 DNA EEPROM CLI self-test & unit tests (GAP-19)
         run: |
           mkdir -p build

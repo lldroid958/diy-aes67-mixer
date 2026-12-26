@@ -500,6 +500,8 @@ module mixer_fpga_top #(
     if ((M3A_NUM_REGS < 8) || (M3A_NUM_REGS > 128) ||
         (M3A_NUM_REGS < (M3A_DESC_BASE + 2)) ||
         (CONSOLE_COEFF_FRAC != 33) ||
+        (PDC_DELAY_W > 11) ||
+        (INS_ID_W > 8) ||
         (AES67_ETH_BYTES < SW_MIN_FRAME_BYTES) ||
         (AES67_ETH_BYTES > SW_MAX_FRAME_BYTES)) begin : g_bad_top_params
       mixer_fpga_top_invalid_parameters u_bad_params();
@@ -521,6 +523,8 @@ module mixer_fpga_top #(
   wire logic                      spi_reg_rd_sel_shadow;
   wire logic [31:0]               regbank_rdata;
   wire logic [M3A_NUM_REGS*32-1:0] active_regs;
+  wire logic [7:0]                spi_ext_rd_addr;
+  logic [31:0]                    spi_ext_rd_data;
 
   spi_ctrl_bridge #(
       .REG_NUM_REGS(M3A_NUM_REGS),
@@ -548,7 +552,9 @@ module mixer_fpga_top #(
       .commit_applied(commit_applied),
       .shadow_dirty(shadow_dirty),
       .drop_conflict_cnt(drop_conflict_cnt),
-      .active_epoch(active_epoch)
+      .active_epoch(active_epoch),
+      .ext_rd_addr(spi_ext_rd_addr),
+      .ext_rd_data(spi_ext_rd_data)
   );
 
   atomic_ctrl_regbank #(
@@ -584,15 +590,79 @@ module mixer_fpga_top #(
   wire logic        auto_recover = live_ctrl[1];
   wire logic        clear_fault  = live_ctrl[2];
 
-  // Descriptor replay FSM (backward-compatible with m3a_system_top; d_hi[25:24] = stage)
+  // Descriptor replay FSM (backward-compatible with m3a_system_top;
+  // d_hi[25:24] = stage; d_hi[5:3] == 3'd7 = ECO-006 extended opcodes)
   logic [1:0]           rp_state;
   logic [M3A_IDXPW-1:0] replay_idx;
 
+  // Persistent SPI control overrides & one-shot command deduplication (ECO-006)
+  logic [CONSOLE_N_STRIPS-1:0]    spi_bypass_strip_ins;
+  logic [CONSOLE_N_BUSES-1:0]     spi_bypass_bus_ins;
+  logic [CONSOLE_N_MAIN-1:0]      spi_bypass_main_ins;
+  logic [CONSOLE_N_MATRIX-1:0]    spi_bypass_mtx_ins;
+  logic [3:0]                     spi_ins_fault_clear;
+  logic [3:0]                     last_fclr_seq;
+
+  logic                           spi_pdc_global_valid;
+  logic                           spi_pdc_bus_en;
+  logic [10:0]                    spi_pdc_cap;
+  logic [CONSOLE_N_MATRIX-1:0]    spi_pdc_ch_en;
+  logic [CONSOLE_N_MATRIX-1:0]    spi_pdc_ch_valid;
+  logic [CONSOLE_N_MATRIX*11-1:0] spi_pdc_d_manual;
+  logic [CONSOLE_N_MATRIX*11-1:0] spi_pdc_l_internal;
+  logic [CONSOLE_N_MATRIX*11-1:0] spi_pdc_ext_ins_lat;
+  logic [CONSOLE_N_MATRIX-1:0]    spi_pdc_use_ext;
+  logic                           spi_pdc_thresh_valid;
+  logic [23:0]                    spi_pdc_ping_thresh;
+  logic [CONSOLE_N_MATRIX-1:0]    spi_pdc_ping_start;
+  logic [CONSOLE_N_MATRIX-1:0]    spi_pdc_ping_abort;
+  logic [3:0]                     last_ping_seq;
+
+  logic [31:0] d_lo, d_hi;
+  logic        rp_cfg_we, rp_cfg_commit, rp_cfg_det;
+  logic [1:0]  rp_cfg_stage, rp_cfg_block;
+  logic [2:0]  rp_cfg_band, rp_cfg_addr, rp_cfg_ftype;
+  logic [3:0]  rp_chan_raw, rp_src_raw;
+  logic signed [CONSOLE_COEFF_FRAC+1:0] rp_cfg_wdata;
+  logic                   rp_ins_en, rp_ins_tap_post, rp_ins_ext_rt;
+  logic [INS_ID_W-1:0]    rp_ins_dst_id, rp_ins_src_id;
+  logic [CON_MAX_CH-1:0]  rp_ins_bus_zd_mask;
+  wire logic              rp_stall;
+
+  assign rp_stall = (rp_state == RP_RUN) && d_hi[31] &&
+                    (d_hi[5:3] == 3'd7) && (d_hi[2:0] == 3'd0) &&
+                    (!ins_cfg_ready[d_hi[25:24]]);
+
   always_ff @(posedge clk) begin
     if (rst) begin
-      rp_state   <= RP_IDLE;
-      replay_idx <= {M3A_IDXPW{1'b0}};
+      rp_state             <= RP_IDLE;
+      replay_idx           <= {M3A_IDXPW{1'b0}};
+      spi_bypass_strip_ins <= {CONSOLE_N_STRIPS{1'b0}};
+      spi_bypass_bus_ins   <= {CONSOLE_N_BUSES{1'b0}};
+      spi_bypass_main_ins  <= {CONSOLE_N_MAIN{1'b0}};
+      spi_bypass_mtx_ins   <= {CONSOLE_N_MATRIX{1'b0}};
+      spi_ins_fault_clear  <= 4'd0;
+      last_fclr_seq        <= 4'd0;
+      spi_pdc_global_valid <= 1'b0;
+      spi_pdc_bus_en       <= 1'b0;
+      spi_pdc_cap          <= 11'd0;
+      spi_pdc_ch_en        <= {CONSOLE_N_MATRIX{1'b0}};
+      spi_pdc_ch_valid     <= {CONSOLE_N_MATRIX{1'b0}};
+      spi_pdc_d_manual     <= {(CONSOLE_N_MATRIX*11){1'b0}};
+      spi_pdc_l_internal   <= {(CONSOLE_N_MATRIX*11){1'b0}};
+      spi_pdc_ext_ins_lat  <= {(CONSOLE_N_MATRIX*11){1'b0}};
+      spi_pdc_use_ext      <= {CONSOLE_N_MATRIX{1'b0}};
+      spi_pdc_thresh_valid <= 1'b0;
+      spi_pdc_ping_thresh  <= 24'd0;
+      spi_pdc_ping_start   <= {CONSOLE_N_MATRIX{1'b0}};
+      spi_pdc_ping_abort   <= {CONSOLE_N_MATRIX{1'b0}};
+      last_ping_seq        <= 4'd0;
     end else begin
+      // One-shot command pulses default to 0 every cycle
+      spi_ins_fault_clear <= 4'd0;
+      spi_pdc_ping_start  <= {CONSOLE_N_MATRIX{1'b0}};
+      spi_pdc_ping_abort  <= {CONSOLE_N_MATRIX{1'b0}};
+
       case (rp_state)
         RP_IDLE: begin
           if (commit_applied) begin
@@ -601,8 +671,67 @@ module mixer_fpga_top #(
           end
         end
         RP_RUN: begin
-          if (replay_idx == M3A_DESC_LAST) rp_state <= RP_IDLE;
-          else replay_idx <= replay_idx + {{(M3A_IDXPW-1){1'b0}}, 1'b1};
+          if (d_hi[31] && (d_hi[5:3] == 3'd7)) begin
+            case (d_hi[2:0])
+              3'd1: begin // DFL_EXT_INS_BYPASS
+                case (d_hi[25:24])
+                  2'd0: for (int k = 0; k < CONSOLE_N_STRIPS; k = k + 1)
+                          if (k < 16) spi_bypass_strip_ins[k] <= d_lo[k];
+                  2'd1: for (int k = 0; k < CONSOLE_N_BUSES; k = k + 1)
+                          if (k < 16) spi_bypass_bus_ins[k] <= d_lo[k];
+                  2'd2: for (int k = 0; k < CONSOLE_N_MAIN; k = k + 1)
+                          if (k < 16) spi_bypass_main_ins[k] <= d_lo[k];
+                  2'd3: for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1)
+                          if (k < 16) spi_bypass_mtx_ins[k] <= d_lo[k];
+                  default: ;
+                endcase
+              end
+              3'd2: begin // DFL_EXT_INS_FAULT_CLR (one-shot, seq-gated)
+                if ((d_hi[29:26] != 4'd0) && (d_hi[29:26] != last_fclr_seq)) begin
+                  spi_ins_fault_clear <= d_lo[3:0];
+                  last_fclr_seq       <= d_hi[29:26];
+                end
+              end
+              3'd3: begin // DFL_EXT_PDC_GLOBAL
+                spi_pdc_global_valid <= 1'b1;
+                spi_pdc_bus_en       <= d_lo[0];
+                spi_pdc_cap          <= d_lo[11:1];
+                for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1)
+                  if (k < 16) spi_pdc_ch_en[k] <= d_lo[16 + k];
+              end
+              3'd4: begin // DFL_EXT_PDC_CHAN
+                for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+                  if ((k < 16) && (d_hi[9:6] == 4'(k))) begin
+                    spi_pdc_ch_valid[k]            <= 1'b1;
+                    spi_pdc_d_manual[k*11 +: 11]   <= d_lo[10:0];
+                    spi_pdc_l_internal[k*11 +: 11] <= d_lo[21:11];
+                    spi_pdc_ext_ins_lat[k*11 +: 11] <= {d_hi[10], d_lo[31:22]};
+                    spi_pdc_use_ext[k]             <= d_hi[11];
+                  end
+                end
+              end
+              3'd5: begin // DFL_EXT_PDC_PING_THRESH
+                spi_pdc_thresh_valid <= 1'b1;
+                spi_pdc_ping_thresh  <= d_lo[23:0];
+              end
+              3'd6: begin // DFL_EXT_PDC_PING_CMD (one-shot, seq-gated)
+                if ((d_hi[29:26] != 4'd0) && (d_hi[29:26] != last_ping_seq)) begin
+                  for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+                    if (k < 16) begin
+                      spi_pdc_ping_start[k] <= d_lo[k];
+                      spi_pdc_ping_abort[k] <= d_lo[16 + k];
+                    end
+                  end
+                  last_ping_seq <= d_hi[29:26];
+                end
+              end
+              default: ; // subop 0 handled combinational with rp_stall
+            endcase
+          end
+          if (!rp_stall) begin
+            if (replay_idx == M3A_DESC_LAST) rp_state <= RP_IDLE;
+            else replay_idx <= replay_idx + {{(M3A_IDXPW-1){1'b0}}, 1'b1};
+          end
         end
         default: rp_state <= RP_IDLE;
       endcase
@@ -611,27 +740,26 @@ module mixer_fpga_top #(
 
   assign con_replay_busy = (rp_state == RP_RUN);
 
-  logic [31:0] d_lo, d_hi;
-  logic        rp_cfg_we, rp_cfg_commit, rp_cfg_det;
-  logic [1:0]  rp_cfg_stage, rp_cfg_block;
-  logic [2:0]  rp_cfg_band, rp_cfg_addr, rp_cfg_ftype;
-  logic [3:0]  rp_chan_raw, rp_src_raw;
-  logic signed [CONSOLE_COEFF_FRAC+1:0] rp_cfg_wdata;
-
   always_comb begin
-    d_lo          = 32'd0;
-    d_hi          = 32'd0;
-    rp_cfg_we     = 1'b0;
-    rp_cfg_commit = 1'b0;
-    rp_cfg_stage  = 2'd0;
-    rp_cfg_block  = 2'd0;
-    rp_cfg_band   = 3'd0;
-    rp_cfg_addr   = 3'd0;
-    rp_cfg_ftype  = 3'd0;
-    rp_cfg_det    = 1'b0;
-    rp_chan_raw   = 4'd0;
-    rp_src_raw    = 4'd0;
-    rp_cfg_wdata  = {(CONSOLE_COEFF_FRAC+2){1'b0}};
+    d_lo               = 32'd0;
+    d_hi               = 32'd0;
+    rp_cfg_we          = 1'b0;
+    rp_cfg_commit      = 1'b0;
+    rp_cfg_stage       = 2'd0;
+    rp_cfg_block       = 2'd0;
+    rp_cfg_band        = 3'd0;
+    rp_cfg_addr        = 3'd0;
+    rp_cfg_ftype       = 3'd0;
+    rp_cfg_det         = 1'b0;
+    rp_chan_raw        = 4'd0;
+    rp_src_raw         = 4'd0;
+    rp_cfg_wdata       = {(CONSOLE_COEFF_FRAC+2){1'b0}};
+    rp_ins_en          = 1'b0;
+    rp_ins_tap_post    = 1'b0;
+    rp_ins_ext_rt      = 1'b0;
+    rp_ins_dst_id      = {INS_ID_W{1'b0}};
+    rp_ins_src_id      = {INS_ID_W{1'b0}};
+    rp_ins_bus_zd_mask = {CON_MAX_CH{1'b0}};
     if (rp_state == RP_RUN) begin
       d_lo = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx))*32 +: 32];
       d_hi = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx) + 1)*32 +: 32];
@@ -671,6 +799,19 @@ module mixer_fpga_top #(
             rp_cfg_commit = 1'b1;
             rp_cfg_block  = 2'd2;
           end
+          3'd7: begin
+            if (d_hi[2:0] == 3'd0) begin // DFL_EXT_INS_COMMIT
+              rp_cfg_block    = 2'd3;
+              rp_cfg_commit   = ins_cfg_ready[d_hi[25:24]];
+              rp_ins_en       = d_hi[10];
+              rp_ins_tap_post = d_hi[11];
+              rp_ins_ext_rt   = d_hi[12];
+              rp_ins_dst_id   = d_lo[INS_ID_W-1:0];
+              rp_ins_src_id   = d_lo[8 +: INS_ID_W];
+              for (int k = 0; k < CON_MAX_CH; k = k + 1)
+                if (k < 16) rp_ins_bus_zd_mask[k] = d_lo[16 + k];
+            end
+          end
           default: ;
         endcase
       end
@@ -707,6 +848,40 @@ module mixer_fpga_top #(
   wire logic signed [CONSOLE_COEFF_FRAC+1:0] eff_cfg_wdata  = con_replay_busy ? rp_cfg_wdata  : con_cfg_wdata;
   wire logic [2:0]                           eff_cfg_ftype  = con_replay_busy ? rp_cfg_ftype  : con_cfg_ftype;
   wire logic                                 eff_cfg_det    = con_replay_busy ? rp_cfg_det    : con_cfg_det;
+
+  wire logic                                 eff_ins_en          = con_replay_busy ? rp_ins_en          : ins_en;
+  wire logic                                 eff_ins_tap_post    = con_replay_busy ? rp_ins_tap_post    : ins_tap_post;
+  wire logic                                 eff_ins_ext_rt      = con_replay_busy ? rp_ins_ext_rt      : ins_ext_rt;
+  wire logic [INS_ID_W-1:0]                  eff_ins_dst_id      = con_replay_busy ? rp_ins_dst_id      : ins_dst_id;
+  wire logic [INS_ID_W-1:0]                  eff_ins_src_id      = con_replay_busy ? rp_ins_src_id      : ins_src_id;
+  wire logic [CON_MAX_CH-1:0]                eff_ins_bus_zd_mask = con_replay_busy ? rp_ins_bus_zd_mask : ins_bus_zd_mask;
+  wire logic [3:0]                           eff_ins_fault_clear = ins_fault_clear | spi_ins_fault_clear;
+  wire logic [CONSOLE_N_STRIPS-1:0]          eff_bypass_strip_ins = bypass_strip_ins | spi_bypass_strip_ins;
+  wire logic [CONSOLE_N_BUSES-1:0]           eff_bypass_bus_ins   = bypass_bus_ins   | spi_bypass_bus_ins;
+  wire logic [CONSOLE_N_MAIN-1:0]            eff_bypass_main_ins  = bypass_main_ins  | spi_bypass_main_ins;
+  wire logic [CONSOLE_N_MATRIX-1:0]          eff_bypass_mtx_ins   = bypass_mtx_ins   | spi_bypass_mtx_ins;
+
+  // Active insert config readback wires (exposed from mixer_console_engine, ECO-006)
+  wire logic [CONSOLE_N_STRIPS-1:0]          strip_ins_act_en;
+  wire logic [CONSOLE_N_STRIPS-1:0]          strip_ins_act_tap_post;
+  wire logic [CONSOLE_N_STRIPS-1:0]          strip_ins_act_ext_rt;
+  wire logic [CONSOLE_N_STRIPS*INS_ID_W-1:0] strip_ins_act_dst_id;
+  wire logic [CONSOLE_N_STRIPS*INS_ID_W-1:0] strip_ins_act_src_id;
+  wire logic [CONSOLE_N_BUSES-1:0]           bus_ins_act_en;
+  wire logic [CONSOLE_N_BUSES-1:0]           bus_ins_act_tap_post;
+  wire logic [CONSOLE_N_BUSES-1:0]           bus_ins_act_ext_rt;
+  wire logic [CONSOLE_N_BUSES*INS_ID_W-1:0]  bus_ins_act_dst_id;
+  wire logic [CONSOLE_N_BUSES*INS_ID_W-1:0]  bus_ins_act_src_id;
+  wire logic [CONSOLE_N_MAIN-1:0]            main_ins_act_en;
+  wire logic [CONSOLE_N_MAIN-1:0]            main_ins_act_tap_post;
+  wire logic [CONSOLE_N_MAIN-1:0]            main_ins_act_ext_rt;
+  wire logic [CONSOLE_N_MAIN*INS_ID_W-1:0]   main_ins_act_dst_id;
+  wire logic [CONSOLE_N_MAIN*INS_ID_W-1:0]   main_ins_act_src_id;
+  wire logic [CONSOLE_N_MATRIX-1:0]          mtx_ins_act_en;
+  wire logic [CONSOLE_N_MATRIX-1:0]          mtx_ins_act_tap_post;
+  wire logic [CONSOLE_N_MATRIX-1:0]          mtx_ins_act_ext_rt;
+  wire logic [CONSOLE_N_MATRIX*INS_ID_W-1:0] mtx_ins_act_dst_id;
+  wire logic [CONSOLE_N_MATRIX*INS_ID_W-1:0] mtx_ins_act_src_id;
 
   // ===========================================================================
   // 2. TDM8 RX -> mixer_console_engine -> pdc_delay_and_ping -> Failover -> TX
@@ -820,16 +995,16 @@ module mixer_fpga_top #(
       .bypass_strip_eq(eff_bypass_strip_eq),
       .bypass_strip_band(eff_bypass_strip_band),
       .bypass_strip_comp(eff_bypass_strip_comp),
-      .bypass_strip_ins(bypass_strip_ins),
+      .bypass_strip_ins(eff_bypass_strip_ins),
       .bypass_bus_eq(bypass_bus_eq),
       .bypass_bus_band(bypass_bus_band),
       .bypass_bus_comp(bypass_bus_comp),
-      .bypass_bus_ins(bypass_bus_ins),
+      .bypass_bus_ins(eff_bypass_bus_ins),
       .bypass_main_eq(bypass_main_eq),
       .bypass_main_band(bypass_main_band),
       .bypass_main_comp(bypass_main_comp),
-      .bypass_main_ins(bypass_main_ins),
-      .bypass_mtx_ins(bypass_mtx_ins),
+      .bypass_main_ins(eff_bypass_main_ins),
+      .bypass_mtx_ins(eff_bypass_mtx_ins),
       .hard_mute(hard_mute),
       .cfg_we(eff_cfg_we),
       .cfg_commit(eff_cfg_commit),
@@ -842,13 +1017,13 @@ module mixer_fpga_top #(
       .cfg_wdata(eff_cfg_wdata),
       .cfg_ftype(eff_cfg_ftype),
       .cfg_det(eff_cfg_det),
-      .ins_en(ins_en),
-      .ins_tap_post(ins_tap_post),
-      .ins_ext_rt(ins_ext_rt),
-      .ins_dst_id(ins_dst_id),
-      .ins_src_id(ins_src_id),
-      .ins_bus_zd_mask(ins_bus_zd_mask),
-      .ins_fault_clear(ins_fault_clear),
+      .ins_en(eff_ins_en),
+      .ins_tap_post(eff_ins_tap_post),
+      .ins_ext_rt(eff_ins_ext_rt),
+      .ins_dst_id(eff_ins_dst_id),
+      .ins_src_id(eff_ins_src_id),
+      .ins_bus_zd_mask(eff_ins_bus_zd_mask),
+      .ins_fault_clear(eff_ins_fault_clear),
       .ins_cfg_ready(ins_cfg_ready),
       .ins_commit_ok(ins_commit_ok),
       .ins_fault_latched(ins_fault_latched),
@@ -858,6 +1033,26 @@ module mixer_fpga_top #(
       .ins_reject_count(ins_reject_count),
       .any_fault_latched(any_fault_latched),
       .any_fault_reject_pulse(any_fault_reject_pulse),
+      .strip_ins_act_en(strip_ins_act_en),
+      .strip_ins_act_tap_post(strip_ins_act_tap_post),
+      .strip_ins_act_ext_rt(strip_ins_act_ext_rt),
+      .strip_ins_act_dst_id(strip_ins_act_dst_id),
+      .strip_ins_act_src_id(strip_ins_act_src_id),
+      .bus_ins_act_en(bus_ins_act_en),
+      .bus_ins_act_tap_post(bus_ins_act_tap_post),
+      .bus_ins_act_ext_rt(bus_ins_act_ext_rt),
+      .bus_ins_act_dst_id(bus_ins_act_dst_id),
+      .bus_ins_act_src_id(bus_ins_act_src_id),
+      .main_ins_act_en(main_ins_act_en),
+      .main_ins_act_tap_post(main_ins_act_tap_post),
+      .main_ins_act_ext_rt(main_ins_act_ext_rt),
+      .main_ins_act_dst_id(main_ins_act_dst_id),
+      .main_ins_act_src_id(main_ins_act_src_id),
+      .mtx_ins_act_en(mtx_ins_act_en),
+      .mtx_ins_act_tap_post(mtx_ins_act_tap_post),
+      .mtx_ins_act_ext_rt(mtx_ins_act_ext_rt),
+      .mtx_ins_act_dst_id(mtx_ins_act_dst_id),
+      .mtx_ins_act_src_id(mtx_ins_act_src_id),
       .xb_sb_sat(xb_sb_sat),
       .xb_bm_sat(xb_bm_sat),
       .xb_mm_sat(xb_mm_sat),
@@ -890,6 +1085,27 @@ module mixer_fpga_top #(
     end
   end
 
+  // Effective PDC/Ping controls: SPI overrides apply only after written (ECO-006)
+  wire logic                                 eff_pdc_bus_en      = spi_pdc_global_valid ? spi_pdc_bus_en : pdc_bus_en;
+  wire logic [CONSOLE_N_MATRIX-1:0]          eff_pdc_ch_en       = spi_pdc_global_valid ? spi_pdc_ch_en  : pdc_ch_en;
+  wire logic [PDC_DELAY_W-1:0]               eff_pdc_cap         = spi_pdc_global_valid ? spi_pdc_cap[PDC_DELAY_W-1:0] : pdc_cap;
+  wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] eff_pdc_l_internal;
+  wire logic [CONSOLE_N_MATRIX-1:0]          eff_pdc_use_ext;
+  wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] eff_pdc_ext_ins_lat;
+  wire logic [CONSOLE_N_MATRIX*PDC_DELAY_W-1:0] eff_pdc_d_manual;
+  wire logic [23:0]                          eff_pdc_ping_thresh = spi_pdc_thresh_valid ? spi_pdc_ping_thresh : pdc_ping_thresh;
+  wire logic [CONSOLE_N_MATRIX-1:0]          eff_pdc_ping_start  = pdc_ping_start | spi_pdc_ping_start;
+  wire logic [CONSOLE_N_MATRIX-1:0]          eff_pdc_ping_abort  = pdc_ping_abort | spi_pdc_ping_abort;
+
+  generate
+    for (genvar pc = 0; pc < CONSOLE_N_MATRIX; pc = pc + 1) begin : g_pdc_mux
+      assign eff_pdc_l_internal[pc*PDC_DELAY_W +: PDC_DELAY_W]  = spi_pdc_ch_valid[pc] ? spi_pdc_l_internal[pc*11 +: PDC_DELAY_W]  : pdc_l_internal[pc*PDC_DELAY_W +: PDC_DELAY_W];
+      assign eff_pdc_ext_ins_lat[pc*PDC_DELAY_W +: PDC_DELAY_W] = spi_pdc_ch_valid[pc] ? spi_pdc_ext_ins_lat[pc*11 +: PDC_DELAY_W] : pdc_ext_insert_latency[pc*PDC_DELAY_W +: PDC_DELAY_W];
+      assign eff_pdc_d_manual[pc*PDC_DELAY_W +: PDC_DELAY_W]    = spi_pdc_ch_valid[pc] ? spi_pdc_d_manual[pc*11 +: PDC_DELAY_W]    : pdc_d_manual[pc*PDC_DELAY_W +: PDC_DELAY_W];
+      assign eff_pdc_use_ext[pc]                                = spi_pdc_ch_valid[pc] ? spi_pdc_use_ext[pc]                         : pdc_insert_lat_use_ext[pc];
+    end
+  endgenerate
+
   pdc_delay_and_ping #(
       .N_CH(CONSOLE_N_MATRIX),
       .DATA_W(24),
@@ -906,22 +1122,22 @@ module mixer_fpga_top #(
       .out_valid(pdc_out_valid),
       .in_sat_flag(pdc_in_sat_flag),
       .sat_flag(pdc_sat_flag),
-      .pdc_bus_en(pdc_bus_en),
-      .pdc_ch_en(pdc_ch_en),
-      .pdc_cap(pdc_cap),
-      .l_internal(pdc_l_internal),
-      .insert_lat_use_ext(pdc_insert_lat_use_ext),
-      .ext_insert_latency(pdc_ext_insert_latency),
-      .d_manual(pdc_d_manual),
+      .pdc_bus_en(eff_pdc_bus_en),
+      .pdc_ch_en(eff_pdc_ch_en),
+      .pdc_cap(eff_pdc_cap),
+      .l_internal(eff_pdc_l_internal),
+      .insert_lat_use_ext(eff_pdc_use_ext),
+      .ext_insert_latency(eff_pdc_ext_ins_lat),
+      .d_manual(eff_pdc_d_manual),
       .group_l_max(pdc_group_l_max),
       .target_delay(pdc_target_delay),
       .active_delay(pdc_active_delay),
       .pdc_clamped(pdc_clamped),
       .xfade_active(pdc_xfade_active),
       .xfade_pos(pdc_xfade_pos),
-      .ping_start(pdc_ping_start),
-      .ping_abort(pdc_ping_abort),
-      .ping_thresh(pdc_ping_thresh),
+      .ping_start(eff_pdc_ping_start),
+      .ping_abort(eff_pdc_ping_abort),
+      .ping_thresh(eff_pdc_ping_thresh),
       .insert_return_in(pdc_insert_return_in),
       .insert_send_out(pdc_insert_send_out),
       .ping_busy(pdc_ping_busy),
@@ -931,6 +1147,147 @@ module mixer_fpga_top #(
       .ping_valid(pdc_ping_valid),
       .ping_latency(pdc_ping_latency)
   );
+
+  // ===========================================================================
+  // ECO-006 RO SPI2 Telemetry Mux (bridge space 0x86..0xFF)
+  // ===========================================================================
+  wire logic [7:0] ins_rd_off = spi_ext_rd_addr - 8'h90;
+
+  always_comb begin
+    spi_ext_rd_data = 32'd0;
+    if (spi_ext_rd_addr == 8'h86) begin
+      spi_ext_rd_data = {8'(CONSOLE_N_MATRIX), 8'(CONSOLE_N_MAIN),
+                         8'(CONSOLE_N_BUSES),  8'(CONSOLE_N_STRIPS)};
+    end else if (spi_ext_rd_addr == 8'h87) begin
+      spi_ext_rd_data = {8'h01, 8'(M3A_NUM_REGS), 16'(PDC_MAX_DELAY)};
+    end else if (spi_ext_rd_addr == 8'h88) begin
+      spi_ext_rd_data = {4'd0, last_ping_seq, last_fclr_seq, ins_fault_code,
+                         sat_any, sat_sticky, con_replay_busy, any_fault_latched,
+                         ins_fault_latched, ins_cfg_ready};
+    end else if (spi_ext_rd_addr == 8'h89) begin
+      spi_ext_rd_data[0  +: CON_CFGW] = ins_fault_chan[0*CON_CFGW +: CON_CFGW];
+      spi_ext_rd_data[8  +: CON_CFGW] = ins_fault_chan[1*CON_CFGW +: CON_CFGW];
+      spi_ext_rd_data[16 +: CON_CFGW] = ins_fault_chan[2*CON_CFGW +: CON_CFGW];
+      spi_ext_rd_data[24 +: CON_CFGW] = ins_fault_chan[3*CON_CFGW +: CON_CFGW];
+    end else if (spi_ext_rd_addr == 8'h8A) begin
+      spi_ext_rd_data = ins_reject_count[31:0];
+    end else if (spi_ext_rd_addr == 8'h8B) begin
+      spi_ext_rd_data = ins_reject_count[63:32];
+    end else if (spi_ext_rd_addr == 8'h8C) begin
+      for (int k = 0; k < CONSOLE_N_STRIPS; k = k + 1)
+        if (k < 16) spi_ext_rd_data[k] = eff_bypass_strip_ins[k];
+      for (int k = 0; k < CONSOLE_N_BUSES; k = k + 1)
+        if (k < 16) spi_ext_rd_data[16 + k] = eff_bypass_bus_ins[k];
+    end else if (spi_ext_rd_addr == 8'h8D) begin
+      for (int k = 0; k < CONSOLE_N_MAIN; k = k + 1)
+        if (k < 16) spi_ext_rd_data[k] = eff_bypass_main_ins[k];
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1)
+        if (k < 16) spi_ext_rd_data[16 + k] = eff_bypass_mtx_ins[k];
+    end else if ((spi_ext_rd_addr >= 8'h90) && (spi_ext_rd_addr <= 8'hCF)) begin
+      // 0x90 + (stage << 4) + chan: INS_ACT_CFG
+      case (ins_rd_off[5:4])
+        2'd0: for (int k = 0; k < CONSOLE_N_STRIPS; k = k + 1) begin
+                if ((k < 16) && (ins_rd_off[3:0] == 4'(k))) begin
+                  spi_ext_rd_data[0  +: INS_ID_W] = strip_ins_act_dst_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[8  +: INS_ID_W] = strip_ins_act_src_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[16]             = strip_ins_act_en[k];
+                  spi_ext_rd_data[17]             = strip_ins_act_tap_post[k];
+                  spi_ext_rd_data[18]             = strip_ins_act_ext_rt[k];
+                  spi_ext_rd_data[19]             = eff_bypass_strip_ins[k];
+                end
+              end
+        2'd1: for (int k = 0; k < CONSOLE_N_BUSES; k = k + 1) begin
+                if ((k < 16) && (ins_rd_off[3:0] == 4'(k))) begin
+                  spi_ext_rd_data[0  +: INS_ID_W] = bus_ins_act_dst_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[8  +: INS_ID_W] = bus_ins_act_src_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[16]             = bus_ins_act_en[k];
+                  spi_ext_rd_data[17]             = bus_ins_act_tap_post[k];
+                  spi_ext_rd_data[18]             = bus_ins_act_ext_rt[k];
+                  spi_ext_rd_data[19]             = eff_bypass_bus_ins[k];
+                end
+              end
+        2'd2: for (int k = 0; k < CONSOLE_N_MAIN; k = k + 1) begin
+                if ((k < 16) && (ins_rd_off[3:0] == 4'(k))) begin
+                  spi_ext_rd_data[0  +: INS_ID_W] = main_ins_act_dst_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[8  +: INS_ID_W] = main_ins_act_src_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[16]             = main_ins_act_en[k];
+                  spi_ext_rd_data[17]             = main_ins_act_tap_post[k];
+                  spi_ext_rd_data[18]             = main_ins_act_ext_rt[k];
+                  spi_ext_rd_data[19]             = eff_bypass_main_ins[k];
+                end
+              end
+        2'd3: for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+                if ((k < 16) && (ins_rd_off[3:0] == 4'(k))) begin
+                  spi_ext_rd_data[0  +: INS_ID_W] = mtx_ins_act_dst_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[8  +: INS_ID_W] = mtx_ins_act_src_id[k*INS_ID_W +: INS_ID_W];
+                  spi_ext_rd_data[16]             = mtx_ins_act_en[k];
+                  spi_ext_rd_data[17]             = mtx_ins_act_tap_post[k];
+                  spi_ext_rd_data[18]             = mtx_ins_act_ext_rt[k];
+                  spi_ext_rd_data[19]             = eff_bypass_mtx_ins[k];
+                end
+              end
+        default: ;
+      endcase
+    end else if (spi_ext_rd_addr == 8'hD0) begin
+      spi_ext_rd_data[0  +: PDC_LAT_W]   = pdc_group_l_max;
+      spi_ext_rd_data[12]                = eff_pdc_bus_en;
+      spi_ext_rd_data[16 +: PDC_DELAY_W] = eff_pdc_cap;
+    end else if (spi_ext_rd_addr == 8'hD1) begin
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+        if (k < 16) begin
+          spi_ext_rd_data[k]      = pdc_clamped[k];
+          spi_ext_rd_data[16 + k] = pdc_xfade_active[k];
+        end
+      end
+    end else if (spi_ext_rd_addr == 8'hD2) begin
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+        if (k < 16) begin
+          spi_ext_rd_data[k]      = pdc_ping_busy[k];
+          spi_ext_rd_data[16 + k] = pdc_ping_mute[k];
+        end
+      end
+    end else if (spi_ext_rd_addr == 8'hD3) begin
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+        if (k < 16) begin
+          spi_ext_rd_data[k]      = pdc_ping_valid[k];
+          spi_ext_rd_data[16 + k] = pdc_ping_timeout[k];
+        end
+      end
+    end else if (spi_ext_rd_addr == 8'hD4) begin
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+        if (k < 16) begin
+          spi_ext_rd_data[k]      = eff_pdc_ch_en[k];
+          spi_ext_rd_data[16 + k] = eff_pdc_use_ext[k];
+        end
+      end
+    end else if (spi_ext_rd_addr == 8'hD5) begin
+      spi_ext_rd_data[23:0] = eff_pdc_ping_thresh;
+    end else if ((spi_ext_rd_addr >= 8'hE0) && (spi_ext_rd_addr <= 8'hEF)) begin
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+        if ((k < 16) && (spi_ext_rd_addr[3:0] == 4'(k))) begin
+          spi_ext_rd_data[0  +: PDC_DELAY_W]       = pdc_target_delay[k*PDC_DELAY_W +: PDC_DELAY_W];
+          spi_ext_rd_data[11 +: PDC_DELAY_W]       = pdc_active_delay[k*PDC_DELAY_W +: PDC_DELAY_W];
+          spi_ext_rd_data[22 +: (PDC_XFADE_SHIFT+1)] = pdc_xfade_pos[k*(PDC_XFADE_SHIFT+1) +: (PDC_XFADE_SHIFT+1)];
+          spi_ext_rd_data[28]                      = pdc_clamped[k];
+          spi_ext_rd_data[29]                      = pdc_xfade_active[k];
+          spi_ext_rd_data[30]                      = pdc_in_sat_flag[k];
+          spi_ext_rd_data[31]                      = pdc_sat_flag[k];
+        end
+      end
+    end else if ((spi_ext_rd_addr >= 8'hF0) && (spi_ext_rd_addr <= 8'hFF)) begin
+      for (int k = 0; k < CONSOLE_N_MATRIX; k = k + 1) begin
+        if ((k < 16) && (spi_ext_rd_addr[3:0] == 4'(k))) begin
+          spi_ext_rd_data[0  +: PDC_DELAY_W] = pdc_ping_latency[k*PDC_DELAY_W +: PDC_DELAY_W];
+          spi_ext_rd_data[11]                = pdc_ping_valid[k];
+          spi_ext_rd_data[12]                = pdc_ping_busy[k];
+          spi_ext_rd_data[13]                = pdc_ping_mute[k];
+          spi_ext_rd_data[14]                = pdc_ping_timeout[k];
+          spi_ext_rd_data[15]                = eff_pdc_use_ext[k];
+          spi_ext_rd_data[16 +: PDC_DELAY_W] = eff_pdc_d_manual[k*PDC_DELAY_W +: PDC_DELAY_W];
+        end
+      end
+    end
+  end
 
   // Combined console + PDC saturation telemetry
   assign sat_any = con_sat_any | (pdc_out_valid & (|pdc_sat_flag)) | (|pdc_in_sat_flag);

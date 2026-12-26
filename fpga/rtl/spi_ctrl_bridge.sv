@@ -47,7 +47,8 @@
 //           0x83 SCRATCH RW 32-bit loopback
 //           0x84 ACTIVE_EPOCH RO (zero-extended)
 //           0x85 COMMIT  WO: any write strobes reg_commit_req (epoch as 0x82)
-//           others: read 0, write no-op.
+//           0x86..0xFF   RO: external telemetry (ext_rd_addr/ext_rd_data);
+//                            writes are no-ops (ECO-006).
 //   LEN: payload bytes, 4..4*MAX_WORDS, multiple of 4. Regbank-space frames
 //        must satisfy ADDR+LEN/4 <= REG_NUM_REGS (no silent address aliasing).
 //
@@ -109,7 +110,11 @@ module spi_ctrl_bridge #(
     input  wire  logic            commit_applied,
     input  wire  logic            shadow_dirty,
     input  wire  logic [15:0]     drop_conflict_cnt,
-    input  wire  logic [EPOCH_W-1:0] active_epoch
+    input  wire  logic [EPOCH_W-1:0] active_epoch,
+
+    // external read-only telemetry window (bridge space 0x86..0xFF, ECO-006)
+    output wire  logic [7:0]         ext_rd_addr,
+    input  wire  logic [31:0]        ext_rd_data
 );
 
   localparam int unsigned PAY_BYTES = MAX_WORDS * 4;
@@ -222,6 +227,8 @@ module spi_ctrl_bridge #(
   wire logic [31:0] status_word = {8'h00, drop_conflict_cnt, 2'b00,
                                    commit_done_q, shadow_dirty, commit_pending,
                                    busy, proto_err_q, crc_err_q};
+  assign ext_rd_addr = addr_q;
+
   always @* begin
     epoch_ext  = 32'd0;  epoch_ext[EPOCH_W-1:0]  = epoch_q;
     aepoch_ext = 32'd0;  aepoch_ext[EPOCH_W-1:0] = active_epoch;
@@ -231,7 +238,8 @@ module spi_ctrl_bridge #(
       8'h82:   bridge_rd = epoch_ext;
       8'h83:   bridge_rd = scratch_q;
       8'h84:   bridge_rd = aepoch_ext;
-      default: bridge_rd = 32'd0;
+      8'h85:   bridge_rd = 32'd0;
+      default: bridge_rd = ext_rd_data;
     endcase
   end
 

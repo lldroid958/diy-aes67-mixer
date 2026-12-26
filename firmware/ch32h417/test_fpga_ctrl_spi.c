@@ -203,6 +203,50 @@ static void test_arg_validation(void)
     printf("  argument validation (18 cases): ok\n");
 }
 
+static void test_bank_depth_ex(void)
+{
+    uint8_t f[FPGA_SPI_MAX_FRAME];
+    uint8_t hdr[4];
+    uint32_t w[FPGA_SPI_MAX_WORDS];
+    size_t n = 0;
+    unsigned i;
+
+    for (i = 0u; i < FPGA_SPI_MAX_WORDS; i++) {
+        w[i] = 0x55000000u + (uint32_t)i;
+    }
+
+    /* 32-word bank: regs 16..31 exact fit; 17..32 rejected */
+    CHECK(fpga_spi_build_write_ex(16u, w, 16u, 1u, FPGA_SPI_REG_NUM_REGS,
+                                  f, sizeof(f), &n) == FPGA_SPI_OK);
+    CHECK(fpga_spi_build_write_ex(17u, w, 16u, 0u, FPGA_SPI_REG_NUM_REGS,
+                                  f, sizeof(f), &n) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_read_ex(31u, 1u, 0u, FPGA_SPI_REG_NUM_REGS, hdr) == FPGA_SPI_OK);
+    CHECK(fpga_spi_build_read_ex(32u, 1u, 0u, FPGA_SPI_REG_NUM_REGS, hdr) == FPGA_SPI_ERR_ARG);
+
+    /* 64-word bank: regs 48..63 exact fit; 49..64 rejected */
+    CHECK(fpga_spi_build_write_ex(48u, w, 16u, 1u, FPGA_SPI_REG_NUM_REGS_64,
+                                  f, sizeof(f), &n) == FPGA_SPI_OK);
+    CHECK(fpga_spi_build_write_ex(49u, w, 16u, 0u, FPGA_SPI_REG_NUM_REGS_64,
+                                  f, sizeof(f), &n) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_read_ex(63u, 1u, 1u, FPGA_SPI_REG_NUM_REGS_64, hdr) == FPGA_SPI_OK);
+    CHECK(fpga_spi_build_read_ex(64u, 1u, 0u, FPGA_SPI_REG_NUM_REGS_64, hdr) == FPGA_SPI_ERR_ARG);
+
+    /* Bridge space 0x86..0xFF single-word read allowed on both depths */
+    CHECK(fpga_spi_build_read_ex(0x86u, 1u, 0u, FPGA_SPI_REG_NUM_REGS, hdr) == FPGA_SPI_OK);
+    CHECK(fpga_spi_build_read_ex(0xFFu, 1u, 0u, FPGA_SPI_REG_NUM_REGS_64, hdr) == FPGA_SPI_OK);
+    CHECK(fpga_spi_build_read_ex(0x90u, 2u, 0u, FPGA_SPI_REG_NUM_REGS_64, hdr) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_read_ex(0x90u, 1u, 1u, FPGA_SPI_REG_NUM_REGS_64, hdr) == FPGA_SPI_ERR_ARG);
+
+    /* Only 32 and 64 are valid bank_regs values */
+    CHECK(fpga_spi_build_write_ex(0u, w, 1u, 0u, 0u, f, sizeof(f), &n) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_write_ex(0u, w, 1u, 0u, 16u, f, sizeof(f), &n) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_write_ex(0u, w, 1u, 0u, 48u, f, sizeof(f), &n) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_write_ex(0u, w, 1u, 0u, 128u, f, sizeof(f), &n) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_read_ex(0u, 1u, 0u, 48u, hdr) == FPGA_SPI_ERR_ARG);
+    CHECK(fpga_spi_build_read_ex(0x86u, 1u, 0u, 128u, hdr) == FPGA_SPI_ERR_ARG);
+    printf("  bank_regs *_ex (32/64 exact, invalid rejected, 0x86..0xFF): ok\n");
+}
+
 int main(void)
 {
     test_crc8();
@@ -210,6 +254,7 @@ int main(void)
     test_read_roundtrip();
     test_crc_rejection();
     test_arg_validation();
+    test_bank_depth_ex();
     printf("TEST_FPGA_CTRL_SPI: PASS\n");
     return 0;
 }

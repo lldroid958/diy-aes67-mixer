@@ -1,0 +1,41 @@
+# -----------------------------------------------------------------------------
+# insert_tap_router — SymbiYosys formal harness (bmc + prove + cover),
+#                     smtbmc bitwuzla, memory_map + opt -fast.
+#
+# Properties: fpga/sim/insert_tap_router_formal.sv (`included under `ifdef FORMAL).
+# Elaborated at N_CH=4, DW=8, ID_W=3, ALLOW_EXT_SELF_ID=0 (proves all 1..4-hop
+# zero-delay cycles exhaustively; DW is control-independent and shrunk for SMT).
+#
+# Run (repo root; artifacts under build/, AGENTS.md §2.3):
+#   sby --prefix build/insert_tap_router_formal -f fpga/sim/insert_tap_router.sby
+# -----------------------------------------------------------------------------
+
+[tasks]
+bmc
+prove
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 24
+bmc: timeout 300
+prove: mode prove
+prove: depth 6
+prove: timeout 300
+cover: mode cover
+cover: depth 28
+cover: timeout 300
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read -formal -Ifpga/sim fpga/rtl/insert_tap_router.sv
+chparam -set N_CH 4 -set DW 8 -set ID_W 3 -set ALLOW_EXT_SELF_ID 0 insert_tap_router
+prep -top insert_tap_router
+memory_map
+opt -fast
+
+[files]
+fpga/rtl/insert_tap_router.sv          fpga/rtl/insert_tap_router.sv
+fpga/sim/insert_tap_router_formal.sv   fpga/sim/insert_tap_router_formal.sv

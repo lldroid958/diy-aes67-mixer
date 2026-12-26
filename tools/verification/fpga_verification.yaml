@@ -956,6 +956,59 @@
       ]
     },
     {
+      "type": "formal",
+      "config": "fpga/sim/insert_tap_router.sby",
+      "rtl": [
+        "fpga/rtl/insert_tap_router.sv"
+      ],
+      "expected": "PASS",
+      "job_seconds": 2700,
+      "exceptions": [],
+      "tasks": {
+        "bmc": {
+          "mode": "bmc",
+          "depth": "24",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 4 -set DW 8 -set ID_W 3 -set ALLOW_EXT_SELF_ID 0 insert_tap_router"
+          ]
+        },
+        "prove": {
+          "mode": "prove",
+          "depth": "6",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 4 -set DW 8 -set ID_W 3 -set ALLOW_EXT_SELF_ID 0 insert_tap_router"
+          ]
+        },
+        "cover": {
+          "mode": "cover",
+          "depth": "28",
+          "timeout": "300",
+          "engines": [
+            "smtbmc bitwuzla"
+          ],
+          "parameters": [
+            "chparam -set N_CH 4 -set DW 8 -set ID_W 3 -set ALLOW_EXT_SELF_ID 0 insert_tap_router"
+          ]
+        }
+      },
+      "evidence": [
+        "status",
+        "log",
+        "failure traces",
+        "reachable covers"
+      ],
+      "id": "formal:insert_tap_router",
+      "related": []
+    },
+    {
       "id": "formal:lvds_expansion_link",
       "type": "formal",
       "config": "fpga/sim/lvds_expansion_link.sby",

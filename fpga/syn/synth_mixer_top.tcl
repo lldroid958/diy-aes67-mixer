@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 # synth_mixer_top.tcl — non-GUI Vivado batch synthesis + implementation + STA
-# for the Slice 3 unified Artix-7 top-level (mixer_fpga_top).
+# for the Slice 4 unified Artix-7 top-level (mixer_fpga_top).
 #
 # Artix-7 production targets (GAP-02 / ECO-001 / params/fpga_and_latency.yaml):
 #   xc7a100tfgg484-2  (default production device, -2 speed grade)
@@ -14,11 +14,14 @@
 #
 # Usage (repo root):
 #   vivado -mode batch -source fpga/syn/synth_mixer_top.tcl \
-#       -tclargs [PART] [FREQ_MHZ] [STRICT] [M3A_NC] [AES67_NC] [AES67_SPP] [PCIE_NC] [LVDS_NC]
-# Defaults: PART=xc7a100tfgg484-2 FREQ_MHZ=98.304 STRICT=1 M3A_NC=8 AES67_NC=8 AES67_SPP=48 PCIE_NC=32 LVDS_NC=8
+#       -tclargs [PART] [FREQ_MHZ] [STRICT] [M3A_NC] [AES67_NC] [AES67_SPP] [PCIE_NC] [LVDS_NC] [BUS_NC] [MAIN_NC] [MTX_NC] [PDC_MAX_D]
+# Defaults: PART=xc7a100tfgg484-2 FREQ_MHZ=98.304 STRICT=1 M3A_NC=8 AES67_NC=8 AES67_SPP=48 PCIE_NC=32 LVDS_NC=8 BUS_NC=4 MAIN_NC=2 MTX_NC=4 PDC_MAX_D=1024
 #
 # RTL dependency audit:
 #   biquad_cascade_5band.sv is a self-contained transcription of svf_tpt_band.sv;
+#   mixer_console_engine.sv + tdm8_i2s_framer.sv + atomic_ctrl_regbank.sv +
+#   unit_failover_crossfader.sv + pdc_delay_and_ping.sv replace the single-stage
+#   m3a_system_top / m3a_pilot_top wrapper inside mixer_fpga_top.sv.
 #   svf_tpt_band.sv, halfband_fir.sv, channel_meter_and_hit_det.sv, and
 #   gate_b1_* are intentionally NOT instantiated or read here.
 #
@@ -38,6 +41,10 @@ set aes67_nc  [lindex $argv 4]; if {$aes67_nc eq ""}  { set aes67_nc 8 }
 set aes67_spp [lindex $argv 5]; if {$aes67_spp eq ""} { set aes67_spp 48 }
 set pcie_nc   [lindex $argv 6]; if {$pcie_nc eq ""}   { set pcie_nc 32 }
 set lvds_nc   [lindex $argv 7]; if {$lvds_nc eq ""}   { set lvds_nc 8 }
+set bus_nc    [lindex $argv 8]; if {$bus_nc eq ""}    { set bus_nc 4 }
+set main_nc   [lindex $argv 9]; if {$main_nc eq ""}   { set main_nc 2 }
+set mtx_nc    [lindex $argv 10]; if {$mtx_nc eq ""}   { set mtx_nc 4 }
+set pdc_max_d [lindex $argv 11]; if {$pdc_max_d eq ""} { set pdc_max_d 1024 }
 
 if {$part ni {xc7a100tfgg484-2 xc7a200tfbg484-2}} {
     puts stderr "ERROR: PART must be xc7a100tfgg484-2 or xc7a200tfbg484-2 (got $part)"
@@ -51,11 +58,15 @@ if {$strict ni {0 1}} {
     puts stderr "ERROR: STRICT must be 0 or 1 (got $strict)"
     exit 2
 }
-foreach {name val} [list m3a_nc $m3a_nc aes67_nc $aes67_nc aes67_spp $aes67_spp pcie_nc $pcie_nc lvds_nc $lvds_nc] {
+foreach {name val} [list m3a_nc $m3a_nc aes67_nc $aes67_nc aes67_spp $aes67_spp pcie_nc $pcie_nc lvds_nc $lvds_nc bus_nc $bus_nc main_nc $main_nc mtx_nc $mtx_nc pdc_max_d $pdc_max_d] {
     if {![string is integer -strict $val] || $val < 1} {
         puts stderr "ERROR: $name must be a positive integer (got $val)"
         exit 2
     }
+}
+if {$pdc_max_d < 2 || ($pdc_max_d & ($pdc_max_d - 1)) != 0} {
+    puts stderr "ERROR: PDC_MAX_D must be a power of 2 >= 2 (got $pdc_max_d)"
+    exit 2
 }
 
 set fs_hz  [expr {$freq_mhz == 98.304 ? 48000 : 96000}]
@@ -94,11 +105,12 @@ proc parse_util_row {util_txt row_regex} {
 
 set outdir [file join $root build syn]
 file mkdir $outdir
-set tag "mixer_top_${part}_${freq_mhz}_m${m3a_nc}_a${aes67_nc}x${aes67_spp}_p${pcie_nc}_l${lvds_nc}"
+set tag "mixer_top_${part}_${freq_mhz}_m${m3a_nc}_b${bus_nc}_mn${main_nc}_mx${mtx_nc}_d${pdc_max_d}_a${aes67_nc}x${aes67_spp}_p${pcie_nc}_l${lvds_nc}"
 
 puts "=============================================================================="
-puts "Slice 3 mixer_fpga_top synthesis: part=$part freq=${freq_mhz}MHz (period=${period}ns) fs=$fs_hz"
-puts "  M3A_NC=$m3a_nc AES67=${aes67_nc}x${aes67_spp} PCIE_NC=$pcie_nc LVDS_NC=$lvds_nc STRICT=$strict"
+puts "Slice 4 mixer_fpga_top synthesis: part=$part freq=${freq_mhz}MHz (period=${period}ns) fs=$fs_hz"
+puts "  CONSOLE=${m3a_nc}->${bus_nc}->${main_nc}->${mtx_nc} PDC_MAX_D=$pdc_max_d"
+puts "  AES67=${aes67_nc}x${aes67_spp} PCIE_NC=$pcie_nc LVDS_NC=$lvds_nc STRICT=$strict"
 puts "  results: PENDING_MEASUREMENT until this run completes (AGENTS.md Sec.2.1)"
 puts "=============================================================================="
 
@@ -112,11 +124,12 @@ if {![file exists [file join $rtl comp_luts.svh]]} {
 read_verilog -sv [file join $rtl biquad_cascade_5band.sv]
 read_verilog -sv [file join $rtl compressor_core.sv]
 read_verilog -sv [file join $rtl tdm_crossbar_router.sv]
-read_verilog -sv [file join $rtl m3a_pilot_top.sv]
+read_verilog -sv [file join $rtl insert_tap_router.sv]
+read_verilog -sv [file join $rtl mixer_console_engine.sv]
+read_verilog -sv [file join $rtl pdc_delay_and_ping.sv]
 read_verilog -sv [file join $rtl tdm8_i2s_framer.sv]
 read_verilog -sv [file join $rtl atomic_ctrl_regbank.sv]
 read_verilog -sv [file join $rtl unit_failover_crossfader.sv]
-read_verilog -sv [file join $rtl m3a_system_top.sv]
 read_verilog -sv [file join $rtl spi_ctrl_bridge.sv]
 read_verilog -sv [file join $rtl aes67_rtp_l24_engine.sv]
 read_verilog -sv [file join $rtl ptp_hw_timestamper.sv]
@@ -133,6 +146,12 @@ set generics [list \
     M3A_NUM_CHANNELS=$m3a_nc \
     FS_HZ=$fs_hz \
     M3A_RAMP_SAMPLES=$ramp \
+    CONSOLE_N_STRIPS=$m3a_nc \
+    CONSOLE_N_BUSES=$bus_nc \
+    CONSOLE_N_MAIN=$main_nc \
+    CONSOLE_N_MATRIX=$mtx_nc \
+    PDC_MAX_DELAY=$pdc_max_d \
+    PDC_PING_TIMEOUT_SAMPLES=$pdc_max_d \
     AES67_N_CH=$aes67_nc \
     AES67_SPP=$aes67_spp \
     PCIE_N_CH=$pcie_nc \
@@ -275,9 +294,10 @@ set overall_verdict [expr {$overall_ok ? "PASS" : "FAIL ([join $fail_reasons {; 
 set gap02_note [expr {$part eq "xc7a100tfgg484-2" && $upgrade_trigger ? "TRIGGER_XC7A200TFBG484" : "OK_IN_PART"}]
 
 set sf [open [file join $outdir ${tag}_summary.txt] w]
-puts $sf "Slice 3 mixer_fpga_top synthesis summary (actual Vivado run; not fabricated)"
+puts $sf "Slice 4 mixer_fpga_top synthesis summary (actual Vivado run; not fabricated)"
 puts $sf "part=$part freq_mhz=$freq_mhz period_ns=$period fs_hz=$fs_hz strict=$strict"
-puts $sf "M3A_NC=$m3a_nc AES67_NC=$aes67_nc AES67_SPP=$aes67_spp PCIE_NC=$pcie_nc LVDS_NC=$lvds_nc"
+puts $sf "M3A_NC=$m3a_nc BUS_NC=$bus_nc MAIN_NC=$main_nc MTX_NC=$mtx_nc PDC_MAX_D=$pdc_max_d"
+puts $sf "AES67_NC=$aes67_nc AES67_SPP=$aes67_spp PCIE_NC=$pcie_nc LVDS_NC=$lvds_nc"
 puts $sf "WNS_ns=$wns"
 puts $sf "WHS_ns=$whs"
 puts $sf "FMAX_EST_MHz=$fmax_est"

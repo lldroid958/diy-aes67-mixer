@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline validation & Icarus 12.0 smoke-test wrapper for FPGA Slice 3 (mixer_fpga_top)."""
+"""Offline validation & Icarus 12.0 smoke-test wrapper for FPGA Slice 4 (mixer_fpga_top)."""
 from __future__ import annotations
 
 import os
@@ -26,6 +26,8 @@ EXCLUDED_MODULES = {
     "channel_meter_and_hit_det",
     "gate_b1_m3a_wrapper",
     "gate_b1_uart_trx",
+    "m3a_pilot_top",
+    "m3a_system_top",
 }
 
 SAMPLE_UTIL_5COL = """
@@ -234,7 +236,9 @@ class TestSynthMixerTopTcl(unittest.TestCase):
     def test_required_submodules_present(self) -> None:
         closure_mods = {f[:-3] for f in compute_rtl_closure("mixer_fpga_top")}
         required = {
-            "m3a_system_top",
+            "mixer_console_engine",
+            "insert_tap_router",
+            "pdc_delay_and_ping",
             "aes67_rtp_l24_engine",
             "eth_switch_3port_ptp",
             "ptp_hw_timestamper",
@@ -244,7 +248,6 @@ class TestSynthMixerTopTcl(unittest.TestCase):
             "lvds_expansion_link",
             "spi_ctrl_bridge",
             "atomic_ctrl_regbank",
-            "m3a_pilot_top",
             "tdm8_i2s_framer",
             "unit_failover_crossfader",
             "biquad_cascade_5band",
@@ -294,6 +297,8 @@ class TestSynthMixerTopTcl(unittest.TestCase):
         gen_names = set(re.findall(r"\b([A-Z][A-Z0-9_]*)=", m_gen.group(1)))
         self.assertGreater(len(gen_names), 0)
         self.assertTrue(gen_names.issubset(rtl_params), f"Unknown generics: {gen_names - rtl_params}")
+        for req_gen in ("CONSOLE_N_STRIPS", "CONSOLE_N_BUSES", "CONSOLE_N_MAIN", "CONSOLE_N_MATRIX", "PDC_MAX_DELAY"):
+            self.assertIn(req_gen, gen_names)
 
         # Verify utilization regex matches both 4-column and 5-column Vivado tables.
         util_regexes = re.findall(r"parse_util_row \$util_txt \{([^}]+)\}", txt)

@@ -286,6 +286,10 @@ def main() -> int:
     trace = subprocess.check_output([str(surf)], text=True, cwd=ROOT)
     if trace.count("ASSERT_SURF_UNITY") != 2 or trace.count("ASSERT_SURF_MUTE") != 3:
         raise RuntimeError("Incomplete SURF route trace")
+    for marker in ("ASSERT_SURF_HPF", "ASSERT_SURF_BELL", "ASSERT_SURF_RMS",
+                   "ASSERT_DOWNSTREAM_ON", "ASSERT_DOWNSTREAM_OFF"):
+        if trace.splitlines().count(marker) != 1:
+            raise RuntimeError(f"Missing or duplicated control check: {marker}")
     TXHEX.write_text(trace + tx_text, encoding="utf-8", newline="\n")
 
     rtl_files = [RTL_DIR / f for f in compute_rtl_closure("mixer_fpga_top")]

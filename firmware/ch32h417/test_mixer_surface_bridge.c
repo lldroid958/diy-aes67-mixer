@@ -130,7 +130,7 @@ int main(void)
     tr.now_ms = fake_now_ms;
 
     CHECK(mixer_ctrl_init(&app, &cfg, &tr, NULL, NULL) == MCA_OK);
-    CHECK(msb_init(&msb, &app, &v1, MSB_DEFAULT_SURF_UDP_PORT) == DCG_OK);
+    CHECK(msb_init_console(&msb, &app, &v1, MSB_DEFAULT_SURF_UDP_PORT, 48000u, 2u, 4u) == DCG_OK);
 
     /* 1. Surface HELLO -> CAPS reply over UDP */
     CHECK(dcg_surf_encode_hello(1u, 0x0007u, frame, sizeof(frame), &flen) == DCG_OK);
@@ -222,6 +222,77 @@ int main(void)
         CHECK(!app.spi.epoch_dirty && !app.spi.explicit_commit_pending);
     }
 
+    /* Scope, index and band follow the one-based metadata API. */
+    CHECK(msb_scene_store(&msb, 2u) == DCG_OK);
+    CHECK(dcg_surf_encode_param(7u, msb.graph.scene_epoch, 0x0201u,
+                                CSM_SCOPE_CHANNEL_STRIP, 1u, 1u, DFL_FTYPE_HPF,
+                                frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+    CHECK(msb.dsp.strip[0].eq[0][0] == DFL_FTYPE_HPF);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 8");
+    puts("ASSERT_SURF_HPF");
+#endif
+    CHECK(msb_surf_encode_scene_recall(8u, msb.graph.scene_epoch, 2u, 0u,
+                                       frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+    CHECK(msb.dsp.strip[0].eq[0][0] == DFL_FTYPE_BELL);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 8");
+    puts("ASSERT_SURF_BELL");
+#endif
+    CHECK(dcg_surf_encode_param(9u, msb.graph.scene_epoch, 0x0308u,
+                                CSM_SCOPE_MIX_BUS, 1u, 0u, DFL_DET_RMS,
+                                frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 8");
+    puts("ASSERT_SURF_RMS");
+#endif
+    CHECK(dcg_surf_encode_param(10u, msb.graph.scene_epoch, 0x0301u,
+                                CSM_SCOPE_MAIN, 1u, 0u, -160000,
+                                frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+    CHECK(msb.dsp.main.comp[0] == -160000);
+    CHECK(dcg_surf_encode_param(11u, msb.graph.scene_epoch, 0x0301u,
+                                CSM_SCOPE_MATRIX, 1u, 0u, -160000,
+                                frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_ARG);
+    CHECK(!app.spi.dirty_mask);
+
+    CHECK(msb_scene_store(&msb, 3u) == DCG_OK);
+    CHECK(dcg_surf_encode_route(12u, msb.graph.scene_epoch, DCG_MAX_STRIPS + 1u,
+                                MSB_MAIN_BASE, DCG_Q230_UNITY, frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+    CHECK(dcg_surf_encode_route(13u, msb.graph.scene_epoch, MSB_MAIN_BASE,
+                                MSB_MATRIX_BASE + 2u, DCG_Q230_UNITY, frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 8");
+    puts("ASSERT_DOWNSTREAM_ON");
+#endif
+    CHECK(msb_surf_encode_scene_recall(14u, msb.graph.scene_epoch, 3u, 0u,
+                                       frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 8");
+    puts("ASSERT_DOWNSTREAM_OFF");
+#endif
     CHECK(dcg_surf_encode_hello(6u, 7u, frame, sizeof(frame), &flen) == DCG_OK);
     CHECK(msb_rx_udp(&msb, 0u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_ERR_PROTO);
     app.transport.udp_send = NULL;

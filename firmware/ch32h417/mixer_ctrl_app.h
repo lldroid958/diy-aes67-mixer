@@ -149,6 +149,7 @@ typedef struct {
     uint8_t       ptp_locked;
     uint8_t       local_channel_count;  /* 0..16, default 16 */
     uint16_t      dfac_hb_interval_ms;  /* 0 -> MCA_DEFAULT_HB_INTERVAL_MS */
+    uint8_t       spi_bank_words;       /* legacy 32 or ECO-006 console 64 */
     uint16_t      spi_coalesce_ms;      /* 0 -> flush on next tick */
     uint8_t       spi_max_retries;      /* 0..15, default 3 */
     uint32_t      sap_timeout_ms;       /* 0 -> AES67_DIR_DEFAULT_TIMEOUT_MS */
@@ -197,13 +198,13 @@ typedef struct {
 } mca_remote_guard_t;
 
 typedef struct {
-    uint32_t           shadow[FPGA_SPI_REG_NUM_REGS];
-    uint16_t           shadow_gen[FPGA_SPI_REG_NUM_REGS];
-    uint16_t           inflight_gen[FPGA_SPI_REG_NUM_REGS];
-    uint32_t           valid_mask;      /* regs holding staged descriptors */
-    uint32_t           dirty_mask;      /* regs needing SPI write          */
-    uint32_t           inflight_mask;
-    uint16_t           slot_lru[MCA_SPI_SLOTS];
+    uint32_t           shadow[FPGA_SPI_REG_NUM_REGS_64];
+    uint16_t           shadow_gen[FPGA_SPI_REG_NUM_REGS_64];
+    uint16_t           inflight_gen[FPGA_SPI_REG_NUM_REGS_64];
+    uint64_t           valid_mask;      /* regs holding staged descriptors */
+    uint64_t           dirty_mask;      /* regs needing SPI write          */
+    uint64_t           inflight_mask;
+    uint16_t           slot_lru[FPGA_SPI_REG_NUM_REGS_64 / CSM_DESC_WORDS];
     uint16_t           lru_clock;
     uint16_t           pending_epoch;
     uint16_t           committed_epoch;

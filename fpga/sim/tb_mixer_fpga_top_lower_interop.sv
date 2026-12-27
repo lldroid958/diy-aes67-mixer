@@ -376,6 +376,25 @@ module tb_mixer_fpga_top_lower_interop;
           guard = guard + 1;
         end
         if (guard >= 400) $fatal(1, "FAIL: replay timeout after WAITFRAMES");
+      end else if (line == "ASSERT_SURF_UNITY" || line == "ASSERT_SURF_MUTE") begin
+        // Active target after a frame swap, not the SPI shadow or replay bus.
+        if (dut.u_console.u_xb_strip_to_bus.g_act[1][2] !==
+            ((line == "ASSERT_SURF_UNITY") ? 32'h40000000 : 32'h00000000))
+          $fatal(1, "%s: unexpected active gain %h", line,
+                 dut.u_console.u_xb_strip_to_bus.g_act[1][2]);
+      end else if (line == "ASSERT_SURF_HPF" || line == "ASSERT_SURF_BELL") begin
+        if (dut.u_console.g_strip_dsp[0].u_eq.act_ft[0][0] !==
+            ((line == "ASSERT_SURF_HPF") ? 3'd3 : 3'd0))
+          $fatal(1, "%s: active EQ type mismatch", line);
+      end else if (line == "ASSERT_SURF_RMS") begin
+        if (dut.u_console.g_bus_dsp[0].u_comp.act_det !== 1'b1)
+          $fatal(1, "active bus compressor detector mismatch");
+      end else if (line == "ASSERT_DOWNSTREAM_ON" || line == "ASSERT_DOWNSTREAM_OFF") begin
+        if (dut.u_console.u_xb_bus_to_main.g_act[0][1] !==
+            ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0) ||
+            dut.u_console.u_xb_to_matrix.g_act[2][0] !==
+            ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0))
+          $fatal(1, "%s: downstream gains mismatch", line);
       end else if (line == "RESET_MON") begin
         seen_oneshot    = 1'b0;
         seen_ins_commit = 1'b0;

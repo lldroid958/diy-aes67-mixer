@@ -138,3 +138,30 @@ The control graph core (`firmware/ch32h417/dsp_ctrl_graph.{h,c}`) tracks dirty s
 - `eq.*` (`f0`, `Q`, `gain_db`, `type`) → `Q2.33` SVF coefficients → `EQ_WE` (`opcode = 1`) + `EQ_COMMIT` (`opcode = 4`)
 - `comp.*` (`threshold`, `ratio`, `knee`, `attack`, `release`, `makeup`, `rms_ms`, `det`) → `COMP_WE` (`opcode = 2`) + `COMP_COMMIT` (`opcode = 5`)
 - Remote `B:*` parameters and AFE relays → `ctrl_dfac_bridge.{h,c}` (`UDP 0xDFAC`)
+
+### Console admission and addressing
+
+Call `msb_init_console` with the connected sample rate, main and matrix
+counts and matching strip and bus caps. Legacy `msb_init` has no coefficient
+sample rate and rejects PARAM_SET. The controller must keep its bank dedicated
+to console descriptors. Allocate the bridge statically and verify target SRAM.
+
+SURF route IDs are zero-based. Strips occupy 0 through 31 and buses start at
+32. The console extension assigns 64 and 65 to the two mains and 66 through
+73 to matrix outputs. A route must join adjacent stages. Both flags and
+reserved bytes must be zero. A zero gain explicitly clears the crosspoint.
+The extension requires matching endpoint configuration on both peers.
+
+PARAM_SET uses the metadata's one-based instance and EQ band indices
+and band zero for compression. Numeric values are signed big-endian fixed
+point scaled by 10000. Enum values are unscaled ordinals. Flags must be
+zero. IDs 0x0201 through 0x0204 and 0x0301 through 0x0308 replace a full
+coefficient block on strip, bus or metadata-addressable main. Matrix has no
+EQ or compressor in this RTL. Unsupported IDs and noncanonical values NACK.
+
+For a route, coefficient or recall request, OK confirms queue admission at
+the returned graph epoch. It is not a hardware completion event. Busy or
+oversized images receive BOUNDS with the old epoch. Recall stages only
+changed blocks and gains and issues a single bank commit. Leaf consumption
+occurs at each block's own sample boundary. Reply failure cannot undo an
+accepted transaction. A transport fault needs recovery before further edits.

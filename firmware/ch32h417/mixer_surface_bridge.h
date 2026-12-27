@@ -28,11 +28,32 @@ extern "C" {
 /* ASSUMPTION: SURF v1 control surface UDP port 57261 (adjacent to 0xDFAC=57260). */
 #define MSB_DEFAULT_SURF_UDP_PORT  57261u
 #define MSB_MAX_SCENES             4u
-#define MSB_PILOT_MAX_CH           8u
+
+
+/* Console node IDs extend the original 0..63 strip/bus namespace. */
+#define MSB_MAIN_BASE DCG_MAX_NODES
+#define MSB_MATRIX_BASE (MSB_MAIN_BASE + 2u)
+
+/* ECO-006 channel field is four bits. The metadata exposes one main. */
+typedef struct {
+    int32_t eq[5][4]; /* type, frequency, gain, Q */
+    int32_t comp[8];  /* 0x0301..0x0308 */
+} msb_channel_t;
+
+typedef struct {
+    msb_channel_t strip[16], bus[16], main;
+    uint32_t bus_main[16][2], main_matrix[2][8];
+} msb_dsp_t;
 
 typedef struct {
     mixer_ctrl_app_t *app;
     dcg_ctx_t         graph;
+    dcg_ctx_t         candidate; /* Keep scene validation off the ISR stack. */
+    uint32_t          queued_routes[16][16];
+    uint8_t           mains, matrices;
+    uint8_t           previous_pairs;
+    uint32_t          fs_hz;
+    msb_dsp_t         dsp, scene_dsp[MSB_MAX_SCENES];
     dcg_scene_t       scenes[MSB_MAX_SCENES];
     uint8_t           scene_valid[MSB_MAX_SCENES];
     uint16_t          surf_udp_port;
@@ -46,6 +67,11 @@ dcg_status_t msb_init(mixer_surface_bridge_t *msb,
                       const dcg_caps_t *caps,
                       uint16_t surf_udp_port);
 
+/* Select console coefficient lowering at initialization, before storing scenes. */
+dcg_status_t msb_init_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app,
+                              const dcg_caps_t *caps, uint16_t port, uint32_t fs_hz,
+                              uint8_t mains, uint8_t matrices);
+
 /* Save current graph state into scene slot (0..MSB_MAX_SCENES-1). */
 dcg_status_t msb_scene_store(mixer_surface_bridge_t *msb, uint16_t slot);
 
@@ -56,6 +82,9 @@ dcg_status_t msb_flush_routes_to_spi(mixer_surface_bridge_t *msb);
 /* Unified UDP RX entry point:
  *   - dst_port == surf_udp_port -> handles SURF v1 frames (HELLO, STRIP_CHAIN_SET,
  *     ROUTE_SET, SCENE_RECALL), lowers route updates to SPI2, and replies over UDP.
+ *     A route/recall ACK confirms queue admission only. A busy or full bank
+ *     returns a BOUNDS NACK with the previous epoch. Reply transport failure
+ *     returns ERR_PROTO locally and cannot undo a queued transaction.
  *   - other ports -> forwards to mixer_ctrl_rx_udp() (0xDFAC, SAP/SDP). */
 dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
                         uint32_t src_ip,

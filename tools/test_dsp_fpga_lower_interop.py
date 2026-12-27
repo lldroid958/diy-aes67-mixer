@@ -275,7 +275,18 @@ def main() -> int:
     )
 
     tx_text = subprocess.run([str(HARNESS_BIN), "build"], capture_output=True, text=True, check=True, cwd=ROOT).stdout
-    TXHEX.write_text(tx_text, encoding="utf-8", newline="\n")
+    # Replay the firmware's actual MOSI writes. STATUS reads are stubbed
+    # clean by the host fixture. The RTL bench waits for bridge readiness.
+    surf = BUILD / f"surf_trace{EXE}"
+    sources = ("fpga_ctrl_spi", "ctrl_surface_map", "stack_dfac", "ctrl_dfac_bridge",
+               "aes67_sdp_sap", "mixer_ctrl_app", "dsp_ctrl_graph", "dsp_fpga_lower",
+               "mixer_surface_bridge", "test_mixer_surface_bridge")
+    subprocess.run(GCC + ["-DSURF_RTL_TRACE", *[str(FW / f"{name}.c") for name in sources],
+                          "-o", str(surf), "-lm"], check=True, cwd=ROOT)
+    trace = subprocess.check_output([str(surf)], text=True, cwd=ROOT)
+    if trace.count("ASSERT_SURF_UNITY") != 2 or trace.count("ASSERT_SURF_MUTE") != 3:
+        raise RuntimeError("Incomplete SURF route trace")
+    TXHEX.write_text(trace + tx_text, encoding="utf-8", newline="\n")
 
     rtl_files = [RTL_DIR / f for f in compute_rtl_closure("mixer_fpga_top")]
     subprocess.run(

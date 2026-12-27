@@ -67,6 +67,12 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
     uint8_t nwords = (uint8_t)(blen / 4u);
     uint8_t i;
 
+#ifdef SURF_RTL_TRACE
+    if (!(cmd & FPGA_SPI_CMD_READ)) {
+        for (size_t k = 0; k < len; ++k) printf("%02x", tx[k]);
+        putchar('\n');
+    }
+#endif
     if ((cmd & FPGA_SPI_CMD_READ) != 0u) {
         /* Read STATUS or bridge reg: reply 0x00000000 (not busy, no errors) */
         memset(rx, 0, len);
@@ -140,6 +146,10 @@ int main(void)
     CHECK(hdr.msg_type == DCG_SURF_ACK_NACK && hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
 
     pump_spi(&app, &hw, 8);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 6");
+    puts("ASSERT_SURF_UNITY");
+#endif
     CHECK(hw.spi_commits >= 1u);
     /* Descriptor 0 at DFL_M3A_DESC_BASE (reg 4..5) must be ROUTE_WE(src=2, dst=1, unity) */
     CHECK(hw.regbank[DFL_M3A_DESC_BASE + 0u] == DCG_Q230_UNITY);
@@ -151,14 +161,22 @@ int main(void)
 
     /* 3. Save Scene 0, mute route, then Surface SCENE_RECALL(0) restores SPI2 regbank */
     CHECK(msb_scene_store(&msb, 0u) == DCG_OK);
-    CHECK(dcg_set_route(&msb.graph, 2u, DCG_MAX_STRIPS + 1u, DCG_Q230_MUTE) == DCG_OK);
+    CHECK(dcg_surf_encode_route(20u, msb.graph.scene_epoch, 2u, DCG_MAX_STRIPS + 1u,
+                                DCG_Q230_MUTE, frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+    pump_spi(&app, &hw, 16);
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 6");
+    puts("ASSERT_SURF_MUTE");
+#endif
     CHECK(msb_surf_encode_scene_recall(3u, msb.graph.scene_epoch, 0u, 0u,
                                        frame, sizeof(frame), &flen) == DCG_OK);
     CHECK(msb_rx_udp(&msb, 0xC0A8010Au, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
     CHECK(dcg_surf_decode_header(hw.last_udp, hw.last_udp_len, &hdr) == DCG_OK);
     CHECK(hdr.msg_type == DCG_SURF_ACK_NACK && hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
     CHECK(msb.graph.routes[2][DCG_MAX_STRIPS + 1u] == DCG_Q230_UNITY);
-    CHECK(msb.stat_spi_lower_flushes == 2u);
+    CHECK(msb.stat_spi_lower_flushes == 3u);
 
     /* A busy queue must NACK without publishing the tentative epoch. */
     {
@@ -170,9 +188,17 @@ int main(void)
         CHECK(msb.graph.scene_epoch == before);
         CHECK(msb.graph.routes[2][DCG_MAX_STRIPS + 1u] == DCG_Q230_UNITY);
         pump_spi(&app, &hw, 16);
+#ifdef SURF_RTL_TRACE
+        puts("WAITFRAMES 6");
+        puts("ASSERT_SURF_UNITY");
+#endif
         CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
         CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
         pump_spi(&app, &hw, 16);
+#ifdef SURF_RTL_TRACE
+        puts("WAITFRAMES 6");
+        puts("ASSERT_SURF_MUTE");
+#endif
         CHECK(hw.regbank[DFL_M3A_DESC_BASE] == DCG_Q230_MUTE);
         CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 1u] >> 3) & 7u) == DFL_OP_ROUTE_WE);
         CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 3u] >> 3) & 7u) == DFL_OP_ROUTE_COMMIT);
@@ -201,6 +227,11 @@ int main(void)
     app.transport.udp_send = NULL;
     CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_ERR_NULL);
 
+#ifdef SURF_RTL_TRACE
+    puts("WAITFRAMES 6");
+    puts("ASSERT_SURF_MUTE");
+#else
     printf("TEST_MIXER_SURFACE_BRIDGE: PASS\n");
+#endif
     return 0;
 }

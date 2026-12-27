@@ -376,6 +376,12 @@ module tb_mixer_fpga_top_lower_interop;
           guard = guard + 1;
         end
         if (guard >= 400) $fatal(1, "FAIL: replay timeout after WAITFRAMES");
+      end else if (line == "ASSERT_SURF_UNITY" || line == "ASSERT_SURF_MUTE") begin
+        // Active target after a frame swap, not the SPI shadow or replay bus.
+        if (dut.u_console.u_xb_strip_to_bus.g_act[1][2] !==
+            ((line == "ASSERT_SURF_UNITY") ? 32'h40000000 : 32'h00000000))
+          $fatal(1, "%s: unexpected active gain %h", line,
+                 dut.u_console.u_xb_strip_to_bus.g_act[1][2]);
       end else if (line == "RESET_MON") begin
         seen_oneshot    = 1'b0;
         seen_ins_commit = 1'b0;

@@ -145,6 +145,7 @@ void mixer_ctrl_config_default(mixer_ctrl_config_t *cfg, uint8_t unit_id)
     cfg->boot_id = 1u;
     cfg->local_channel_count = MCA_LOCAL_CH_COUNT;
     cfg->dfac_hb_interval_ms = MCA_DEFAULT_HB_INTERVAL_MS;
+    cfg->spi_bank_words = FPGA_SPI_REG_NUM_REGS;
     cfg->spi_coalesce_ms = 0u;
     cfg->spi_max_retries = MCA_DEFAULT_SPI_MAX_RETRIES;
     cfg->sap_timeout_ms = AES67_DIR_DEFAULT_TIMEOUT_MS;
@@ -176,6 +177,10 @@ mca_status_t mixer_ctrl_init(mixer_ctrl_app_t *app,
     }
     if (eff.unit_id >= DFAC_MAX_UNITS || eff.remote_unit_id >= DFAC_MAX_UNITS ||
         eff.remote_unit_id == eff.unit_id) {
+        return MCA_ERR_ARG;
+    }
+    if (eff.spi_bank_words != FPGA_SPI_REG_NUM_REGS &&
+        eff.spi_bank_words != FPGA_SPI_REG_NUM_REGS_64) {
         return MCA_ERR_ARG;
     }
     if (eff.local_channel_count > MCA_LOCAL_CH_COUNT) {
@@ -223,7 +228,7 @@ mca_status_t mixer_ctrl_init(mixer_ctrl_app_t *app,
 static void spi_mark_reg_dirty(mixer_ctrl_app_t *app, uint8_t reg, uint32_t val,
                                uint32_t now_ms)
 {
-    uint32_t bit = 1u << reg;
+    uint64_t bit = UINT64_C(1) << reg;
     if ((app->spi.dirty_mask & bit) != 0u) {
         app->stat_spi_coalesced_writes++;
     }
@@ -247,7 +252,7 @@ mca_status_t mixer_ctrl_spi_stage_pair(mixer_ctrl_app_t *app, uint8_t even_addr,
         return MCA_ERR_NULL;
     }
     if ((even_addr & 1u) != 0u ||
-        (unsigned)even_addr + CSM_DESC_WORDS > FPGA_SPI_REG_NUM_REGS) {
+        (unsigned)even_addr + CSM_DESC_WORDS > app->cfg.spi_bank_words) {
         return MCA_ERR_ARG;
     }
     now_ms = read_now_ms(app);
@@ -434,26 +439,27 @@ static void spi_send_next_write(mixer_ctrl_app_t *app)
     if (app->spi.dirty_mask != 0u) {
         uint8_t start = 0u;
         uint8_t nwords = 0u;
-        uint32_t run_mask = 0u;
+        uint64_t run_mask = 0u;
         uint32_t words[FPGA_SPI_MAX_WORDS];
         uint8_t commit;
 
-        while (start < FPGA_SPI_REG_NUM_REGS &&
+        while (start < app->cfg.spi_bank_words &&
                ((app->spi.dirty_mask >> start) & 1u) == 0u) {
             start++;
         }
-        while ((unsigned)start + (unsigned)nwords < FPGA_SPI_REG_NUM_REGS &&
+        while ((unsigned)start + (unsigned)nwords < app->cfg.spi_bank_words &&
                nwords < FPGA_SPI_MAX_WORDS &&
                ((app->spi.dirty_mask >> (start + nwords)) & 1u) != 0u) {
             uint8_t reg = (uint8_t)(start + nwords);
             words[nwords] = app->spi.shadow[reg];
             app->spi.inflight_gen[reg] = app->spi.shadow_gen[reg];
-            run_mask |= (1u << reg);
+            run_mask |= (UINT64_C(1) << reg);
             nwords++;
         }
         commit = ((app->spi.dirty_mask & ~run_mask) == 0u) ? 1u : 0u;
 
-        st = fpga_spi_build_write(start, words, nwords, commit, frame,
+        st = fpga_spi_build_write_ex(start, words, nwords, commit,
+                                   app->cfg.spi_bank_words, frame,
                                   sizeof(frame), &frame_len);
         if (st != FPGA_SPI_OK ||
             app->transport.spi_xfer(app->transport.user, frame, NULL,
@@ -591,8 +597,8 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
             app->spi.epoch_dirty = app->spi.pending_epoch != app->spi.staged_epoch;
         } else if (app->spi.inflight_op == MCA_SPI_OP_SHADOW) {
             uint8_t reg;
-            for (reg = 0u; reg < FPGA_SPI_REG_NUM_REGS; reg++) {
-                uint32_t bit = 1u << reg;
+            for (reg = 0u; reg < app->cfg.spi_bank_words; reg++) {
+                uint64_t bit = UINT64_C(1) << reg;
                 if ((app->spi.inflight_mask & bit) != 0u &&
                     app->spi.shadow_gen[reg] == app->spi.inflight_gen[reg]) {
                     app->spi.dirty_mask &= ~bit;

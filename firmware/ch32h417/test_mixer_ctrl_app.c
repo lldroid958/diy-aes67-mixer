@@ -679,6 +679,29 @@ static void test_spi_coalescing_and_atomic_commit(void)
     flush_spi_clean(&app, &node, 16u);
     CHECK(node.regbank[0] == words_b[0] && node.regbank[1] == words_b[1]);
 
+    /* A newer epoch and commit can arrive during either status check. */
+    node.spi_write_count = 0u;
+    CHECK(mixer_ctrl_spi_set_epoch(&app, 11u) == MCA_OK);
+    CHECK(mixer_ctrl_spi_request_commit(&app) == MCA_OK);
+    node.now_ms++;
+    mixer_ctrl_tick(&app);
+    CHECK(app.spi.inflight_op == MCA_SPI_OP_EPOCH);
+    CHECK(mixer_ctrl_spi_set_epoch(&app, 12u) == MCA_OK);
+    flush_spi_clean(&app, &node, 16u);
+    CHECK(node.reg_epoch == 12u && app.spi.committed_epoch == 12u);
+    CHECK(node.spi_write_count == 3u);
+
+    node.spi_write_count = 0u;
+    CHECK(mixer_ctrl_spi_request_commit(&app) == MCA_OK);
+    node.now_ms++;
+    mixer_ctrl_tick(&app);
+    CHECK(app.spi.inflight_op == MCA_SPI_OP_COMMIT);
+    CHECK(mixer_ctrl_spi_set_epoch(&app, 13u) == MCA_OK);
+    CHECK(mixer_ctrl_spi_request_commit(&app) == MCA_OK);
+    flush_spi_clean(&app, &node, 16u);
+    CHECK(node.spi_write_count == 3u);
+    CHECK(app.spi.committed_epoch == 13u);
+
     /* Standalone explicit commit strobe (0x85). */
     node.spi_write_count = 0u;
     CHECK(mixer_ctrl_spi_request_commit(&app) == MCA_OK);

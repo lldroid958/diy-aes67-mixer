@@ -206,7 +206,11 @@ typedef struct {
     uint16_t           slot_lru[MCA_SPI_SLOTS];
     uint16_t           lru_clock;
     uint16_t           pending_epoch;
+    uint16_t           inflight_epoch;
+    uint16_t           staged_epoch;
     uint16_t           committed_epoch;
+    uint32_t           commit_gen;
+    uint32_t           inflight_commit_gen;
     uint8_t            epoch_dirty;
     uint8_t            explicit_commit_pending;
     uint8_t            inflight_commit;

@@ -59,50 +59,63 @@ dcg_status_t msb_scene_store(mixer_surface_bridge_t *msb, uint16_t slot)
     return st;
 }
 
-dcg_status_t msb_flush_routes_to_spi(mixer_surface_bridge_t *msb)
+/* ACK means admitted to the SPI queue. Only one route image may be
+ * outstanding. The transport reports faults and commit completion later. */
+static dcg_status_t stage_routes(mixer_surface_bridge_t *msb, const dcg_ctx_t *graph)
 {
     dfl_batch_t batch;
-    dfl_status_t dst;
-    uint8_t max_ch, i;
+    uint32_t active[DCG_MAX_STRIPS] = {0};
     uint32_t pair[2];
+    uint8_t src, dst, i, pairs;
+    mixer_ctrl_app_t *app = msb->app;
 
-    if (msb == NULL || msb->app == NULL) {
-        return DCG_ERR_NULL;
-    }
-    max_ch = msb->graph.caps.strip_count;
-    if (max_ch > msb->graph.caps.bus_count) {
-        max_ch = msb->graph.caps.bus_count;
-    }
-    if (max_ch > MSB_PILOT_MAX_CH) {
-        max_ch = MSB_PILOT_MAX_CH;
-    }
-
-    dfl_batch_reset(&batch);
-    dst = dfl_lower_graph_routes(&msb->graph, &batch, max_ch);
-    if (dst != DFL_OK) {
+    if (app->spi.state != MCA_SPI_IDLE || app->spi.dirty_mask ||
+        app->spi.epoch_dirty || app->spi.explicit_commit_pending) {
         return DCG_ERR_BOUNDS;
     }
-    if (batch.count == 0u) {
-        return DCG_OK;
+    dfl_batch_reset(&batch);
+    for (src = 0; src < DCG_MAX_NODES; ++src) {
+        for (dst = 0; dst < DCG_MAX_NODES; ++dst) {
+            uint32_t gain = graph->routes[src][dst];
+            uint8_t bus;
+            uint32_t bit;
+            if (src >= graph->caps.strip_count || dst < DCG_MAX_STRIPS ||
+                dst >= DCG_MAX_STRIPS + graph->caps.bus_count) {
+                if (gain != DCG_Q230_MUTE) return DCG_ERR_ARG;
+                continue;
+            }
+            bus = (uint8_t)(dst - DCG_MAX_STRIPS);
+            bit = 1u << bus;
+            if (gain != DCG_Q230_MUTE) active[src] |= bit;
+            else if (!(msb->active_routes[src] & bit)) continue;
+            if (dfl_batch_push_route(&batch, src, bus, gain) != DFL_OK)
+                return DCG_ERR_BOUNDS;
+        }
     }
+    if (batch.count && dfl_batch_push_route_commit(&batch) != DFL_OK)
+        return DCG_ERR_BOUNDS;
+    if (batch.count > DFL_M3A_MAX_DESC_32) return DCG_ERR_BOUNDS;
+    pairs = batch.count > msb->previous_pairs ? batch.count : msb->previous_pairs;
     /* Stage each 64-bit descriptor pair into app's SPI2 shadow bank. */
-    for (i = 0u; i < batch.count; i++) {
+    for (i = 0u; i < pairs; i++) {
         uint8_t even_addr = (uint8_t)(DFL_M3A_DESC_BASE + 2u * i);
         if ((uint32_t)even_addr + 2u > FPGA_SPI_REG_NUM_REGS) {
             return DCG_ERR_BOUNDS;
         }
-        pair[0] = batch.desc[i].lo;
-        pair[1] = batch.desc[i].hi;
+        pair[0] = i < batch.count ? batch.desc[i].lo : 0u;
+        pair[1] = i < batch.count ? batch.desc[i].hi : 0u;
         if (mixer_ctrl_spi_stage_pair(msb->app, even_addr, pair) != MCA_OK) {
             return DCG_ERR_BOUNDS;
         }
     }
-    if (mixer_ctrl_spi_set_epoch(msb->app, msb->graph.scene_epoch) != MCA_OK) {
+    if (mixer_ctrl_spi_set_epoch(msb->app, graph->scene_epoch) != MCA_OK) {
         return DCG_ERR_BOUNDS;
     }
     if (mixer_ctrl_spi_request_commit(msb->app) != MCA_OK) {
         return DCG_ERR_BOUNDS;
     }
+    memcpy(msb->active_routes, active, sizeof(active));
+    msb->previous_pairs = batch.count;
     msb->stat_spi_lower_flushes++;
     return DCG_OK;
 }
@@ -134,6 +147,12 @@ dcg_status_t msb_surf_encode_scene_recall(uint32_t seq, uint16_t epoch,
     return DCG_OK;
 }
 
+dcg_status_t msb_flush_routes_to_spi(mixer_surface_bridge_t *msb)
+{
+    if (!msb || !msb->app) return DCG_ERR_NULL;
+    return stage_routes(msb, &msb->graph);
+}
+
 dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
                         uint32_t src_ip,
                         uint16_t dst_port,
@@ -153,6 +172,10 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
         return DCG_OK;
     }
 
+    if (msb->app->transport.udp_send == NULL) {
+        msb->stat_surf_rx_err++;
+        return DCG_ERR_NULL;
+    }
     st = dcg_surf_decode_header(data, len, &hdr);
     if (st != DCG_OK) {
         msb->stat_surf_rx_err++;
@@ -168,9 +191,11 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
             if (slot >= MSB_MAX_SCENES || !msb->scene_valid[slot]) {
                 rst = DCG_ERR_ARG;
             } else {
-                rst = dcg_scene_recall(&msb->graph, &msb->scenes[slot]);
+                msb->candidate = msb->graph;
+                rst = dcg_scene_recall(&msb->candidate, &msb->scenes[slot]);
                 if (rst == DCG_OK) {
-                    (void)msb_flush_routes_to_spi(msb);
+                    rst = stage_routes(msb, &msb->candidate);
+                    if (rst == DCG_OK) msb->graph = msb->candidate;
                 }
             }
         }
@@ -179,12 +204,20 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
                                  reply, sizeof(reply), &reply_len);
     } else {
         uint16_t epoch_before = msb->graph.scene_epoch;
-        st = dcg_surf_handle_frame(&msb->graph, data, len,
+        dcg_ctx_t *target = &msb->graph;
+        if (hdr.msg_type == DCG_SURF_ROUTE_SET) {
+            msb->candidate = msb->graph;
+            target = &msb->candidate;
+        }
+        st = dcg_surf_handle_frame(target, data, len,
                                    reply, sizeof(reply), &reply_len);
         if (st == DCG_OK &&
             hdr.msg_type == DCG_SURF_ROUTE_SET &&
-            msb->graph.scene_epoch != epoch_before) {
-            (void)msb_flush_routes_to_spi(msb);
+            target->scene_epoch != epoch_before) {
+            dcg_status_t admitted = stage_routes(msb, target);
+            if (admitted == DCG_OK) msb->graph = *target;
+            else st = dcg_surf_encode_ack(hdr.seq, hdr.seq, admitted, epoch_before,
+                                          reply, sizeof(reply), &reply_len);
         }
     }
 
@@ -192,12 +225,12 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
         msb->stat_surf_rx_err++;
         return st;
     }
-    msb->stat_surf_rx_ok++;
-
-    if (reply_len > 0u && msb->app->transport.udp_send != NULL) {
-        (void)msb->app->transport.udp_send(msb->app->transport.user,
-                                           src_ip, dst_port,
-                                           0u, reply, reply_len);
+    if (reply_len && msb->app->transport.udp_send(msb->app->transport.user,
+            src_ip, dst_port, 0u, reply, reply_len) != 0) {
+        /* A failed reply cannot revoke an update already admitted. */
+        msb->stat_surf_rx_err++;
+        return DCG_ERR_PROTO;
     }
+    msb->stat_surf_rx_ok++;
     return DCG_OK;
 }

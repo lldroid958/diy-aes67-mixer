@@ -55,7 +55,7 @@ static int fake_udp_send(void *user, uint32_t dst_ip, uint16_t dst_port,
         hw->last_udp_len = len;
     }
     hw->udp_tx_count++;
-    return 0;
+    return dst_ip == 0u ? -1 : 0;
 }
 
 static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
@@ -159,6 +159,47 @@ int main(void)
     CHECK(hdr.msg_type == DCG_SURF_ACK_NACK && hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
     CHECK(msb.graph.routes[2][DCG_MAX_STRIPS + 1u] == DCG_Q230_UNITY);
     CHECK(msb.stat_spi_lower_flushes == 2u);
+
+    /* A busy queue must NACK without publishing the tentative epoch. */
+    {
+        uint16_t before = msb.graph.scene_epoch;
+        CHECK(dcg_surf_encode_route(4u, before, 2u, DCG_MAX_STRIPS + 1u,
+                                    DCG_Q230_MUTE, frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_BOUNDS);
+        CHECK(msb.graph.scene_epoch == before);
+        CHECK(msb.graph.routes[2][DCG_MAX_STRIPS + 1u] == DCG_Q230_UNITY);
+        pump_spi(&app, &hw, 16);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 16);
+        CHECK(hw.regbank[DFL_M3A_DESC_BASE] == DCG_Q230_MUTE);
+        CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 1u] >> 3) & 7u) == DFL_OP_ROUTE_WE);
+        CHECK(((hw.regbank[DFL_M3A_DESC_BASE + 3u] >> 3) & 7u) == DFL_OP_ROUTE_COMMIT);
+    }
+    /* Empty image retires both stale pairs, including the commit opcode. */
+    CHECK(msb_flush_routes_to_spi(&msb) == DCG_OK);
+    pump_spi(&app, &hw, 16);
+    for (unsigned i = 0; i < 4u; i++) CHECK(hw.regbank[DFL_M3A_DESC_BASE + i] == 0u);
+
+    /* Fourteen writes plus commit do not fit in the legacy bank. */
+    {
+        uint16_t before = msb.graph.scene_epoch;
+        CHECK(msb_scene_store(&msb, 1u) == DCG_OK);
+        for (unsigned i = 0; i < 14u; i++)
+            msb.scenes[1].routes[i / 4u][DCG_MAX_STRIPS + i % 4u] = DCG_Q230_UNITY;
+        CHECK(msb_surf_encode_scene_recall(5u, before, 1u, 0u,
+                                          frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_BOUNDS);
+        CHECK(msb.graph.scene_epoch == before && app.spi.dirty_mask == 0u);
+        CHECK(!app.spi.epoch_dirty && !app.spi.explicit_commit_pending);
+    }
+
+    CHECK(dcg_surf_encode_hello(6u, 7u, frame, sizeof(frame), &flen) == DCG_OK);
+    CHECK(msb_rx_udp(&msb, 0u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_ERR_PROTO);
+    app.transport.udp_send = NULL;
+    CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_ERR_NULL);
 
     printf("TEST_MIXER_SURFACE_BRIDGE: PASS\n");
     return 0;

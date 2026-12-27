@@ -28,11 +28,14 @@ extern "C" {
 /* ASSUMPTION: SURF v1 control surface UDP port 57261 (adjacent to 0xDFAC=57260). */
 #define MSB_DEFAULT_SURF_UDP_PORT  57261u
 #define MSB_MAX_SCENES             4u
-#define MSB_PILOT_MAX_CH           8u
+
 
 typedef struct {
     mixer_ctrl_app_t *app;
     dcg_ctx_t         graph;
+    dcg_ctx_t         candidate; /* Keep scene validation off the ISR stack. */
+    uint32_t          active_routes[DCG_MAX_STRIPS];
+    uint8_t           previous_pairs;
     dcg_scene_t       scenes[MSB_MAX_SCENES];
     uint8_t           scene_valid[MSB_MAX_SCENES];
     uint16_t          surf_udp_port;
@@ -56,6 +59,9 @@ dcg_status_t msb_flush_routes_to_spi(mixer_surface_bridge_t *msb);
 /* Unified UDP RX entry point:
  *   - dst_port == surf_udp_port -> handles SURF v1 frames (HELLO, STRIP_CHAIN_SET,
  *     ROUTE_SET, SCENE_RECALL), lowers route updates to SPI2, and replies over UDP.
+ *     A route/recall ACK confirms queue admission only. A busy or full bank
+ *     returns a BOUNDS NACK with the previous epoch. Reply transport failure
+ *     returns ERR_PROTO locally and cannot undo a queued transaction.
  *   - other ports -> forwards to mixer_ctrl_rx_udp() (0xDFAC, SAP/SDP). */
 dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
                         uint32_t src_ip,

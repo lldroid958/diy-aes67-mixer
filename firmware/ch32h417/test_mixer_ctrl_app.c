@@ -67,7 +67,7 @@ typedef struct {
 
     /* SPI2 slave model */
     uint32_t spi_calls;
-    uint32_t regbank[FPGA_SPI_REG_NUM_REGS];
+    uint32_t regbank[FPGA_SPI_REG_NUM_REGS_64];
     uint32_t reg_epoch;
     uint32_t reg_status;
     unsigned busy_reads_left;
@@ -204,7 +204,7 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
             }
         } else if (addr == FPGA_SPI_REG_EPOCH && nwords == 1u) {
             val = n->reg_epoch;
-        } else if (addr < FPGA_SPI_REG_NUM_REGS && nwords == 1u) {
+        } else if (addr < FPGA_SPI_REG_NUM_REGS_64 && nwords == 1u) {
             val = n->regbank[addr];
         }
         put_u32_be(rx + 4u, val);
@@ -255,8 +255,8 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
     } else if (addr == FPGA_SPI_REG_COMMIT && nwords == 1u) {
         n->commit_strobes++;
         n->reg_status |= FPGA_SPI_ST_COMMIT_DONE;
-    } else if (addr < FPGA_SPI_REG_NUM_REGS &&
-               (unsigned)addr + (unsigned)nwords <= FPGA_SPI_REG_NUM_REGS) {
+    } else if (addr < FPGA_SPI_REG_NUM_REGS_64 &&
+               (unsigned)addr + (unsigned)nwords <= FPGA_SPI_REG_NUM_REGS_64) {
         unsigned i;
         for (i = 0u; i < nwords; i++) {
             n->regbank[addr + i] = get_u32_be(tx + 3u + 4u * i);
@@ -701,6 +701,49 @@ static void test_spi_coalescing_and_atomic_commit(void)
     printf("  SPI2 coalescing, epoch+atomic commit, gen-safe mutation & LRU: ok\n");
 }
 
+static void test_spi_console_bank(void)
+{
+    fake_node_t node;
+    mixer_ctrl_app_t app;
+    mixer_ctrl_config_t cfg;
+    mixer_ctrl_transport_t tr;
+    uint32_t pair[2] = {0u, 0u};
+    unsigned i;
+    init_node(&app, &node, 0u, 0u, 3u);
+    cfg = app.cfg;
+    tr = app.transport;
+    CHECK(mixer_ctrl_spi_stage_pair(&app, 32u, pair) == MCA_ERR_ARG);
+    cfg.spi_bank_words = 48u;
+    CHECK(mixer_ctrl_init(&app, &cfg, &tr, NULL, NULL) == MCA_ERR_ARG);
+    cfg.spi_bank_words = FPGA_SPI_REG_NUM_REGS_64;
+    CHECK(mixer_ctrl_init(&app, &cfg, &tr, NULL, NULL) == MCA_OK);
+    CHECK(mixer_ctrl_spi_stage_pair(&app, 64u, pair) == MCA_ERR_ARG);
+    for (i = 0; i < cfg.spi_bank_words; i += 2u) {
+        pair[0] = i + 1u;
+        pair[1] = i + 2u;
+        CHECK(mixer_ctrl_spi_stage_pair(&app, (uint8_t)i, pair) == MCA_OK);
+    }
+    CHECK(app.spi.dirty_mask == UINT64_MAX);
+    flush_spi_clean(&app, &node, 32u);
+    CHECK(node.spi_write_count == 4u && node.commit_strobes == 1u);
+    for (i = 0; i < 4u; ++i) {
+        CHECK(node.spi_writes[i].addr == 16u * i);
+        CHECK(node.spi_writes[i].nwords == 16u);
+        CHECK(node.spi_writes[i].commit == (i == 3u));
+    }
+    for (i = 0; i < cfg.spi_bank_words; ++i) CHECK(node.regbank[i] == i + 1u);
+
+    /* A second upper-bank write during verification must survive retirement. */
+    CHECK(mixer_ctrl_spi_stage_pair(&app, 62u, pair) == MCA_OK);
+    node.now_ms++;
+    mixer_ctrl_tick(&app);
+    CHECK(app.spi.inflight_mask == (UINT64_C(3) << 62));
+    pair[1] = 0xabcdef01u;
+    CHECK(mixer_ctrl_spi_stage_pair(&app, 62u, pair) == MCA_OK);
+    flush_spi_clean(&app, &node, 16u);
+    CHECK(node.regbank[63] == pair[1] && !app.spi.dirty_mask);
+}
+
 static void test_spi_busy_and_crc_retry(void)
 {
     mixer_ctrl_app_t app;
@@ -1066,6 +1109,7 @@ int main(void)
     test_init_and_guards();
     test_paging_and_surface_dispatch();
     test_spi_coalescing_and_atomic_commit();
+    test_spi_console_bank();
     test_spi_busy_and_crc_retry();
     test_afe_interlock_and_discharge_rejection();
     test_dfac_dropped_acks_and_error_safe();

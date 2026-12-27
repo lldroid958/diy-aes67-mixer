@@ -45,6 +45,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 /* ECO-006 RO SPI2 telemetry register map (bridge space 0x86..0xFF)    */
 /* ------------------------------------------------------------------ */
+#define DFL_SPI_REG_DESC_CAPS 0x8Eu /* [15:8] descriptor base, [0] five-bit indices */
 #define DFL_SPI_REG_TOP_CAPS        0x86u
 #define DFL_SPI_REG_TOP_PDC_CAPS    0x87u
 #define DFL_SPI_REG_INS_STATUS      0x88u
@@ -75,7 +76,9 @@ typedef enum {
 /* Lowering target (m3a_system_top ignores d_hi[25:24] -> requires STRIP) */
 typedef enum {
     DFL_TARGET_M3A_SYSTEM_TOP = 0u,
-    DFL_TARGET_MIXER_FPGA_TOP = 1u
+    DFL_TARGET_MIXER_FPGA_TOP = 1u,
+    /* Only after confirming DFL_SPI_REG_DESC_CAPS bit 0 on this device. */
+    DFL_TARGET_CONSOLE_WIDE = 2u
 } dfl_target_t;
 
 /* Descriptor opcodes (d_hi[5:3]) */

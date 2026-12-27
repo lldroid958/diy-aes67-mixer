@@ -103,6 +103,22 @@ static void emit_write_reg(uint8_t addr, uint32_t val, uint8_t commit) {
     emit_hex(f, n);
 }
 
+static int do_wide(void) {
+    dfl_batch_t b;
+    uint8_t frames[1][FPGA_SPI_MAX_FRAME];
+    size_t lens[1], nf;
+    dfl_batch_reset(&b);
+    if (dfl_batch_push_route_stage(&b, DFL_TARGET_CONSOLE_WIDE, DFL_STAGE_STRIP,
+                                   31, 17, DCG_Q230_UNITY) != DFL_OK ||
+        dfl_batch_push_route_commit_stage(&b, DFL_TARGET_CONSOLE_WIDE,
+                                          DFL_STAGE_STRIP) != DFL_OK ||
+        dfl_batch_to_spi_frames_ex(&b, 7, FPGA_SPI_REG_NUM_REGS_64, 0, 1,
+                                   frames, lens, 1, &nf) != DFL_OK || nf != 1) return 1;
+    emit_hex(frames[0], lens[0]);
+    puts("WAITFRAMES 5");
+    return 0;
+}
+
 static int do_build(void) {
     dfl_batch_t b;
     dfl_insert_cfg_t ic;
@@ -112,6 +128,7 @@ static int do_build(void) {
     /* 0: read TOP_CAPS (0x86), TOP_PDC_CAPS (0x87) */
     emit_read(DFL_SPI_REG_TOP_CAPS);
     emit_read(DFL_SPI_REG_TOP_PDC_CAPS);
+    emit_read(DFL_SPI_REG_DESC_CAPS);
 
     /* 1: Batch A (5 desc): multi-stage routes + valid Strip0 Pre-DSP & Bus1 Post-DSP inserts */
     dfl_batch_reset(&b);
@@ -252,6 +269,7 @@ static int do_parse(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "wide") == 0) return do_wide();
     if (argc == 2 && strcmp(argv[1], "build") == 0) return do_build();
     if (argc == 2 && strcmp(argv[1], "parse") == 0) return do_parse();
     return 2;
@@ -307,6 +325,18 @@ def main() -> int:
         print(sim.stderr, file=sys.stderr)
         return 1
 
+    wide_vvp = BUILD / "wide_console.vvp"
+    wide_tx = BUILD / "wide_tx.hex"
+    wide_tx.write_bytes(subprocess.check_output([str(HARNESS_BIN), "wide"], cwd=ROOT))
+    subprocess.run(["iverilog", "-g2012", "-Ptb_mixer_fpga_top_lower_interop.WIDE=1",
+                    "-I", str(RTL_DIR), "-o", str(wide_vvp),
+                    *[str(p) for p in rtl_files], str(TB)], check=True, cwd=ROOT)
+    wide = subprocess.run(["vvp", str(wide_vvp), f"+TXHEX={wide_tx}",
+                           f"+RXHEX={BUILD / 'wide_rx.hex'}"],
+                          capture_output=True, text=True, cwd=ROOT)
+    if wide.returncode or "WIDE_ROUTE_ACTIVE" not in wide.stdout:
+        raise RuntimeError(f"Upper crosspoint did not activate: {wide.stdout} {wide.stderr}")
+
     rx_text = RXHEX.read_text(encoding="utf-8")
     parsed = subprocess.run(
         [str(HARNESS_BIN), "parse"], input=rx_text, capture_output=True, text=True, check=True, cwd=ROOT
@@ -316,8 +346,8 @@ def main() -> int:
     errs = [ln for ln in parsed if ln.startswith("ERR ")]
     assert not errs, f"SPI read CRC/proto errors: {errs}"
 
-    # Expected 27 readback words in exact emit_read() order
-    assert len(rds) == 27, f"Expected 27 readbacks, got {len(rds)}: {[hex(x) for x in rds]}"
+    # Expected 28 readback words in exact emit_read() order
+    assert len(rds) == 28, f"Expected 28 readbacks, got {len(rds)}: {[hex(x) for x in rds]}"
     idx = 0
     def next_rd(label: str) -> int:
         nonlocal idx
@@ -328,6 +358,7 @@ def main() -> int:
     # 0: caps
     top_caps = next_rd("TOP_CAPS")
     pdc_caps = next_rd("TOP_PDC_CAPS")
+    assert next_rd("DESC_CAPS") == 0x401
     assert top_caps == 0x04020208, hex(top_caps)
     assert pdc_caps == 0x01400010, hex(pdc_caps)
 

@@ -622,7 +622,7 @@ module mixer_fpga_top #(
   logic        rp_cfg_we, rp_cfg_commit, rp_cfg_det;
   logic [1:0]  rp_cfg_stage, rp_cfg_block;
   logic [2:0]  rp_cfg_band, rp_cfg_addr, rp_cfg_ftype;
-  logic [3:0]  rp_chan_raw, rp_src_raw;
+  logic [4:0]  rp_chan_raw, rp_src_raw;
   logic signed [CONSOLE_COEFF_FRAC+1:0] rp_cfg_wdata;
   logic                   rp_ins_en, rp_ins_tap_post, rp_ins_ext_rt;
   logic [INS_ID_W-1:0]    rp_ins_dst_id, rp_ins_src_id;
@@ -751,8 +751,8 @@ module mixer_fpga_top #(
     rp_cfg_addr        = 3'd0;
     rp_cfg_ftype       = 3'd0;
     rp_cfg_det         = 1'b0;
-    rp_chan_raw        = 4'd0;
-    rp_src_raw         = 4'd0;
+    rp_chan_raw        = 5'd0;
+    rp_src_raw         = 5'd0;
     rp_cfg_wdata       = {(CONSOLE_COEFF_FRAC+2){1'b0}};
     rp_ins_en          = 1'b0;
     rp_ins_tap_post    = 1'b0;
@@ -764,9 +764,10 @@ module mixer_fpga_top #(
       d_lo = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx))*32 +: 32];
       d_hi = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx) + 1)*32 +: 32];
       if (d_hi[31]) begin
-        rp_chan_raw  = d_hi[9:6];
+        // EXT uses these bits for one-shot sequence numbers.
+        rp_chan_raw  = {(d_hi[5:3] != 3'd7) && d_hi[26], d_hi[9:6]};
         rp_cfg_band  = d_hi[12:10];
-        rp_src_raw   = d_hi[16:13];
+        rp_src_raw   = {(d_hi[5:3] == 3'd3) && d_hi[27], d_hi[16:13]};
         rp_cfg_addr  = d_hi[19:17];
         rp_cfg_ftype = d_hi[22:20];
         rp_cfg_det   = d_hi[23];
@@ -814,6 +815,13 @@ module mixer_fpga_top #(
           end
           default: ;
         endcase
+        // Reject non-representable addresses before slicing to the physical
+        // port widths. The console validates non-power-of-two lane counts.
+        if ((int'(rp_chan_raw) >= (1 << CON_CFGW)) ||
+            (int'(rp_src_raw) >= (1 << CON_SRCW) && d_hi[5:3] == 3'd3)) begin
+          rp_cfg_we = 1'b0;
+          rp_cfg_commit = 1'b0;
+        end
       end
     end
   end
@@ -822,14 +830,14 @@ module mixer_fpga_top #(
   wire logic [CON_SRCW-1:0] rp_cfg_src;
   generate
     for (genvar i = 0; i < CON_CFGW; i = i + 1) begin : g_rp_chan
-      if (i < 4) begin : g_lo
+      if (i < 5) begin : g_lo
         assign rp_cfg_chan[i] = rp_chan_raw[i];
       end else begin : g_hi
         assign rp_cfg_chan[i] = 1'b0;
       end
     end
     for (genvar i = 0; i < CON_SRCW; i = i + 1) begin : g_rp_src
-      if (i < 4) begin : g_lo
+      if (i < 5) begin : g_lo
         assign rp_cfg_src[i] = rp_src_raw[i];
       end else begin : g_hi
         assign rp_cfg_src[i] = 1'b0;
@@ -1158,6 +1166,8 @@ module mixer_fpga_top #(
     if (spi_ext_rd_addr == 8'h86) begin
       spi_ext_rd_data = {8'(CONSOLE_N_MATRIX), 8'(CONSOLE_N_MAIN),
                          8'(CONSOLE_N_BUSES),  8'(CONSOLE_N_STRIPS)};
+    end else if (spi_ext_rd_addr == 8'h8E) begin
+      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), 8'd1};
     end else if (spi_ext_rd_addr == 8'h87) begin
       spi_ext_rd_data = {8'h01, 8'(M3A_NUM_REGS), 16'(PDC_MAX_DELAY)};
     end else if (spi_ext_rd_addr == 8'h88) begin

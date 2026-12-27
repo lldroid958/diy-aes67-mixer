@@ -21,21 +21,21 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module tb_mixer_fpga_top_lower_interop;
+module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
 
-  localparam int unsigned M3A_NC      = 8;  // 8-ch => M3A_BBR=2, M3A_DESC_BASE=4 (matches dsp_fpga_lower.h)
+  localparam int unsigned M3A_NC      = WIDE ? 32 : 8;  // 8-ch => M3A_BBR=2, M3A_DESC_BASE=4 (matches dsp_fpga_lower.h)
   localparam int unsigned M3A_CPB     = 2;
   localparam int unsigned M3A_RAMP    = 4;
   localparam int unsigned M3A_HB_TO   = 64;
   localparam int unsigned M3A_REGS    = 64;
   localparam int unsigned M3A_EPOCH_W = 16;
 
-  localparam int unsigned CON_NS      = 8;
-  localparam int unsigned CON_NB      = 2;
+  localparam int unsigned CON_NS      = WIDE ? 32 : 8;
+  localparam int unsigned CON_NB      = WIDE ? 32 : 2;
   localparam int unsigned CON_NM      = 2;
   localparam int unsigned CON_NX      = 4;
-  localparam int unsigned CON_CFGW    = 3;
-  localparam int unsigned CON_SRCW    = 3;
+  localparam int unsigned CON_CFGW    = WIDE ? 5 : 3;
+  localparam int unsigned CON_SRCW    = WIDE ? 5 : 3;
   localparam int unsigned INS_ID_W    = 8;
 
   localparam int unsigned PDC_MAX_D   = 16;
@@ -255,6 +255,17 @@ module tb_mixer_fpga_top_lower_interop;
       .lvds_link_up(), .lvds_proto_compat(), .lvds_rx_hdr(),
       .lvds_crc_err_cnt(), .lvds_sync_loss_cnt(), .lvds_tx_underrun_cnt(), .lvds_rx_overrun_cnt()
   );
+
+  if (WIDE) begin : g_check_wide
+    initial begin
+      wait (rst == 0);
+      wait (dut.u_console.u_xb_strip_to_bus.g_act[17][31] === 32'h40000000);
+      @(negedge clk);
+      if (dut.u_console.u_xb_strip_to_bus.g_act[1][15] !== 32'd0)
+        $fatal(1, "upper index aliased a lower route");
+      $display("WIDE_ROUTE_ACTIVE");
+    end
+  end
 
   // ---- Monitors for one-shot deduplication & stale replay checks ------------
   logic seen_oneshot = 1'b0;

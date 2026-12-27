@@ -143,6 +143,10 @@ module tb_mixer_fpga_top_lower_interop;
       .LVDS_FRAMES_PER_SF(LVDS_FSF), .LVDS_LOCK_THRESH(2), .LVDS_CRC_ERR_LIMIT(2),
       .LVDS_RX_TIMEOUT_CYC(2 * LVDS_FSYMS * LVDS_DIV)
   ) dut (
+      .patch_local({M3A_NC{8'd0}}),
+      .patch_strip({CON_NS{8'hff}}), .patch_aes({AES_CH{8'hff}}),
+      .patch_pcie({PCIE_CH{8'hff}}), .patch_lvds({LVDS_CH{8'hff}}),
+      .patch_rx_overrun(), .patch_tx_overrun(),
       .clk(clk), .rst(rst),
       .m3a_rx_bclk_out(m3a_rx_bclk_out), .m3a_rx_fsync_out(m3a_rx_fsync_out),
       .m3a_rx_sd_in(m3a_rx_sd_in),

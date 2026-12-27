@@ -40,7 +40,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module tb_mixer_fpga_top;
+module tb_mixer_fpga_top #(parameter integer PATCH_TEST = 0);
 
   // Compact simulation parameters (all contract guards satisfied)
   localparam int unsigned M3A_NC      = 4;
@@ -356,7 +356,7 @@ module tb_mixer_fpga_top;
   wire         lvds_rx_sym_valid = lvds_loop_en ? lvds_tx_sym_tick  : 1'b0;
 
   mixer_fpga_top #(
-      .M3A_NUM_CHANNELS(M3A_NC),
+      .PATCH_ENABLE(PATCH_TEST), .M3A_NUM_CHANNELS(M3A_NC),
       .FS_HZ(48000),
       .M3A_RAMP_SAMPLES(M3A_RAMP),
       .M3A_XFADE_SHIFT(2),
@@ -408,6 +408,10 @@ module tb_mixer_fpga_top;
       .LVDS_CRC_ERR_LIMIT(LVDS_CERR),
       .LVDS_RX_TIMEOUT_CYC(2 * LVDS_FSYMS * LVDS_DIV)
   ) dut (
+      .patch_local({M3A_NC{8'd0}}),
+      .patch_strip({8'd10,8'd6,8'd4,8'd0}), .patch_aes({8'd0,8'd1}),
+      .patch_pcie({8'hff,8'd2,8'd0,8'd0}), .patch_lvds({8'd0,8'd1,8'd2,8'd3}),
+      .patch_rx_overrun(), .patch_tx_overrun(),
       .clk(clk),
       .rst(rst),
       .m3a_rx_bclk_out(m3a_rx_bclk_out),
@@ -1299,6 +1303,63 @@ module tb_mixer_fpga_top;
     $fatal(1);
   end
 
+  // Inject decoded frames at the transport boundaries. The normal test
+  // continues to exercise the serial and packet engines independently.
+  task automatic check_patch;
+    begin
+      @(negedge clk);
+      force dut.pdc_audio_out = 24'h456789;
+      #1;
+      if (dut.xf_bak_frame !== {M3A_NC{24'h456789}}) $fatal(1, "matrix fanout");
+      force dut.rx_frame = 96'h123456;
+      force dut.rx_v = 1;
+      force dut.console_ready = 0;
+      force dut.aes67_rx_audio_data = 48'h800001;
+      force dut.pcie_y_out = 96'h7fffff;
+      force dut.lvds_rx_data = 96'hffffff;
+      force dut.aes67_rx_audio_valid = 1;
+      force dut.pcie_y_valid = 1;
+      force dut.lvds_rx_valid = 1;
+      @(negedge clk);
+      if (!dut.console_valid || dut.con_x_in !== 96'hffffff_7fffff_800001_123456)
+        $fatal(1, "mixed input %h", dut.con_x_in);
+      force dut.rx_frame = 0;
+      force dut.aes67_rx_audio_valid = 0;
+      force dut.pcie_y_valid = 0;
+      force dut.lvds_rx_valid = 0;
+      @(negedge clk);
+      if (dut.rx_r || dut.con_x_in !== 96'hffffff_7fffff_800001_123456)
+        $fatal(1, "input hold");
+      force dut.console_ready = 1;
+      @(negedge clk);
+      if (dut.con_x_in !== 0) $fatal(1, "stale input replay");
+      force dut.rx_v = 0;
+      force dut.xf_frame = 96'h000004_000003_000002_000001;
+      force dut.out_valid = 1;
+      force dut.tx_ready = 1;
+      force dut.aes_ready = 0;
+      force dut.pcie_ready = 1;
+      force dut.lvds_ready = 1;
+      @(negedge clk);
+      if ({dut.aes_valid,dut.pcie_valid,dut.lvds_valid} !== 3'b111 ||
+          dut.aes_send !== 48'h000001_000002 ||
+          dut.pcie_send !== 96'h000000_000003_000001_000001 ||
+          dut.lvds_send !== 96'h000001_000002_000003_000004)
+        $fatal(1, "output patch");
+      force dut.xf_frame = 0;
+      @(negedge clk);
+      if (dut.aes_send !== 48'h000001_000002 || dut.patch_tx_overrun !== 3'b001 ||
+          dut.pcie_send !== 0 || dut.lvds_send !== 0) $fatal(1, "isolation");
+      force dut.out_valid = 0;
+      force dut.aes_ready = 1;
+      @(negedge clk);
+      if ({dut.aes_valid,dut.pcie_valid,dut.lvds_valid} !== 0 || errors != 0)
+        $fatal(1, "patch drain or reset error");
+      $display("TB_MIXER_FPGA_TOP: PASS (frame patch)");
+      $finish;
+    end
+  endtask
+
   // ---- main test sequence ----------------------------------------------------
   logic [31:0] rd32;
   logic [1:0]  resp, fc_out;
@@ -1320,6 +1381,7 @@ module tb_mixer_fpga_top;
     // Test 1: Reset recovery (with X stimulus during rst)
     // =========================================================================
     apply_reset;
+    if (PATCH_TEST) check_patch;
     $display("INFO: Test 1 (reset recovery) done, errors=%0d", errors);
 
     // =========================================================================

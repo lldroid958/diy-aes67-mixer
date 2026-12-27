@@ -322,6 +322,7 @@ mca_status_t mixer_ctrl_spi_request_commit(mixer_ctrl_app_t *app)
         return MCA_ERR_NULL;
     }
     now_ms = read_now_ms(app);
+    app->spi.commit_gen++;
     app->spi.explicit_commit_pending = 1u;
     if (app->spi.coalesce_armed == 0u) {
         app->spi.coalesce_armed = 1u;
@@ -410,8 +411,10 @@ static void spi_send_next_write(mixer_ctrl_app_t *app)
     size_t frame_len = 0u;
     fpga_spi_status_t st;
 
+    app->spi.inflight_commit_gen = app->spi.commit_gen;
     if (app->spi.epoch_dirty != 0u) {
-        st = csm_build_epoch_set(app->spi.pending_epoch, frame, sizeof(frame),
+        app->spi.inflight_epoch = app->spi.pending_epoch;
+        st = csm_build_epoch_set(app->spi.inflight_epoch, frame, sizeof(frame),
                                  &frame_len) == CSM_OK
                  ? FPGA_SPI_OK
                  : FPGA_SPI_ERR_ARG;
@@ -584,8 +587,8 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
 
         /* Confirmed clean completion: retire only unmodified generations. */
         if (app->spi.inflight_op == MCA_SPI_OP_EPOCH) {
-            app->spi.epoch_dirty = 0u;
-            app->spi.committed_epoch = app->spi.pending_epoch;
+            app->spi.staged_epoch = app->spi.inflight_epoch;
+            app->spi.epoch_dirty = app->spi.pending_epoch != app->spi.staged_epoch;
         } else if (app->spi.inflight_op == MCA_SPI_OP_SHADOW) {
             uint8_t reg;
             for (reg = 0u; reg < FPGA_SPI_REG_NUM_REGS; reg++) {
@@ -595,14 +598,12 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
                     app->spi.dirty_mask &= ~bit;
                 }
             }
-            if (app->spi.inflight_commit != 0u) {
+        }
+        if (app->spi.inflight_commit != 0u) {
+            if (app->spi.commit_gen == app->spi.inflight_commit_gen) {
                 app->spi.explicit_commit_pending = 0u;
-                app->stat_spi_commits++;
-                emit_app(app, MCA_EVT_SPI_COMMIT, 0u, (uint8_t)MCA_OK,
-                         app->spi.committed_epoch, -1, status);
             }
-        } else if (app->spi.inflight_op == MCA_SPI_OP_COMMIT) {
-            app->spi.explicit_commit_pending = 0u;
+            app->spi.committed_epoch = app->spi.staged_epoch;
             app->stat_spi_commits++;
             emit_app(app, MCA_EVT_SPI_COMMIT, 0u, (uint8_t)MCA_OK,
                      app->spi.committed_epoch, -1, status);

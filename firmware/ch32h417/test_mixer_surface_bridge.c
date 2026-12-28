@@ -80,7 +80,7 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
         uint32_t val = 0;
         if (addr == DFL_SPI_REG_TOP_CAPS) val = 0x04022020u;
         if (addr == DFL_SPI_REG_TOP_PDC_CAPS) val = 0x01400010u;
-        if (addr == DFL_SPI_REG_DESC_CAPS && hw->wide) val = 0x703u;
+        if (addr == DFL_SPI_REG_DESC_CAPS && hw->wide) val = 0x707u;
         if (addr == FPGA_SPI_REG_ACTIVE_EPOCH) val = hw->reg_epoch ^ hw->wrong_epoch;
         memset(rx, 0, len);
         for (i = 0; i < 4; ++i) rx[4+i] = (uint8_t)(val >> (24u - 8u*i));
@@ -170,6 +170,15 @@ int main(int argc, char **argv)
         pump_spi(&app, &hw, 32);
         CHECK(app.spi.state == MCA_SPI_FAULT && app.spi.committed_epoch == 3u);
         CHECK(app.stat_spi_commits == 2u);
+#endif
+#ifdef SURF_RTL_TRACE
+        CHECK(dcg_surf_encode_param(3u, msb.graph.scene_epoch, 0x0401u,
+                                    CSM_SCOPE_CHANNEL_STRIP, 32u, 0u, 30000,
+                                    frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 16);
+        puts("WAITFRAMES 22");
 #endif
         return 0;
     }

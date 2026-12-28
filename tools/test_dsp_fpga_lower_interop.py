@@ -317,7 +317,7 @@ def main() -> int:
     wide = subprocess.run(["vvp", str(wide_vvp), f"+TXHEX={wide_tx}",
                            f"+RXHEX={BUILD / 'wide_rx.hex'}"],
                           capture_output=True, text=True, cwd=ROOT)
-    if wide.returncode or "WIDE_ROUTE_ACTIVE" not in wide.stdout:
+    if wide.returncode or "WIDE_DELAY_ACTIVE" not in wide.stdout or "WIDE_ROUTE_ACTIVE" not in wide.stdout:
         raise RuntimeError(f"Upper crosspoint did not activate: {wide.stdout} {wide.stderr}")
 
     if "ASSERT_WIDE_BYPASS" not in wide_tx.read_text().splitlines():
@@ -329,7 +329,7 @@ def main() -> int:
              if int(req[:2], 16) & 0x80]
     parsed_wide = subprocess.check_output([str(HARNESS_BIN), "parse"],
                                           input="\n".join(reads) + "\n", text=True)
-    if parsed_wide.splitlines() != ["RD 04022020", "RD 01400010", "RD 00000703", "RD 00000002", "RD 00000003"]:
+    if parsed_wide.splitlines() != ["RD 04022020", "RD 01400010", "RD 00000707", "RD 00000002", "RD 00000003", "RD 00000004"]:
         raise RuntimeError(f"Probe or active epoch mismatch: {parsed_wide}")
 
     rx_text = RXHEX.read_text(encoding="utf-8")

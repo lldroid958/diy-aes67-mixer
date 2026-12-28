@@ -181,8 +181,9 @@ bank-level acknowledgement. It does not prove leaf acceptance, ramp
 completion or audio output. Receiver transport status and active epoch
 readbacks are retried using the configured SPI fault policy.
 
-Strip delay and insert ping require their own signal paths. The matrix PDC
-block is not a substitute for a strip delay. Unsupported requests NACK.
+Strip delay ID 0x0401 uses integer samples multiplied by 10000, band zero
+and channel-strip scope. The dedicated post-compression delay requires
+DESC_CAPS bit 2 and participates in scene recall. Unsupported requests NACK.
 Reconfigure only after a coordinated reset. The static context includes
 scene images and tentative state. Check the target linker map and stack
 high-water mark before hardware deployment.

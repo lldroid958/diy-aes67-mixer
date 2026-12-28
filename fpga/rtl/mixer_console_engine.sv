@@ -73,6 +73,7 @@ module mixer_console_engine #(
     parameter int unsigned RAMP_SAMPLES        = 96,
     parameter int unsigned INS_ID_W            = 8,
     parameter bit          ALLOW_EXT_SELF_ID   = 1'b0,
+    parameter bit STRIP_DELAY_ENABLE = 0,
     // Derived widths (do not override)
     parameter int unsigned MAX_SB  = (N_STRIPS > N_BUSES)  ? N_STRIPS : N_BUSES,
     parameter int unsigned MAX_SM  = (MAX_SB   > N_MAIN)   ? MAX_SB   : N_MAIN,
@@ -83,6 +84,7 @@ module mixer_console_engine #(
     input  wire logic                         clk,
     input  wire logic                         rst,
 
+    input wire [11*N_STRIPS-1:0] strip_delay,
     // Console input frame stream: N_STRIPS x Q1.23 (strip 0 = LSBs)
     input  wire logic [N_STRIPS*24-1:0]       x_in,
     input  wire logic                         x_valid,
@@ -266,7 +268,8 @@ module mixer_console_engine #(
     end
   end
   assign s_dsp_ready  = s_all_eq_xr;
-  assign s_post_valid = s_all_cp_yv;
+  wire strip_accept;
+  wire strip_sat;
   wire logic s_dsp_fire = s_dsp_valid & s_dsp_ready;
 
   // Pack strip comp outputs and meters
@@ -291,7 +294,44 @@ module mixer_console_engine #(
       s_gr_pack[c*GW +: GW] = s_cp_gr[c];
     end
   end
-  assign s_post_data               = s_cp_pack;
+  if (STRIP_DELAY_ENABLE) begin : g_strip_delay
+    // Reserve the single output slot from acceptance through delivery.
+    logic occupied, held;
+    wire done;
+    wire [N_STRIPS-1:0] in_clip, out_clip;
+    assign strip_accept = !occupied;
+    wire take = s_all_cp_yv && strip_accept;
+    assign s_post_valid = done || held;
+    assign strip_sat = (take && (|s_sat_vec)) || (done && (|in_clip || |out_clip));
+    always_ff @(posedge clk) begin
+      if (rst) begin
+        occupied <= 0;
+        held <= 0;
+      end else begin
+        if (take) occupied <= 1;
+        if (done) held <= 1;
+        if (s_post_valid && s_post_ready) begin
+          held <= 0;
+          occupied <= 0;
+        end
+      end
+    end
+    pdc_delay_and_ping #(.N_CH(N_STRIPS), .MAX_DELAY(1024)) u_align (
+        .clk(clk), .rst(rst), .sample_en(take),
+        .audio_in(s_cp_pack), .audio_out(s_post_data), .out_valid(done),
+        .in_sat_flag(in_clip), .sat_flag(out_clip),
+        .pdc_bus_en(1'b0), .pdc_ch_en({N_STRIPS{1'b0}}), .pdc_cap(11'd0),
+        .l_internal({N_STRIPS{11'd0}}), .insert_lat_use_ext({N_STRIPS{1'b0}}),
+        .ext_insert_latency({N_STRIPS{11'd0}}), .d_manual(strip_delay),
+        .ping_start({N_STRIPS{1'b0}}), .ping_abort({N_STRIPS{1'b0}}),
+        .ping_thresh(24'd0), .insert_return_in({N_STRIPS{24'd0}})
+    );
+  end else begin : g_no_strip_delay
+    assign s_post_data = s_cp_pack;
+    assign s_post_valid = s_all_cp_yv;
+    assign strip_accept = s_post_ready;
+    assign strip_sat = s_post_valid & (|s_sat_vec);
+  end
   assign strip_gr_meter            = s_gr_pack;
   assign ins_fault_chan[0 +: CFGW] = {{(CFGW-STRIPW){1'b0}}, s_ins_fchan};
 
@@ -357,7 +397,7 @@ module mixer_console_engine #(
     compressor_core #(.FS_HZ(FS_HZ)) u_comp (
         .clk(clk), .rst(rst),
         .x_in(s_eq_y[c]), .x_valid(s_eq_yv[c]), .x_ready(s_cp_xr[c]),
-        .y_out(s_cp_y[c]), .y_valid(s_cp_yv[c]), .y_ready(s_post_ready & s_all_cp_yv),
+        .y_out(s_cp_y[c]), .y_valid(s_cp_yv[c]), .y_ready(strip_accept & s_all_cp_yv),
         .sat_flag(s_cp_sat[c]), .gr_meter(s_cp_gr[c]),
         .bypass(bypass_strip_comp[c]),
         .param_we(cp_we), .param_addr(cfg_addr), .param_wdata($signed(cfg_wdata[31:0])),
@@ -744,7 +784,7 @@ module mixer_console_engine #(
   assign sat_any = (b_pre_valid & (|xb_sb_sat))
                  | (m_pre_valid & (|xb_bm_sat))
                  | (mtx_pre_valid & (|xb_mm_sat))
-                 | (s_post_valid & (|s_sat_vec))
+                 | strip_sat
                  | (b_post_valid & (|b_sat_vec))
                  | (m_post_valid & (|m_sat_vec));
 

@@ -137,6 +137,7 @@ module mixer_fpga_top #(
     parameter int unsigned LVDS_LOCK_THRESH         = 3,
     parameter int unsigned LVDS_CRC_ERR_LIMIT       = 3,
     parameter int unsigned LVDS_RX_TIMEOUT_CYC      = 2 * LVDS_FRAME_SYMS * LVDS_SYM_DIV,
+    parameter int unsigned STRIP_DELAY_ENABLE = 0,
     // Derived boundary widths (do not override)
     parameter int unsigned CON_MAX_SB               = (CONSOLE_N_STRIPS > CONSOLE_N_BUSES) ? CONSOLE_N_STRIPS : CONSOLE_N_BUSES,
     parameter int unsigned CON_MAX_SM               = (CON_MAX_SB > CONSOLE_N_MAIN) ? CON_MAX_SB : CONSOLE_N_MAIN,
@@ -596,6 +597,7 @@ module mixer_fpga_top #(
   logic [M3A_IDXPW-1:0] replay_idx;
 
   // Persistent SPI control overrides & one-shot command deduplication (ECO-006)
+  logic [CONSOLE_N_STRIPS*11-1:0] spi_strip_delay;
   logic [31:0] spi_eq_mask [0:3];
   logic [31:0] spi_comp_mask [0:3];
   logic [CONSOLE_N_STRIPS-1:0]    spi_bypass_strip_ins;
@@ -643,6 +645,7 @@ module mixer_fpga_top #(
         spi_eq_mask[j] <= 0;
         spi_comp_mask[j] <= 0;
       end
+      spi_strip_delay <= '0;
       spi_bypass_strip_ins <= {CONSOLE_N_STRIPS{1'b0}};
       spi_bypass_bus_ins   <= {CONSOLE_N_BUSES{1'b0}};
       spi_bypass_main_ins  <= {CONSOLE_N_MAIN{1'b0}};
@@ -683,6 +686,9 @@ module mixer_fpga_top #(
                 case (d_hi[7:6])
                   2'd0: spi_eq_mask[d_hi[25:24]] <= d_lo;
                   2'd1: spi_comp_mask[d_hi[25:24]] <= d_lo;
+                  2'd3: if (STRIP_DELAY_ENABLE && d_hi[25:24] == 0 &&
+                               int'(d_hi[12:8]) < CONSOLE_N_STRIPS && d_lo <= 1024)
+                    spi_strip_delay[11*d_hi[12:8] +: 11] <= d_lo[10:0];
                   2'd2: case (d_hi[25:24])
                     2'd0: spi_bypass_strip_ins <= CONSOLE_N_STRIPS'(d_lo);
                     2'd1: spi_bypass_bus_ins <= CONSOLE_N_BUSES'(d_lo);
@@ -989,8 +995,10 @@ module mixer_fpga_top #(
       .SEQ_CYCLES_PER_MAC(CONSOLE_SEQ_MAC),
       .RAMP_SAMPLES(M3A_RAMP_SAMPLES),
       .INS_ID_W(INS_ID_W),
+      .STRIP_DELAY_ENABLE(STRIP_DELAY_ENABLE != 0),
       .ALLOW_EXT_SELF_ID(INS_ALLOW_EXT_SELF_ID)
   ) u_console (
+      .strip_delay(spi_strip_delay),
       .clk(clk),
       .rst(rst),
       .x_in(con_x_in),
@@ -1186,7 +1194,7 @@ module mixer_fpga_top #(
       spi_ext_rd_data = {8'(CONSOLE_N_MATRIX), 8'(CONSOLE_N_MAIN),
                          8'(CONSOLE_N_BUSES),  8'(CONSOLE_N_STRIPS)};
     end else if (spi_ext_rd_addr == 8'h8E) begin
-      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), 8'd3};
+      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), STRIP_DELAY_ENABLE ? 8'd7 : 8'd3};
     end else if (spi_ext_rd_addr == 8'h87) begin
       spi_ext_rd_data = {8'h01, 8'(M3A_NUM_REGS), 16'(PDC_MAX_DELAY)};
     end else if (spi_ext_rd_addr == 8'h88) begin

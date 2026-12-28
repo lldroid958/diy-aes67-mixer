@@ -45,6 +45,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 /* ECO-006 RO SPI2 telemetry register map (bridge space 0x86..0xFF)    */
 /* ------------------------------------------------------------------ */
+#define DFL_SPI_REG_PATCH_CAPS 0x8Fu
 #define DFL_SPI_REG_DESC_CAPS 0x8Eu /* [15:8] descriptor base, [0] five-bit indices */
 #define DFL_SPI_REG_TOP_CAPS        0x86u
 #define DFL_SPI_REG_TOP_PDC_CAPS    0x87u
@@ -321,6 +322,7 @@ dfl_status_t dfl_batch_push_route_commit(dfl_batch_t *batch);
 dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint8_t chan,
                                           const dfl_insert_cfg_t *cfg);
+dfl_status_t dfl_batch_push_patch(dfl_batch_t *batch, uint8_t map, uint8_t slot, uint16_t value);
 dfl_status_t dfl_batch_push_strip_delay(dfl_batch_t *batch, uint8_t strip, uint16_t delay);
 dfl_status_t dfl_batch_push_bypass_mask(dfl_batch_t *batch, dfl_stage_t stage,
                                         uint8_t kind, uint32_t mask);

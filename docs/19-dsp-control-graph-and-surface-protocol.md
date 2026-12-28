@@ -159,6 +159,14 @@ zero. IDs 0x0201 through 0x0204 and 0x0301 through 0x0308 replace a full
 coefficient block on strip, bus or metadata-addressable main. Matrix has no
 EQ or compressor in this RTL. Unsupported IDs and noncanonical values NACK.
 
+The single main processing instance controls both lanes on a stereo main.
+Each changed EQ band or compressor takes nine descriptors per lane. A
+14-pair legacy bank rejects a stereo coefficient edit before queueing.
+Main route coordinates still address L and R independently. SCENE_RECALL
+flags are reserved and must be zero. See the proposed
+[ECO-007 patch encoding](../eco/ECO-007-extended-console-addresses.md)
+for input, output and pre/post controls.
+
 For a route, coefficient or recall request, OK confirms queue admission at
 the returned graph epoch. It is not a hardware completion event. Busy or
 oversized images receive BOUNDS with the old epoch. Recall stages only
@@ -170,7 +178,7 @@ accepted transaction. A transport fault needs recovery before further edits.
 
 After coordinated reset, set spi_bank_words in the app config for the actual
 bank and call msb_probe_console before receiving SURF traffic. It checks the
-three capability readbacks, including ECO-007, and reserves the SPI bank.
+three capability readbacks plus the patch geometry if advertised, and reserves the SPI bank.
 The legacy slot allocator and raw pair staging then return BUSY. For the
 older eight-channel image use msb_init_console with the matching geometry.
 

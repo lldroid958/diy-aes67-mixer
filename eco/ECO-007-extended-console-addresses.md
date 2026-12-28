@@ -68,3 +68,44 @@ engine retains its original pipeline when STRIP_DELAY_ENABLE is zero.
 This adds a second alignment memory and pipeline to the production flow.
 Physical capacity and timing are PENDING_MEASUREMENT. Review synthesis
 utilization, RAM inference and sample throughput before enabling on hardware.
+
+## Proposed frame patch controls
+
+DESC_CAPS bit 3 enables SURF patch controls. Register 0x8F then returns
+local, AES67, PCIe and LVDS slot counts in ascending byte order. Firmware
+rejects a zero or over-32 count. This protocol describes synchronous audio
+slots, independent of stream discovery, clock recovery and packet setup.
+
+PARAM_SET uses a zero band, one-based resource index and a routing word
+with a zero high half, port in bits 15 through 8 and one-based slot in the
+low byte. Ports 0 through 3 follow register order. All flags are zero
+unless specified below.
+
+- 0x0501 assigns a strip input. Word zero mutes it.
+- 0x0502 assigns a matrix to a local backup slot, or a protected local
+  output to an external slot. The destination owns the assignment. Flag
+  bit 0 removes that assignment, leaving other fanout legs intact. Insert
+  destinations require the separate loop-guarded insert path and are
+  rejected here.
+- 0x0504 chooses pre-DSP (0) or post-DSP (1) across sends from a strip.
+  Pre is sampled after the pre-insert, before EQ. Its copy travels with
+  the processed frame through post-insert backpressure. The chain may
+  omit delay under ECO-005, retaining the setting for reinsertion.
+- Crosspoint gains use ROUTE_SET with the Q2.30 gain word. A single
+  PARAM_SET lacks the second crosspoint coordinate.
+
+Extended opcode 7, subtype 7, kind 3 uses bit 13 clear for strip delay and
+set for patch. Map bits 16 through 14 select strip input, local backup,
+AES67, PCIe, LVDS or pre-send in that order, starting at zero. Bits 12
+through 8 select the zero-based destination. The low word holds a zero-based
+selector, 255 for silence or 256 to restore board ownership. Input selectors
+concatenate the four source groups. Pre-send uses one for pre and zero for
+post. At reset the board owns all selectors and sends are post. Board
+integration must supply the metadata defaults including the first 16 local
+inputs and silence on the remaining strips.
+
+The FPGA publishes the replayed map on the next local frame tick. A scene
+diff that exceeds one bank is rejected before mutation. ACTIVE_EPOCH
+confirms bank selection. It does not certify an audible transition, an
+individual coefficient latch or a completed crossfade. End-to-end transport
+clocking, utilization and timing remain PENDING_MEASUREMENT.

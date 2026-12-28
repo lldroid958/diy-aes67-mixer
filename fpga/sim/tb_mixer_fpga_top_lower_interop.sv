@@ -121,7 +121,7 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
   wire [15:0] drop_conflict_cnt;
 
   mixer_fpga_top #(
-      .STRIP_DELAY_ENABLE(WIDE), .M3A_NUM_CHANNELS(M3A_NC), .FS_HZ(48000), .M3A_RAMP_SAMPLES(M3A_RAMP),
+      .PATCH_ENABLE(WIDE), .STRIP_DELAY_ENABLE(WIDE), .M3A_NUM_CHANNELS(M3A_NC), .FS_HZ(48000), .M3A_RAMP_SAMPLES(M3A_RAMP),
       .M3A_XFADE_SHIFT(2), .M3A_HB_TIMEOUT_CYCLES(M3A_HB_TO),
       .M3A_RECOVER_HOLD_SAMPLES(8), .M3A_CLK_PER_BCLK(M3A_CPB),
       .M3A_NUM_REGS(M3A_REGS), .M3A_EPOCH_W(M3A_EPOCH_W), .SPI_MAX_WORDS(16),
@@ -143,6 +143,10 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
       .LVDS_FRAMES_PER_SF(LVDS_FSF), .LVDS_LOCK_THRESH(2), .LVDS_CRC_ERR_LIMIT(2),
       .LVDS_RX_TIMEOUT_CYC(2 * LVDS_FSYMS * LVDS_DIV)
   ) dut (
+      .patch_local({M3A_NC{8'd0}}),
+      .patch_strip({CON_NS{8'hff}}), .patch_aes({AES_CH{8'hff}}),
+      .patch_pcie({PCIE_CH{8'hff}}), .patch_lvds({LVDS_CH{8'hff}}),
+      .patch_rx_overrun(), .patch_tx_overrun(),
       .clk(clk), .rst(rst),
       .m3a_rx_bclk_out(m3a_rx_bclk_out), .m3a_rx_fsync_out(m3a_rx_fsync_out),
       .m3a_rx_sd_in(m3a_rx_sd_in),
@@ -437,6 +441,47 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
             dut.u_console.u_xb_to_matrix.g_act[2][0] !==
             ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0))
           $fatal(1, "%s: downstream gains mismatch", line);
+      end else if (line == "ASSERT_DELAY_ON" || line == "ASSERT_DELAY_OFF") begin
+        if (dut.spi_strip_delay[11*(CON_NS-1) +: 11] !==
+            (line == "ASSERT_DELAY_ON" ? 11'd3 : 11'd0))
+          $fatal(1, "chain did not restore or disable strip delay");
+      end else if (line == "ASSERT_STEREO_MAIN") begin
+        if ($signed(dut.u_console.g_main_dsp[0].u_comp.act[0]) !== -524288 ||
+            $signed(dut.u_console.g_main_dsp[1].u_comp.act[0]) !== -524288)
+          $fatal(1, "stereo threshold mismatch at -16 dB Q9.15");
+      end else if (line == "ASSERT_STEREO_THRU") begin
+        if (dut.u_console.bypass_main_comp !== 2'b11)
+          $fatal(1, "partial main bypass");
+      end else if (line == "ASSERT_PATCH") begin
+        if (dut.active_strip[8*(CON_NS-1) +: 8] !== 41 || dut.active_local[8*(WIDE ? 15 : 0) +: 8] !== 3 ||
+            dut.active_aes[8 +: 8] !== 15 || dut.active_pcie[24 +: 8] !== 15 ||
+            dut.active_lvds[24 +: 8] !== 15 || dut.pre_send !== 32'h80000000)
+          $fatal(1, "patch selector mismatch %h %h %h %h %h %h", dut.active_strip,
+                 dut.active_local, dut.active_aes, dut.active_pcie, dut.active_lvds, dut.pre_send);
+        // Tag a real frame at the LVDS adapter and stall the accepted send.
+        force dut.lvds_rx_data = 96'h123456_000000_000000_000000;
+        force dut.lvds_rx_valid = 1;
+        guard = 0;
+        while (guard < 20000 && !(dut.u_console.s_out_valid === 1'b1 &&
+               dut.u_console.send_data[24*(CON_NS-1) +: 24] === 24'h123456)) begin
+          @(negedge clk);
+          guard++;
+        end
+        release dut.lvds_rx_data;
+        release dut.lvds_rx_valid;
+        if (guard == 20000 || dut.u_console.s_out[24*(CON_NS-1) +: 24] === 24'h123456)
+          $fatal(1, "missing pre-DSP sample or post-DSP alias");
+        force dut.u_console.s_out_ready = 0;
+        repeat (3) begin
+          @(negedge clk);
+          if (dut.u_console.s_out_valid !== 1'b1 ||
+              dut.u_console.send_data[24*(CON_NS-1) +: 24] !== 24'h123456)
+            $fatal(1, "pre-DSP sample lost under stall");
+        end
+        release dut.u_console.s_out_ready;
+      end else if (line == "ASSERT_RELEASE") begin
+        if (dut.patch_active !== {192{9'h100}} || dut.pre_send !== 0)
+          $fatal(1, "scene failed to release board selectors");
       end else if (line == "ASSERT_SURF_PING") begin
         if (dut.last_ping_seq !== 4'd1 || !seen_oneshot ||
             pdc_ping_mute[0] !== 1'b1 || pdc_ping_busy[0] !== 1'b1)

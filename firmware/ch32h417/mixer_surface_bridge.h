@@ -42,6 +42,7 @@ typedef struct {
 
 typedef struct {
     msb_channel_t strip[DCG_MAX_STRIPS], bus[DCG_MAX_BUSES], main;
+    uint16_t patch[6][32]; /* 255 mute, 256 use board map */
     uint32_t bypass[4][3];
     uint32_t bus_main[DCG_MAX_BUSES][2], main_matrix[2][8];
 } msb_dsp_t;
@@ -51,6 +52,7 @@ typedef struct {
     dcg_ctx_t         graph;
     dcg_ctx_t         candidate; /* Keep scene validation off the ISR stack. */
     uint32_t          queued_routes[DCG_MAX_STRIPS][DCG_MAX_BUSES];
+    uint8_t           ports[4]; /* local, AES67, PCIe, LVDS */
     uint8_t           mains, matrices, desc_base, mask_features;
     dfl_target_t      target;
     uint8_t           previous_pairs;

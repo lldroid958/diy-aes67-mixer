@@ -138,12 +138,13 @@ read_verilog -sv [file join $rtl ptp_vcxo_pi_servo.sv]
 read_verilog -sv [file join $rtl pcie_insert_wrapper.sv]
 read_verilog -sv [file join $rtl pcie_xdma_shim.sv]
 read_verilog -sv [file join $rtl lvds_expansion_link.sv]
+read_verilog -sv [file join $rtl audio_patch_port.sv]
 read_verilog -sv [file join $rtl mixer_fpga_top.sv]
 set_property include_dirs $rtl [current_fileset]
 
 set top mixer_fpga_top
 set generics [list \
-    M3A_NUM_CHANNELS=$m3a_nc \
+    PATCH_ENABLE=1 M3A_NUM_CHANNELS=$m3a_nc \
     FS_HZ=$fs_hz \
     M3A_RAMP_SAMPLES=$ramp \
     STRIP_DELAY_ENABLE=1 CONSOLE_N_STRIPS=$m3a_nc \

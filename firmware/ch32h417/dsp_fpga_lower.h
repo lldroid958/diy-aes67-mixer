@@ -321,6 +321,7 @@ dfl_status_t dfl_batch_push_route_commit(dfl_batch_t *batch);
 dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint8_t chan,
                                           const dfl_insert_cfg_t *cfg);
+dfl_status_t dfl_batch_push_strip_delay(dfl_batch_t *batch, uint8_t strip, uint16_t delay);
 dfl_status_t dfl_batch_push_bypass_mask(dfl_batch_t *batch, dfl_stage_t stage,
                                         uint8_t kind, uint32_t mask);
 dfl_status_t dfl_batch_push_insert_bypass(dfl_batch_t *batch, dfl_stage_t stage,

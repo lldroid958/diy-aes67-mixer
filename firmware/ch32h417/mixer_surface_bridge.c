@@ -87,7 +87,7 @@ dcg_status_t msb_probe_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *ap
         dfl_decode_pdc_caps(w, &pdc) != DFL_OK ||
         !telemetry(app, DFL_SPI_REG_DESC_CAPS, &desc)) return DCG_ERR_PROTO;
     if (pdc.abi_version != DFL_TOP_ABI_VERSION || pdc.num_regs != app->cfg.spi_bank_words ||
-        (desc & 0xffff00fdu) != 1u || (desc >> 8) < 3u ||
+        (desc & 0xffff00f9u) != 1u || (desc >> 8) < 3u ||
         (desc >> 8) + 2u > pdc.num_regs) return DCG_ERR_ARG;
     caps.strip_count = top.n_strips;
     caps.bus_count = top.n_buses;
@@ -96,7 +96,7 @@ dcg_status_t msb_probe_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *ap
     if (st != DCG_OK) return st;
     msb->desc_base = (uint8_t)(desc >> 8);
     msb->previous_pairs = (pdc.num_regs - msb->desc_base) / 2u;
-    msb->mask_features = (uint8_t)(desc & 2u);
+    msb->mask_features = (uint8_t)(desc & 6u);
     msb->target = DFL_TARGET_CONSOLE_WIDE;
     return DCG_OK;
 }
@@ -206,7 +206,7 @@ static dcg_status_t apply_bypass(mixer_surface_bridge_t *msb, uint16_t id,
     uint32_t bit, mask;
     dcg_status_t st;
     dfl_batch_t batch;
-    if (!msb->mask_features || stage > DFL_STAGE_MATRIX || index < 1u ||
+    if (!(msb->mask_features & 2u) || stage > DFL_STAGE_MATRIX || index < 1u ||
         index > limits[stage] || value > 1u) return DCG_ERR_ARG;
     bit = UINT32_C(1) << (index - 1u);
     mask = (msb->dsp.bypass[stage][kind] & ~bit) | (value ? bit : 0u);
@@ -222,6 +222,55 @@ static dcg_status_t apply_bypass(mixer_surface_bridge_t *msb, uint16_t id,
     return st;
 }
 
+static dcg_status_t lower_delays(mixer_surface_bridge_t *msb, const dcg_ctx_t *graph,
+                                 dfl_batch_t *batch)
+{
+    uint8_t i;
+    for (i = 0; i < graph->caps.strip_count; ++i) {
+        uint16_t delay = graph->strips[i].manual_delay_samples;
+        if (msb->graph.strips[i].manual_delay_samples == delay) continue;
+        if (!(msb->mask_features & 4u) ||
+            dfl_batch_push_strip_delay(batch, i, delay) != DFL_OK) return DCG_ERR_BOUNDS;
+    }
+    return DCG_OK;
+}
+
+void msb_arm_ping(mixer_surface_bridge_t *msb, uint8_t enabled)
+{
+    if (msb) msb->ping_armed = enabled != 0u;
+}
+
+static dcg_status_t apply_ping(mixer_surface_bridge_t *msb, const uint8_t *p, uint16_t epoch)
+{
+    uint32_t status, flags;
+    dfl_batch_t batch;
+    uint16_t bit;
+    dcg_status_t st;
+    /* Only the post-matrix engine has a physical send/return pair. */
+    if (!msb->fs_hz || p[2] != CSM_SCOPE_MATRIX || !p[3] || p[3] > msb->matrices ||
+        p[4] || p[5] || p[6] || p[7] || p[8] || p[9] > 1u ||
+        (p[9] && !msb->ping_armed) || epoch != msb->graph.scene_epoch)
+        return DCG_ERR_ARG;
+    if (msb->app->spi.state != MCA_SPI_IDLE || msb->app->spi.epoch_dirty ||
+        msb->app->spi.dirty_mask || msb->app->spi.explicit_commit_pending)
+        return DCG_ERR_BOUNDS;
+    bit = (uint16_t)(1u << (p[3] - 1u));
+    if (!telemetry(msb->app, DFL_SPI_REG_INS_STATUS, &status) ||
+        !telemetry(msb->app, DFL_SPI_REG_PDC_PING_FL0, &flags)) return DCG_ERR_PROTO;
+    if ((status & (1u << 9)) || (p[9] && (flags & bit))) return DCG_ERR_BOUNDS;
+    dfl_batch_reset(&batch);
+    if (dfl_batch_push_pdc_ping_cmd(&batch, p[9] ? bit : 0, p[9] ? 0 : bit,
+            dfl_next_oneshot_seq((uint8_t)(status >> 24))) != DFL_OK)
+        return DCG_ERR_ARG;
+    msb->candidate = msb->graph;
+    st = enqueue(msb, &batch, dcg_commit(&msb->candidate));
+    if (st == DCG_OK) {
+        msb->graph.scene_epoch = msb->candidate.scene_epoch;
+        msb->ping_armed = 0u;
+    }
+    return st;
+}
+
 static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
 {
     uint16_t id = get_be16(p);
@@ -233,6 +282,20 @@ static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
     dfl_batch_t batch;
     dcg_status_t st;
 
+    if (id == 0x0401u) {
+        if (!(msb->mask_features & 4u) || p[5] || raw % 10000u ||
+            raw / 10000u > DCG_MAX_DELAY_SAMPLES ||
+            csm_instance_ok(meta, scope, index, band) != CSM_OK) return DCG_ERR_ARG;
+        msb->candidate = msb->graph;
+        st = dcg_set_manual_delay(&msb->candidate, index - 1u, raw / 10000u);
+        if (st != DCG_OK) return st;
+        dfl_batch_reset(&batch);
+        st = lower_delays(msb, &msb->candidate, &batch);
+        if (st != DCG_OK) return st;
+        st = enqueue(msb, &batch, dcg_commit(&msb->candidate));
+        if (st == DCG_OK) msb->graph = msb->candidate;
+        return st;
+    }
     if (!p[5] && !band && (id == 0x0205u || id == 0x0309u || id == 0x0402u))
         return apply_bypass(msb, id, scope, index, raw);
     if (!msb->fs_hz || p[5] || index > DCG_MAX_STRIPS ||
@@ -338,6 +401,7 @@ static dcg_status_t stage_routes(mixer_surface_bridge_t *msb, const dcg_ctx_t *g
     uint8_t src, dst;
     dcg_status_t st;
     dfl_batch_reset(&batch);
+    if (lower_delays(msb, graph, &batch) != DCG_OK) return DCG_ERR_BOUNDS;
     if (scene && msb->fs_hz) {
         for (src = 0; src < 4; ++src) {
             for (dst = 0; dst < 3; ++dst) {
@@ -461,8 +525,10 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
         st = dcg_surf_encode_ack(hdr.seq, hdr.seq, result, msb->graph.scene_epoch,
                                  reply, sizeof(reply), &reply_len);
     } else if (hdr.msg_type == DCG_SURF_PARAM_SET) {
-        dcg_status_t result = hdr.payload_len == 10u ?
-            apply_param(msb, data + DCG_SURF_HDR_BYTES) : DCG_ERR_PROTO;
+        dcg_status_t result = DCG_ERR_PROTO;
+        if (hdr.payload_len == 10u)
+            result = get_be16(payload) == 0x0403u ?
+                     apply_ping(msb, payload, hdr.scene_epoch) : apply_param(msb, payload);
         st = dcg_surf_encode_ack(hdr.seq, hdr.seq, result, msb->graph.scene_epoch,
                                  reply, sizeof(reply), &reply_len);
     } else if (hdr.msg_type == DCG_SURF_SCENE_RECALL) {

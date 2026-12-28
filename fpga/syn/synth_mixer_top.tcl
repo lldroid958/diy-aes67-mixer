@@ -125,8 +125,8 @@ read_verilog -sv [file join $rtl biquad_cascade_5band.sv]
 read_verilog -sv [file join $rtl compressor_core.sv]
 read_verilog -sv [file join $rtl tdm_crossbar_router.sv]
 read_verilog -sv [file join $rtl insert_tap_router.sv]
-read_verilog -sv [file join $rtl mixer_console_engine.sv]
 read_verilog -sv [file join $rtl pdc_delay_and_ping.sv]
+read_verilog -sv [file join $rtl mixer_console_engine.sv]
 read_verilog -sv [file join $rtl tdm8_i2s_framer.sv]
 read_verilog -sv [file join $rtl atomic_ctrl_regbank.sv]
 read_verilog -sv [file join $rtl unit_failover_crossfader.sv]
@@ -146,7 +146,7 @@ set generics [list \
     M3A_NUM_CHANNELS=$m3a_nc \
     FS_HZ=$fs_hz \
     M3A_RAMP_SAMPLES=$ramp \
-    CONSOLE_N_STRIPS=$m3a_nc \
+    STRIP_DELAY_ENABLE=1 CONSOLE_N_STRIPS=$m3a_nc \
     CONSOLE_N_BUSES=$bus_nc \
     CONSOLE_N_MAIN=$main_nc \
     CONSOLE_N_MATRIX=$mtx_nc \

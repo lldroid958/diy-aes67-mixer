@@ -49,3 +49,22 @@ when odd. Software resets alone cannot reconstruct DSP coefficients or
 routes retained by a running FPGA. The first image clears unused
 descriptors but does not reset leaf state. Recovery from an uncoordinated
 reset requires reinitializing the devices together.
+
+## Strip alignment delay
+
+DESC_CAPS bit 2 signals a separate strip alignment instance. In sub-opcode 7
+kind 3, bits 12 through 8 give the zero-based strip, stage must be zero, and
+the low word gives the manual delay in samples. The limit is the locked
+delay.manual_samples metadata maximum. SURF ID 0x0401 uses one-based strip
+indices and the standard fixed-point scale. Non-integral values are rejected.
+
+The production flow enables this block after compression and before the
+post-DSP insert. It reuses pdc_delay_and_ping with automatic compensation
+and ping disabled. The output slot is reserved from input acceptance until
+the post-insert handshake. The existing dual-tap crossfade and clamp rules
+apply. No extra sample of delay is requested at zero. The default standalone
+engine retains its original pipeline when STRIP_DELAY_ENABLE is zero.
+
+This adds a second alignment memory and pipeline to the production flow.
+Physical capacity and timing are PENDING_MEASUREMENT. Review synthesis
+utilization, RAM inference and sample throughput before enabling on hardware.

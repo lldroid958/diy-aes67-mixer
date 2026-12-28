@@ -121,7 +121,7 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
   wire [15:0] drop_conflict_cnt;
 
   mixer_fpga_top #(
-      .M3A_NUM_CHANNELS(M3A_NC), .FS_HZ(48000), .M3A_RAMP_SAMPLES(M3A_RAMP),
+      .STRIP_DELAY_ENABLE(WIDE), .M3A_NUM_CHANNELS(M3A_NC), .FS_HZ(48000), .M3A_RAMP_SAMPLES(M3A_RAMP),
       .M3A_XFADE_SHIFT(2), .M3A_HB_TIMEOUT_CYCLES(M3A_HB_TO),
       .M3A_RECOVER_HOLD_SAMPLES(8), .M3A_CLK_PER_BCLK(M3A_CPB),
       .M3A_NUM_REGS(M3A_REGS), .M3A_EPOCH_W(M3A_EPOCH_W), .SPI_MAX_WORDS(16),
@@ -257,6 +257,37 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
   );
 
   if (WIDE) begin : g_check_wide
+    initial begin
+      wait (rst == 0);
+      wait (dut.u_console.g_strip_delay.u_align.cur_delay_q[31] === 11'd3);
+      if (dut.u_console.g_strip_delay.u_align.cur_delay_q[0] !== 0)
+        $fatal(1, "strip delay alias");
+      // Inject a single sample immediately after compression. Count accepted
+      // frames, including a stall at the post-insert boundary.
+      for (integer n = 0; n < 4; n++) begin
+        @(negedge clk);
+        if (n == 0) force dut.u_console.s_cp_pack = {24'h345678, 744'd0};
+        else force dut.u_console.s_cp_pack = 768'd0;
+        do @(posedge clk); while (!dut.u_console.g_strip_delay.take);
+        @(negedge clk);
+        release dut.u_console.s_cp_pack;
+        if (n == 3) force dut.u_console.s_post_ready = 0;
+        wait (dut.u_console.s_post_valid === 1'b1);
+        @(negedge clk);
+        if (dut.u_console.s_post_data[31*24 +: 24] !== (n == 3 ? 24'h345678 : 24'd0))
+          $fatal(1, "wrong strip delay at accepted frame %0d", n);
+        if (n == 3) begin
+          repeat (3) begin
+            @(negedge clk);
+            if (!dut.u_console.s_post_valid || dut.u_console.strip_accept ||
+                dut.u_console.s_post_data[31*24 +: 24] !== 24'h345678)
+              $fatal(1, "strip delay changed under backpressure");
+          end
+          release dut.u_console.s_post_ready;
+        end
+      end
+      $display("WIDE_DELAY_ACTIVE");
+    end
     initial begin
       wait (rst == 0);
       wait (dut.u_console.u_xb_strip_to_bus.g_act[17][31] === 32'h40000000);
@@ -406,6 +437,10 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
             dut.u_console.u_xb_to_matrix.g_act[2][0] !==
             ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0))
           $fatal(1, "%s: downstream gains mismatch", line);
+      end else if (line == "ASSERT_SURF_PING") begin
+        if (dut.last_ping_seq !== 4'd1 || !seen_oneshot ||
+            pdc_ping_mute[0] !== 1'b1 || pdc_ping_busy[0] !== 1'b1)
+          $fatal(1, "soundcheck ping dispatch failed");
       end else if (line == "ASSERT_WIDE_BYPASS") begin
         if (dut.eff_bypass_strip_eq !== 32'h80000000)
           $fatal(1, "strip 32 EQ bypass failed");

@@ -54,6 +54,7 @@ typedef struct {
     uint8_t           mains, matrices, desc_base, mask_features;
     dfl_target_t      target;
     uint8_t           previous_pairs;
+    uint8_t           ping_armed; /* one explicit soundcheck action, never saved */
     uint32_t          fs_hz;
     msb_dsp_t         dsp, scene_dsp[MSB_MAX_SCENES];
     dcg_scene_t       scenes[MSB_MAX_SCENES];
@@ -68,6 +69,9 @@ dcg_status_t msb_init(mixer_surface_bridge_t *msb,
                       mixer_ctrl_app_t *app,
                       const dcg_caps_t *caps,
                       uint16_t surf_udp_port);
+
+/* Local soundcheck control. A successful start consumes the arm. */
+void msb_arm_ping(mixer_surface_bridge_t *msb, uint8_t enabled);
 
 /* Probe the connected console before accepting control traffic. */
 dcg_status_t msb_probe_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app,

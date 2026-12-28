@@ -392,8 +392,22 @@ static void test_telem_decoders(void)
     printf("  ECO-006 telemetry read headers & 6 decoders: ok\n");
 }
 
+static void test_extended_addresses(void)
+{
+    dfl_batch_t b;
+    dfl_batch_reset(&b);
+    CHECK(dfl_batch_push_route_stage(&b, DFL_TARGET_MIXER_FPGA_TOP,
+          DFL_STAGE_STRIP, 16, 0, 0) == DFL_ERR_ARG);
+    CHECK(dfl_batch_push_route_stage(&b, DFL_TARGET_CONSOLE_WIDE,
+          DFL_STAGE_STRIP, 32, 0, 0) == DFL_ERR_ARG);
+    CHECK(dfl_batch_push_route_stage(&b, DFL_TARGET_CONSOLE_WIDE,
+          DFL_STAGE_STRIP, 31, 17, DCG_Q230_UNITY) == DFL_OK);
+    CHECK(b.count == 1 && b.desc[0].hi == 0x8c01e058u);
+}
+
 int main(void)
 {
+    test_extended_addresses();
     printf("test_dsp_fpga_lower:\n");
     test_svf_bit_exact_golden();
     test_comp_bit_exact_golden();

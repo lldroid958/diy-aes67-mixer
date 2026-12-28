@@ -138,6 +138,7 @@ module mixer_fpga_top #(
     parameter int unsigned LVDS_CRC_ERR_LIMIT       = 3,
     parameter int unsigned LVDS_RX_TIMEOUT_CYC      = 2 * LVDS_FRAME_SYMS * LVDS_SYM_DIV,
     parameter int unsigned STRIP_DELAY_ENABLE = 0,
+    parameter int unsigned PATCH_ENABLE = 0,
     // Derived boundary widths (do not override)
     parameter int unsigned CON_MAX_SB               = (CONSOLE_N_STRIPS > CONSOLE_N_BUSES) ? CONSOLE_N_STRIPS : CONSOLE_N_BUSES,
     parameter int unsigned CON_MAX_SM               = (CON_MAX_SB > CONSOLE_N_MAIN) ? CON_MAX_SB : CONSOLE_N_MAIN,
@@ -465,7 +466,13 @@ module mixer_fpga_top #(
     output wire logic [CNT_W-1:0]                     lvds_crc_err_cnt,
     output wire logic [CNT_W-1:0]                     lvds_sync_loss_cnt,
     output wire logic [CNT_W-1:0]                     lvds_tx_underrun_cnt,
-    output wire logic [CNT_W-1:0]                     lvds_rx_overrun_cnt
+    output wire logic [CNT_W-1:0]                     lvds_rx_overrun_cnt,
+    input wire [8*CONSOLE_N_STRIPS-1:0] patch_strip,
+    input wire [8*M3A_NUM_CHANNELS-1:0] patch_local,
+    input wire [8*AES67_N_CH-1:0] patch_aes,
+    input wire [8*PCIE_N_CH-1:0] patch_pcie,
+    input wire [8*LVDS_N_CH-1:0] patch_lvds,
+    output wire [2:0] patch_rx_overrun, patch_tx_overrun
 );
 
   // ---- local constants & parameter guards ------------------------------------
@@ -498,7 +505,10 @@ module mixer_fpga_top #(
   localparam logic [1:0] P2RX_CPU_PAY = 2'd3;
 
   generate
-    if ((M3A_NUM_REGS < 8) || (M3A_NUM_REGS > 128) ||
+    if ((PATCH_ENABLE > 1) ||
+        (PATCH_ENABLE && ((M3A_NUM_CHANNELS + AES67_N_CH + PCIE_N_CH + LVDS_N_CH > 255) ||
+                          (CONSOLE_N_MATRIX > 255))) ||
+        (M3A_NUM_REGS < 8) || (M3A_NUM_REGS > 128) ||
         (M3A_NUM_REGS < (M3A_DESC_BASE + 2)) ||
         (CONSOLE_COEFF_FRAC != 33) ||
         (PDC_DELAY_W > 11) ||
@@ -949,7 +959,8 @@ module mixer_fpga_top #(
   );
 
   // Bounds-safe RX-to-console packing & LIVE_CTRL bypass OR
-  wire logic [CONSOLE_N_STRIPS*24-1:0] con_x_in;
+  wire logic [CONSOLE_N_STRIPS*24-1:0] con_x_in, local_in;
+  wire logic console_valid, console_ready;
   wire logic [CONSOLE_N_STRIPS-1:0]    eff_bypass_strip_eq;
   wire logic [CONSOLE_N_STRIPS-1:0]    eff_bypass_strip_comp;
   wire logic [CONSOLE_N_STRIPS*5-1:0]  eff_bypass_strip_band;
@@ -957,9 +968,9 @@ module mixer_fpga_top #(
   generate
     for (genvar c = 0; c < CONSOLE_N_STRIPS; c = c + 1) begin : g_con_in
       if (c < M3A_NUM_CHANNELS) begin : g_rx_map
-        assign con_x_in[c*24 +: 24] = rx_frame[c*24 +: 24];
+        assign local_in[c*24 +: 24] = rx_frame[c*24 +: 24];
       end else begin : g_rx_zero
-        assign con_x_in[c*24 +: 24] = 24'd0;
+        assign local_in[c*24 +: 24] = 24'd0;
       end
 
       if ((c < M3A_NUM_CHANNELS) && (c < 8)) begin : g_byp_map
@@ -1002,8 +1013,8 @@ module mixer_fpga_top #(
       .clk(clk),
       .rst(rst),
       .x_in(con_x_in),
-      .x_valid(rx_v),
-      .x_ready(rx_r),
+      .x_valid(console_valid),
+      .x_ready(console_ready),
       .matrix_out(mtx_out),
       .matrix_valid(mtx_valid),
       .matrix_ready(mtx_ready),
@@ -1337,13 +1348,73 @@ module mixer_fpga_top #(
   // Unit B primary / local console+PDC backup failover crossfader bank
   wire logic [M3A_NUM_CHANNELS*24-1:0] xf_bak_frame;
   wire logic [M3A_NUM_CHANNELS*24-1:0] xf_frame;
+  // Capture the whole selected frame together. An occupied input register
+  // holds samples and selectors stable through downstream backpressure.
+  localparam int PATCH_SOURCES = M3A_NUM_CHANNELS + AES67_N_CH + PCIE_N_CH + LVDS_N_CH;
+  logic [24*CONSOLE_N_STRIPS-1:0] selected_frame;
+  logic selected_valid;
+  assign rx_r = PATCH_ENABLE ? (!selected_valid || console_ready) : console_ready;
+  assign con_x_in = PATCH_ENABLE ? selected_frame : local_in;
+  assign console_valid = PATCH_ENABLE ? selected_valid : rx_v;
+  wire patch_take = PATCH_ENABLE && rx_v && rx_r;
+  wire patch_send = PATCH_ENABLE && out_valid && tx_ready;
+  wire [24*AES67_N_CH-1:0] aes_samples, aes_send;
+  wire aes_valid, aes_ready;
+  assign aes67_tx_audio_ready = PATCH_ENABLE ? 1'b0 : aes_ready;
+  audio_patch_port #(.N(AES67_N_CH), .SOURCES(M3A_NUM_CHANNELS)) u_patch_aes (
+      .clk(clk), .rst(rst), .take(patch_take), .rx_valid(PATCH_ENABLE && aes67_rx_audio_valid),
+      .rx_data(aes67_rx_audio_data), .samples(aes_samples), .mix(xf_frame),
+      .select_out(patch_aes), .send(patch_send), .tx_ready(aes_ready),
+      .tx_valid(aes_valid), .tx_data(aes_send),
+      .rx_overrun(patch_rx_overrun[0]), .tx_overrun(patch_tx_overrun[0])
+  );
+  wire [24*PCIE_N_CH-1:0] pcie_samples, pcie_send;
+  wire pcie_valid, pcie_ready;
+  assign pcie_x_ready = PATCH_ENABLE ? 1'b0 : pcie_ready;
+  audio_patch_port #(.N(PCIE_N_CH), .SOURCES(M3A_NUM_CHANNELS)) u_patch_pcie (
+      .clk(clk), .rst(rst), .take(patch_take), .rx_valid(PATCH_ENABLE && pcie_y_valid),
+      .rx_data(pcie_y_out), .samples(pcie_samples), .mix(xf_frame),
+      .select_out(patch_pcie), .send(patch_send), .tx_ready(pcie_ready),
+      .tx_valid(pcie_valid), .tx_data(pcie_send),
+      .rx_overrun(patch_rx_overrun[1]), .tx_overrun(patch_tx_overrun[1])
+  );
+  wire [24*LVDS_N_CH-1:0] lvds_samples, lvds_send;
+  wire lvds_valid, lvds_ready;
+  assign lvds_tx_ready = PATCH_ENABLE ? 1'b0 : lvds_ready;
+  audio_patch_port #(.N(LVDS_N_CH), .SOURCES(M3A_NUM_CHANNELS)) u_patch_lvds (
+      .clk(clk), .rst(rst), .take(patch_take), .rx_valid(PATCH_ENABLE && lvds_rx_valid),
+      .rx_data(lvds_rx_data), .samples(lvds_samples), .mix(xf_frame),
+      .select_out(patch_lvds), .send(patch_send), .tx_ready(lvds_ready),
+      .tx_valid(lvds_valid), .tx_data(lvds_send),
+      .rx_overrun(patch_rx_overrun[2]), .tx_overrun(patch_tx_overrun[2])
+  );
+
+  wire [24*PATCH_SOURCES-1:0] patch_sources = {lvds_samples, pcie_samples, aes_samples, rx_frame};
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      selected_valid <= 0;
+      selected_frame <= '0;
+    end else if (PATCH_ENABLE && rx_r) begin
+      selected_valid <= rx_v;
+      if (rx_v) begin
+        for (int i = 0; i < CONSOLE_N_STRIPS; i++) begin
+          selected_frame[24*i +: 24] <= (patch_strip[8*i +: 8] < PATCH_SOURCES)
+              ? patch_sources[24*patch_strip[8*i +: 8] +: 24] : 24'd0;
+        end
+      end
+    end
+  end
   wire logic [M3A_NUM_CHANNELS-1:0]    xf_active;
   wire logic [M3A_NUM_CHANNELS-1:0]    xf_fault;
   wire logic [M3A_XFADE_SHIFT:0]       xf_pos_bus [0:M3A_NUM_CHANNELS-1];
 
   generate
     for (genvar c = 0; c < M3A_NUM_CHANNELS; c = c + 1) begin : g_xfade
-      if (c < CONSOLE_N_MATRIX) begin : g_bak_map
+      if (PATCH_ENABLE) begin : g_patch_local
+        wire [7:0] sel = patch_local[8*c +: 8];
+        assign xf_bak_frame[c*24 +: 24] = (sel < CONSOLE_N_MATRIX)
+            ? pdc_audio_out[sel*24 +: 24] : 24'd0;
+      end else if (c < CONSOLE_N_MATRIX) begin : g_bak_map
         assign xf_bak_frame[c*24 +: 24] = pdc_audio_out[c*24 +: 24];
       end else begin : g_bak_zero
         assign xf_bak_frame[c*24 +: 24] = 24'd0;
@@ -1433,9 +1504,9 @@ module mixer_fpga_top #(
       .cfg_rx_en(cfg_aes67_rx_en),
       .cfg_rx_flush(cfg_aes67_rx_flush),
       .cfg_jb_depth_pkts(cfg_aes67_jb_depth_pkts),
-      .tx_audio_valid(aes67_tx_audio_valid),
-      .tx_audio_ready(aes67_tx_audio_ready),
-      .tx_audio_data(aes67_tx_audio_data),
+      .tx_audio_valid(PATCH_ENABLE ? aes_valid : aes67_tx_audio_valid),
+      .tx_audio_ready(aes_ready),
+      .tx_audio_data(PATCH_ENABLE ? aes_send : aes67_tx_audio_data),
       .tx_axis_tdata(aes_tx_tdata),
       .tx_axis_tvalid(aes_tx_tvalid),
       .tx_axis_tready(aes_tx_tready),
@@ -1933,13 +2004,13 @@ module mixer_fpga_top #(
   ) u_pcie_insert (
       .clk(clk),
       .rst(rst),
-      .x_in(pcie_x_in),
-      .x_valid(pcie_x_valid),
-      .x_ready(pcie_x_ready),
+      .x_in(PATCH_ENABLE ? pcie_send : pcie_x_in),
+      .x_valid(PATCH_ENABLE ? pcie_valid : pcie_x_valid),
+      .x_ready(pcie_ready),
       .y_out(pcie_y_out),
       .sat_flag(pcie_sat_flag),
       .y_valid(pcie_y_valid),
-      .y_ready(pcie_y_ready),
+      .y_ready(PATCH_ENABLE ? 1'b1 : pcie_y_ready),
       .dma_tx_data(dma_tx_data),
       .dma_tx_smp(dma_tx_smp),
       .dma_tx_blk(dma_tx_blk),
@@ -2035,12 +2106,12 @@ module mixer_fpga_top #(
       .rst(rst),
       .prsnt_n(lvds_prsnt_n),
       .tx_cap_flags(lvds_tx_cap_flags),
-      .tx_data(lvds_tx_data),
-      .tx_valid(lvds_tx_valid),
-      .tx_ready(lvds_tx_ready),
+      .tx_data(PATCH_ENABLE ? lvds_send : lvds_tx_data),
+      .tx_valid(PATCH_ENABLE ? lvds_valid : lvds_tx_valid),
+      .tx_ready(lvds_ready),
       .rx_data(lvds_rx_data),
       .rx_valid(lvds_rx_valid),
-      .rx_ready(lvds_rx_ready),
+      .rx_ready(PATCH_ENABLE ? 1'b1 : lvds_rx_ready),
       .tx_lane_data(lvds_tx_lane_data),
       .tx_sym_tick(lvds_tx_sym_tick),
       .tx_oe(lvds_tx_oe),

@@ -154,7 +154,7 @@ def _find_tool(name: str, env: dict[str, str]) -> str:
     raise FileNotFoundError(f"Required tool '{name}' not found on PATH")
 
 
-def run_icarus_smoke() -> subprocess.CompletedProcess[str]:
+def run_icarus_smoke(patch=False) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     iverilog = _find_tool("iverilog", env)
     vvp = _find_tool("vvp", env)
@@ -177,6 +177,8 @@ def run_icarus_smoke() -> subprocess.CompletedProcess[str]:
         *[str(p) for p in rtl_files],
         str(TB_FILE),
     ]
+    if patch:
+        compile_cmd[1:1] = ["-Ptb_mixer_fpga_top.PATCH_TEST=1"]
     comp = subprocess.run(compile_cmd, cwd=REPO_ROOT, env=env, text=True, capture_output=True)
     if comp.returncode != 0:
         raise RuntimeError(
@@ -206,7 +208,7 @@ def run_icarus_smoke() -> subprocess.CompletedProcess[str]:
         )
 
     sim = subprocess.run([vvp, str(vvp_out)], cwd=REPO_ROOT, env=env, text=True, capture_output=True)
-    (BUILD_DIR / "tb_mixer_fpga_top.log").write_text(sim.stdout + sim.stderr, encoding="utf-8")
+    (BUILD_DIR / ("tb_patch.log" if patch else "tb_mixer_fpga_top.log")).write_text(sim.stdout + sim.stderr, encoding="utf-8")
     if sim.returncode != 0 or "TB_MIXER_FPGA_TOP: PASS" not in sim.stdout:
         raise RuntimeError(
             f"vvp smoke test failed (rc={sim.returncode}):\nSTDOUT:\n{sim.stdout}\nSTDERR:\n{sim.stderr}"
@@ -320,6 +322,7 @@ class TestMixerFpgaTopIcarus(unittest.TestCase):
             self.skipTest("iverilog/vvp not on PATH")
         sim = run_icarus_smoke()
         self.assertIn("TB_MIXER_FPGA_TOP: PASS", sim.stdout)
+        self.assertIn("PASS (frame patch)", run_icarus_smoke(patch=True).stdout)
 
 
 def main() -> int:

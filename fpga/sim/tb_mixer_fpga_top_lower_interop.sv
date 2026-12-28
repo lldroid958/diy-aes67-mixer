@@ -437,6 +437,10 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
             dut.u_console.u_xb_to_matrix.g_act[2][0] !==
             ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0))
           $fatal(1, "%s: downstream gains mismatch", line);
+      end else if (line == "ASSERT_SURF_PING") begin
+        if (dut.last_ping_seq !== 4'd1 || !seen_oneshot ||
+            pdc_ping_mute[0] !== 1'b1 || pdc_ping_busy[0] !== 1'b1)
+          $fatal(1, "soundcheck ping dispatch failed");
       end else if (line == "ASSERT_WIDE_BYPASS") begin
         if (dut.eff_bypass_strip_eq !== 32'h80000000)
           $fatal(1, "strip 32 EQ bypass failed");

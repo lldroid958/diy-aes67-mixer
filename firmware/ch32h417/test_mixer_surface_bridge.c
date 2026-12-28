@@ -179,6 +179,19 @@ int main(int argc, char **argv)
         CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
         pump_spi(&app, &hw, 16);
         puts("WAITFRAMES 22");
+        CHECK(dcg_surf_encode_param(4u, msb.graph.scene_epoch, 0x0403u,
+                                    CSM_SCOPE_MATRIX, 1u, 0u, 1,
+                                    frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_ARG);
+        msb_arm_ping(&msb, 1);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 16);
+        CHECK(!msb.ping_armed && app.spi.committed_epoch == 5u);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_ARG);
+        puts("ASSERT_SURF_PING");
 #endif
         return 0;
     }

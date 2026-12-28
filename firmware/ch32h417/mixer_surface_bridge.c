@@ -235,6 +235,42 @@ static dcg_status_t lower_delays(mixer_surface_bridge_t *msb, const dcg_ctx_t *g
     return DCG_OK;
 }
 
+void msb_arm_ping(mixer_surface_bridge_t *msb, uint8_t enabled)
+{
+    if (msb) msb->ping_armed = enabled != 0u;
+}
+
+static dcg_status_t apply_ping(mixer_surface_bridge_t *msb, const uint8_t *p, uint16_t epoch)
+{
+    uint32_t status, flags;
+    dfl_batch_t batch;
+    uint16_t bit;
+    dcg_status_t st;
+    /* Only the post-matrix engine has a physical send/return pair. */
+    if (!msb->fs_hz || p[2] != CSM_SCOPE_MATRIX || !p[3] || p[3] > msb->matrices ||
+        p[4] || p[5] || p[6] || p[7] || p[8] || p[9] > 1u ||
+        (p[9] && !msb->ping_armed) || epoch != msb->graph.scene_epoch)
+        return DCG_ERR_ARG;
+    if (msb->app->spi.state != MCA_SPI_IDLE || msb->app->spi.epoch_dirty ||
+        msb->app->spi.dirty_mask || msb->app->spi.explicit_commit_pending)
+        return DCG_ERR_BOUNDS;
+    bit = (uint16_t)(1u << (p[3] - 1u));
+    if (!telemetry(msb->app, DFL_SPI_REG_INS_STATUS, &status) ||
+        !telemetry(msb->app, DFL_SPI_REG_PDC_PING_FL0, &flags)) return DCG_ERR_PROTO;
+    if ((status & (1u << 9)) || (p[9] && (flags & bit))) return DCG_ERR_BOUNDS;
+    dfl_batch_reset(&batch);
+    if (dfl_batch_push_pdc_ping_cmd(&batch, p[9] ? bit : 0, p[9] ? 0 : bit,
+            dfl_next_oneshot_seq((uint8_t)(status >> 24))) != DFL_OK)
+        return DCG_ERR_ARG;
+    msb->candidate = msb->graph;
+    st = enqueue(msb, &batch, dcg_commit(&msb->candidate));
+    if (st == DCG_OK) {
+        msb->graph.scene_epoch = msb->candidate.scene_epoch;
+        msb->ping_armed = 0u;
+    }
+    return st;
+}
+
 static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
 {
     uint16_t id = get_be16(p);
@@ -489,8 +525,10 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
         st = dcg_surf_encode_ack(hdr.seq, hdr.seq, result, msb->graph.scene_epoch,
                                  reply, sizeof(reply), &reply_len);
     } else if (hdr.msg_type == DCG_SURF_PARAM_SET) {
-        dcg_status_t result = hdr.payload_len == 10u ?
-            apply_param(msb, data + DCG_SURF_HDR_BYTES) : DCG_ERR_PROTO;
+        dcg_status_t result = DCG_ERR_PROTO;
+        if (hdr.payload_len == 10u)
+            result = get_be16(payload) == 0x0403u ?
+                     apply_ping(msb, payload, hdr.scene_epoch) : apply_param(msb, payload);
         st = dcg_surf_encode_ack(hdr.seq, hdr.seq, result, msb->graph.scene_epoch,
                                  reply, sizeof(reply), &reply_len);
     } else if (hdr.msg_type == DCG_SURF_SCENE_RECALL) {

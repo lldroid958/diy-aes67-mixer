@@ -251,6 +251,7 @@ mca_status_t mixer_ctrl_spi_stage_pair(mixer_ctrl_app_t *app, uint8_t even_addr,
     if (app == NULL || words == NULL) {
         return MCA_ERR_NULL;
     }
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     if ((even_addr & 1u) != 0u ||
         (unsigned)even_addr + CSM_DESC_WORDS > app->cfg.spi_bank_words) {
         return MCA_ERR_ARG;
@@ -273,6 +274,7 @@ static mca_status_t spi_stage_param_words(mixer_ctrl_app_t *app,
     int lru_clean_slot = -1;
     uint16_t best_lru = 0xFFFFu;
 
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     for (slot = 0u; slot < MCA_SPI_SLOTS; slot++) {
         uint8_t addr = (uint8_t)(slot * CSM_DESC_WORDS);
         uint32_t pair_bits = 3u << addr;
@@ -310,6 +312,7 @@ mca_status_t mixer_ctrl_spi_set_epoch(mixer_ctrl_app_t *app, uint16_t epoch)
         return MCA_ERR_NULL;
     }
     now_ms = read_now_ms(app);
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     app->spi.pending_epoch = epoch;
     app->spi.epoch_dirty = 1u;
     if (app->spi.coalesce_armed == 0u) {
@@ -327,12 +330,36 @@ mca_status_t mixer_ctrl_spi_request_commit(mixer_ctrl_app_t *app)
         return MCA_ERR_NULL;
     }
     now_ms = read_now_ms(app);
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     app->spi.commit_gen++;
     app->spi.explicit_commit_pending = 1u;
     if (app->spi.coalesce_armed == 0u) {
         app->spi.coalesce_armed = 1u;
         app->spi.last_dirty_ms = now_ms;
     }
+    return MCA_OK;
+}
+
+mca_status_t mixer_ctrl_spi_console_image(mixer_ctrl_app_t *app, uint8_t base,
+                                           const uint32_t *words, uint8_t count,
+                                           uint16_t epoch)
+{
+    uint32_t now;
+    uint8_t i;
+    if (!app || !words) return MCA_ERR_NULL;
+    if (!app->spi.console_owned || (count & 1u) ||
+        (unsigned)base + count > app->cfg.spi_bank_words) return MCA_ERR_ARG;
+    if (app->spi.state != MCA_SPI_IDLE || app->spi.dirty_mask ||
+        app->spi.epoch_dirty || app->spi.explicit_commit_pending) return MCA_ERR_BUSY;
+    now = read_now_ms(app);
+    for (i = 0; i < count; ++i)
+        spi_mark_reg_dirty(app, base + i, words[i], now);
+    app->spi.pending_epoch = epoch;
+    app->spi.epoch_dirty = 1u;
+    app->spi.commit_gen++;
+    app->spi.explicit_commit_pending = 1u;
+    app->spi.coalesce_armed = 1u;
+    app->spi.last_dirty_ms = now;
     return MCA_OK;
 }
 
@@ -522,7 +549,7 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
             spi_handle_retry_or_fault(app, st, 0);
             return;
         }
-        if ((status & FPGA_SPI_ST_BUSY) != 0u) {
+        if ((status & (FPGA_SPI_ST_BUSY | FPGA_SPI_ST_COMMIT_PENDING)) != 0u) {
             app->stat_spi_busy_waits++;
             return;
         }
@@ -568,7 +595,7 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
             spi_handle_retry_or_fault(app, st, 0);
             return;
         }
-        if ((status & FPGA_SPI_ST_BUSY) != 0u) {
+        if ((status & (FPGA_SPI_ST_BUSY | FPGA_SPI_ST_COMMIT_PENDING)) != 0u) {
             app->stat_spi_busy_waits++;
             return;
         }
@@ -589,6 +616,18 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
                 app->spi.state = MCA_SPI_CLEAR_ERR;
             }
             return;
+        }
+
+        if (app->spi.console_owned && app->spi.inflight_commit) {
+            uint8_t tx[9] = {0}, rx[9] = {0};
+            uint32_t active;
+            if (fpga_spi_build_read(FPGA_SPI_REG_ACTIVE_EPOCH, 1u, 0u, tx) != FPGA_SPI_OK ||
+                app->transport.spi_xfer(app->transport.user, tx, rx, sizeof(tx)) != 0 ||
+                fpga_spi_parse_read(rx, sizeof(rx), &active, 1u) != FPGA_SPI_OK ||
+                active != app->spi.staged_epoch) {
+                spi_handle_retry_or_fault(app, FPGA_SPI_ERR_PROTO, 0);
+                return;
+            }
         }
 
         /* Confirmed clean completion: retire only unmodified generations. */

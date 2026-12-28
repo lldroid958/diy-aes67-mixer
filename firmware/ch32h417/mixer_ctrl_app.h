@@ -213,6 +213,7 @@ typedef struct {
     uint32_t           commit_gen;
     uint32_t           inflight_commit_gen;
     uint8_t            epoch_dirty;
+    uint8_t            console_owned;
     uint8_t            explicit_commit_pending;
     uint8_t            inflight_commit;
     mca_spi_inflight_t inflight_op;
@@ -343,6 +344,11 @@ int mixer_ctrl_any_error_safe(const mixer_ctrl_app_t *app);
 /* ------------------------------------------------------------------ */
 /* SPI2 shadow register staging & atomic bank-commit control           */
 /* ------------------------------------------------------------------ */
+/* Dedicated console image, including odd descriptor bases. */
+mca_status_t mixer_ctrl_spi_console_image(mixer_ctrl_app_t *app, uint8_t base,
+                                           const uint32_t *words, uint8_t count,
+                                           uint16_t epoch);
+
 mca_status_t mixer_ctrl_spi_stage_pair(mixer_ctrl_app_t *app, uint8_t even_addr,
                                        const uint32_t words[2]);
 mca_status_t mixer_ctrl_spi_set_epoch(mixer_ctrl_app_t *app, uint16_t epoch);

@@ -596,6 +596,8 @@ module mixer_fpga_top #(
   logic [M3A_IDXPW-1:0] replay_idx;
 
   // Persistent SPI control overrides & one-shot command deduplication (ECO-006)
+  logic [31:0] spi_eq_mask [0:3];
+  logic [31:0] spi_comp_mask [0:3];
   logic [CONSOLE_N_STRIPS-1:0]    spi_bypass_strip_ins;
   logic [CONSOLE_N_BUSES-1:0]     spi_bypass_bus_ins;
   logic [CONSOLE_N_MAIN-1:0]      spi_bypass_main_ins;
@@ -637,6 +639,10 @@ module mixer_fpga_top #(
     if (rst) begin
       rp_state             <= RP_IDLE;
       replay_idx           <= {M3A_IDXPW{1'b0}};
+      for (int j = 0; j < 4; j++) begin
+        spi_eq_mask[j] <= 0;
+        spi_comp_mask[j] <= 0;
+      end
       spi_bypass_strip_ins <= {CONSOLE_N_STRIPS{1'b0}};
       spi_bypass_bus_ins   <= {CONSOLE_N_BUSES{1'b0}};
       spi_bypass_main_ins  <= {CONSOLE_N_MAIN{1'b0}};
@@ -673,6 +679,19 @@ module mixer_fpga_top #(
         RP_RUN: begin
           if (d_hi[31] && (d_hi[5:3] == 3'd7)) begin
             case (d_hi[2:0])
+              3'd7: begin // stage bypass masks, advertised by DESC_CAPS[1]
+                case (d_hi[7:6])
+                  2'd0: spi_eq_mask[d_hi[25:24]] <= d_lo;
+                  2'd1: spi_comp_mask[d_hi[25:24]] <= d_lo;
+                  2'd2: case (d_hi[25:24])
+                    2'd0: spi_bypass_strip_ins <= CONSOLE_N_STRIPS'(d_lo);
+                    2'd1: spi_bypass_bus_ins <= CONSOLE_N_BUSES'(d_lo);
+                    2'd2: spi_bypass_main_ins <= CONSOLE_N_MAIN'(d_lo);
+                    2'd3: spi_bypass_mtx_ins <= CONSOLE_N_MATRIX'(d_lo);
+                  endcase
+                  default: ;
+                endcase
+              end
               3'd1: begin // DFL_EXT_INS_BYPASS
                 case (d_hi[25:24])
                   2'd0: for (int k = 0; k < CONSOLE_N_STRIPS; k = k + 1)
@@ -938,11 +957,11 @@ module mixer_fpga_top #(
       end
 
       if ((c < M3A_NUM_CHANNELS) && (c < 8)) begin : g_byp_map
-        assign eff_bypass_strip_eq[c]   = bypass_strip_eq[c]   | live_ctrl[8 + c];
-        assign eff_bypass_strip_comp[c] = bypass_strip_comp[c] | live_ctrl[16 + c];
+        assign eff_bypass_strip_eq[c]   = spi_eq_mask[0][c] | bypass_strip_eq[c]   | live_ctrl[8 + c];
+        assign eff_bypass_strip_comp[c] = spi_comp_mask[0][c] | bypass_strip_comp[c] | live_ctrl[16 + c];
       end else begin : g_byp_ext
-        assign eff_bypass_strip_eq[c]   = bypass_strip_eq[c];
-        assign eff_bypass_strip_comp[c] = bypass_strip_comp[c];
+        assign eff_bypass_strip_eq[c]   = spi_eq_mask[0][c] | bypass_strip_eq[c];
+        assign eff_bypass_strip_comp[c] = spi_comp_mask[0][c] | bypass_strip_comp[c];
       end
 
       if (c < M3A_NUM_CHANNELS) begin : g_band_map
@@ -1004,13 +1023,13 @@ module mixer_fpga_top #(
       .bypass_strip_band(eff_bypass_strip_band),
       .bypass_strip_comp(eff_bypass_strip_comp),
       .bypass_strip_ins(eff_bypass_strip_ins),
-      .bypass_bus_eq(bypass_bus_eq),
+      .bypass_bus_eq(bypass_bus_eq | CONSOLE_N_BUSES'(spi_eq_mask[1])),
       .bypass_bus_band(bypass_bus_band),
-      .bypass_bus_comp(bypass_bus_comp),
+      .bypass_bus_comp(bypass_bus_comp | CONSOLE_N_BUSES'(spi_comp_mask[1])),
       .bypass_bus_ins(eff_bypass_bus_ins),
-      .bypass_main_eq(bypass_main_eq),
+      .bypass_main_eq(bypass_main_eq | CONSOLE_N_MAIN'(spi_eq_mask[2])),
       .bypass_main_band(bypass_main_band),
-      .bypass_main_comp(bypass_main_comp),
+      .bypass_main_comp(bypass_main_comp | CONSOLE_N_MAIN'(spi_comp_mask[2])),
       .bypass_main_ins(eff_bypass_main_ins),
       .bypass_mtx_ins(eff_bypass_mtx_ins),
       .hard_mute(hard_mute),
@@ -1167,7 +1186,7 @@ module mixer_fpga_top #(
       spi_ext_rd_data = {8'(CONSOLE_N_MATRIX), 8'(CONSOLE_N_MAIN),
                          8'(CONSOLE_N_BUSES),  8'(CONSOLE_N_STRIPS)};
     end else if (spi_ext_rd_addr == 8'h8E) begin
-      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), 8'd1};
+      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), 8'd3};
     end else if (spi_ext_rd_addr == 8'h87) begin
       spi_ext_rd_data = {8'h01, 8'(M3A_NUM_REGS), 16'(PDC_MAX_DELAY)};
     end else if (spi_ext_rd_addr == 8'h88) begin

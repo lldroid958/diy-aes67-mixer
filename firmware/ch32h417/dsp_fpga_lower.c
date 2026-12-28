@@ -397,6 +397,19 @@ dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
     return DFL_OK;
 }
 
+dfl_status_t dfl_batch_push_bypass_mask(dfl_batch_t *batch, dfl_stage_t stage,
+                                        uint8_t kind, uint32_t mask)
+{
+    if (!batch) return DFL_ERR_NULL;
+    if ((unsigned)stage > DFL_STAGE_MATRIX || kind > 2u ||
+        (stage == DFL_STAGE_MATRIX && kind != 2u)) return DFL_ERR_ARG;
+    if (batch->count >= DFL_M3A_MAX_DESC) return DFL_ERR_FULL;
+    batch->desc[batch->count].lo = mask;
+    batch->desc[batch->count++].hi = (1u << 31) | ((uint32_t)stage << 24) |
+        ((uint32_t)kind << 6) | (DFL_OP_EXT << 3) | DFL_EXT_BYPASS_MASK;
+    return DFL_OK;
+}
+
 dfl_status_t dfl_batch_push_insert_bypass(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint16_t bypass_mask)
 {

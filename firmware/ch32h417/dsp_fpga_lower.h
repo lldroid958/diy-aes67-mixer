@@ -101,6 +101,7 @@ typedef enum {
     DFL_EXT_PDC_GLOBAL      = 3u,
     DFL_EXT_PDC_CHAN        = 4u,
     DFL_EXT_PDC_PING_THRESH = 5u,
+    DFL_EXT_BYPASS_MASK     = 7u,
     DFL_EXT_PDC_PING_CMD    = 6u   /* one-shot, cmd_seq in d_hi[29:26] */
 } dfl_ext_subop_t;
 
@@ -320,6 +321,8 @@ dfl_status_t dfl_batch_push_route_commit(dfl_batch_t *batch);
 dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint8_t chan,
                                           const dfl_insert_cfg_t *cfg);
+dfl_status_t dfl_batch_push_bypass_mask(dfl_batch_t *batch, dfl_stage_t stage,
+                                        uint8_t kind, uint32_t mask);
 dfl_status_t dfl_batch_push_insert_bypass(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint16_t bypass_mask);
 dfl_status_t dfl_batch_push_insert_fault_clear(dfl_batch_t *batch,

@@ -33,3 +33,19 @@ The Icarus test sends a real CRC-framed write at base 7 to a 32 by 32 top and
 checks active gain for 31 to 17 and absence of an alias at 15 to 1. The
 smaller top verifies base 4 via SPI. Insert and PDC addressing retain ECO-006
 limits. Hardware use and synthesis timing are pending review and measurement.
+
+## Integrated SURF capability extension
+
+Bit 1 of DESC_CAPS advertises full-stage bypass masks under EXT sub-opcode
+7. Bits 7 through 6 of the high descriptor select EQ (0), compressor (1)
+or insert (2). The low word is a channel bitset. The stage field follows
+ECO-006. Bypass is ORed with external controls. A zero bit cannot override
+a hardware bypass request. Matrix supports insert only. A controller must
+not emit this sub-opcode unless the capability bit is set.
+
+After a coordinated reset, probe TOP_CAPS, TOP_PDC_CAPS and DESC_CAPS.
+Reject a depth mismatch and unsupported ABI. Use the reported base even
+when odd. Software resets alone cannot reconstruct DSP coefficients or
+routes retained by a running FPGA. The first image clears unused
+descriptors but does not reset leaf state. Recovery from an uncoordinated
+reset requires reinitializing the devices together.

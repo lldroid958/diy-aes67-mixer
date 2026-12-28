@@ -406,6 +406,9 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
             dut.u_console.u_xb_to_matrix.g_act[2][0] !==
             ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0))
           $fatal(1, "%s: downstream gains mismatch", line);
+      end else if (line == "ASSERT_WIDE_BYPASS") begin
+        if (dut.eff_bypass_strip_eq !== 32'h80000000)
+          $fatal(1, "strip 32 EQ bypass failed");
       end else if (line == "RESET_MON") begin
         seen_oneshot    = 1'b0;
         seen_ins_commit = 1'b0;

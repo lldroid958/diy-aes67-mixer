@@ -38,6 +38,8 @@ dcg_status_t msb_init(mixer_surface_bridge_t *msb,
     }
     memset(msb, 0, sizeof(*msb));
     msb->app = app;
+    msb->desc_base = DFL_M3A_DESC_BASE;
+    msb->target = DFL_TARGET_M3A_SYSTEM_TOP;
     msb->surf_udp_port = (surf_udp_port != 0u) ? surf_udp_port : MSB_DEFAULT_SURF_UDP_PORT;
     st = dcg_init(&msb->graph, caps);
     return st;
@@ -60,6 +62,45 @@ dcg_status_t msb_scene_store(mixer_surface_bridge_t *msb, uint16_t slot)
     return st;
 }
 
+static int telemetry(mixer_ctrl_app_t *app, uint8_t addr, uint32_t *word)
+{
+    uint8_t tx[9] = {0}, rx[9] = {0};
+    return dfl_build_telem_read(addr, app->cfg.spi_bank_words, tx) == DFL_OK &&
+           app->transport.spi_xfer(app->transport.user, tx, rx, sizeof(tx)) == 0 &&
+           fpga_spi_parse_read(rx, sizeof(rx), word, 1u) == FPGA_SPI_OK;
+}
+
+dcg_status_t msb_probe_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app,
+                               uint16_t port, uint32_t fs_hz)
+{
+    dcg_caps_t caps = dcg_caps_v1_pilot();
+    dfl_top_caps_t top;
+    dfl_pdc_caps_t pdc;
+    uint32_t w, desc;
+    dcg_status_t st;
+    if (!msb || !app || !app->transport.spi_xfer) return DCG_ERR_NULL;
+    if (app->spi.state != MCA_SPI_IDLE || app->spi.valid_mask ||
+        app->spi.epoch_dirty || app->spi.explicit_commit_pending) return DCG_ERR_BOUNDS;
+    if (!telemetry(app, DFL_SPI_REG_TOP_CAPS, &w) ||
+        dfl_decode_top_caps(w, &top) != DFL_OK ||
+        !telemetry(app, DFL_SPI_REG_TOP_PDC_CAPS, &w) ||
+        dfl_decode_pdc_caps(w, &pdc) != DFL_OK ||
+        !telemetry(app, DFL_SPI_REG_DESC_CAPS, &desc)) return DCG_ERR_PROTO;
+    if (pdc.abi_version != DFL_TOP_ABI_VERSION || pdc.num_regs != app->cfg.spi_bank_words ||
+        (desc & 0xffff00fdu) != 1u || (desc >> 8) < 3u ||
+        (desc >> 8) + 2u > pdc.num_regs) return DCG_ERR_ARG;
+    caps.strip_count = top.n_strips;
+    caps.bus_count = top.n_buses;
+    caps.pdc_max_samples = pdc.pdc_max_delay;
+    st = msb_init_console(msb, app, &caps, port, fs_hz, top.n_main, top.n_matrix);
+    if (st != DCG_OK) return st;
+    msb->desc_base = (uint8_t)(desc >> 8);
+    msb->previous_pairs = (pdc.num_regs - msb->desc_base) / 2u;
+    msb->mask_features = (uint8_t)(desc & 2u);
+    msb->target = DFL_TARGET_CONSOLE_WIDE;
+    return DCG_OK;
+}
+
 dcg_status_t msb_init_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app,
                               const dcg_caps_t *caps, uint16_t port, uint32_t fs_hz,
                               uint8_t mains, uint8_t matrices)
@@ -68,6 +109,9 @@ dcg_status_t msb_init_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app
     uint32_t word;
     unsigned i, b;
     dcg_status_t st;
+    if (!msb || !app || !caps) return DCG_ERR_NULL;
+    if (app->spi.state != MCA_SPI_IDLE || app->spi.valid_mask ||
+        app->spi.epoch_dirty || app->spi.explicit_commit_pending) return DCG_ERR_BOUNDS;
     if (!mains || mains > 2u || !matrices || matrices > 8u) return DCG_ERR_ARG;
     if (fs_hz != 48000u && fs_hz != 96000u) return DCG_ERR_ARG;
     st = msb_init(msb, app, caps, port);
@@ -82,8 +126,12 @@ dcg_status_t msb_init_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app
             return DCG_ERR_ARG;
         initial.comp[i] = (int32_t)word;
     }
-    for (i = 0; i < 16; ++i) msb->dsp.strip[i] = msb->dsp.bus[i] = initial;
+    for (i = 0; i < DCG_MAX_STRIPS; ++i) msb->dsp.strip[i] = msb->dsp.bus[i] = initial;
     msb->dsp.main = initial;
+    /* Clear even the unused pairs on the first bank transaction. */
+    msb->previous_pairs = (app->cfg.spi_bank_words - msb->desc_base) / 2u;
+    app->spi.console_owned = 1u;
+    msb->target = DFL_TARGET_MIXER_FPGA_TOP;
     msb->mains = mains;
     msb->matrices = matrices;
     msb->fs_hz = fs_hz;
@@ -95,37 +143,33 @@ static dcg_status_t enqueue(mixer_surface_bridge_t *msb, const dfl_batch_t *batc
                             uint16_t epoch)
 {
     mixer_ctrl_app_t *app = msb->app;
-    uint32_t pair[2];
-    uint8_t pairs, i;
-    if (app->spi.state != MCA_SPI_IDLE || app->spi.dirty_mask ||
-        app->spi.epoch_dirty || app->spi.explicit_commit_pending)
+    uint32_t words[DFL_M3A_MAX_DESC * 2u] = {0};
+    uint8_t pairs = batch->count > msb->previous_pairs ? batch->count : msb->previous_pairs;
+    uint8_t i;
+    if ((unsigned)msb->desc_base + 2u * pairs > app->cfg.spi_bank_words)
         return DCG_ERR_BOUNDS;
-    if (batch->count > DFL_M3A_MAX_DESC_32) return DCG_ERR_BOUNDS;
-    pairs = batch->count > msb->previous_pairs ? batch->count : msb->previous_pairs;
-    /* Stage each 64-bit descriptor pair into app's SPI2 shadow bank. */
-    for (i = 0u; i < pairs; i++) {
-        uint8_t even_addr = (uint8_t)(DFL_M3A_DESC_BASE + 2u * i);
-        if ((uint32_t)even_addr + 2u > FPGA_SPI_REG_NUM_REGS) {
-            return DCG_ERR_BOUNDS;
-        }
-        pair[0] = i < batch->count ? batch->desc[i].lo : 0u;
-        pair[1] = i < batch->count ? batch->desc[i].hi : 0u;
-        if (mixer_ctrl_spi_stage_pair(msb->app, even_addr, pair) != MCA_OK) {
-            return DCG_ERR_BOUNDS;
-        }
+    for (i = 0; i < batch->count; ++i) {
+        words[2u*i] = batch->desc[i].lo;
+        words[2u*i+1u] = batch->desc[i].hi;
     }
-    if (mixer_ctrl_spi_set_epoch(msb->app, epoch) != MCA_OK) {
-        return DCG_ERR_BOUNDS;
-    }
-    if (mixer_ctrl_spi_request_commit(msb->app) != MCA_OK) {
-        return DCG_ERR_BOUNDS;
+    if (app->spi.console_owned) {
+        if (mixer_ctrl_spi_console_image(app, msb->desc_base, words, 2u*pairs, epoch)
+            != MCA_OK) return DCG_ERR_BOUNDS;
+    } else {
+        if (app->spi.state != MCA_SPI_IDLE || app->spi.dirty_mask ||
+            app->spi.epoch_dirty || app->spi.explicit_commit_pending) return DCG_ERR_BOUNDS;
+        for (i = 0; i < pairs; ++i)
+            if (mixer_ctrl_spi_stage_pair(app, msb->desc_base + 2u*i, words + 2u*i)
+                != MCA_OK) return DCG_ERR_BOUNDS;
+        if (mixer_ctrl_spi_set_epoch(app, epoch) != MCA_OK ||
+            mixer_ctrl_spi_request_commit(app) != MCA_OK) return DCG_ERR_BOUNDS;
     }
     msb->previous_pairs = batch->count;
     msb->stat_spi_lower_flushes++;
     return DCG_OK;
 }
 
-static dfl_status_t lower_channel(dfl_batch_t *batch, uint32_t fs, dfl_stage_t stage,
+static dfl_status_t lower_channel(dfl_batch_t *batch, const mixer_surface_bridge_t *msb, dfl_stage_t stage,
                                   uint8_t chan, const msb_channel_t *old,
                                   const msb_channel_t *next)
 {
@@ -134,22 +178,48 @@ static dfl_status_t lower_channel(dfl_batch_t *batch, uint32_t fs, dfl_stage_t s
     for (b = 0; b < 5; ++b) {
         const int32_t *v = next->eq[b];
         if (memcmp(old->eq[b], v, sizeof(next->eq[b])) != 0) {
-            dfl_eq_params_t p = {fs, (dfl_eq_ftype_t)v[0], v[1]/10000.0,
+            dfl_eq_params_t p = {msb->fs_hz, (dfl_eq_ftype_t)v[0], v[1]/10000.0,
                                  v[3]/10000.0, v[2]/10000.0};
-            st = dfl_batch_push_eq_band_stage(batch, DFL_TARGET_MIXER_FPGA_TOP,
+            st = dfl_batch_push_eq_band_stage(batch, msb->target,
                                               stage, chan, b, &p);
             if (st != DFL_OK) return st;
         }
     }
     if (memcmp(old->comp, next->comp, sizeof(next->comp)) != 0) {
         const int32_t *v = next->comp;
-        dfl_comp_params_t p = {fs, v[0]/10000.0, v[1]/10000.0, v[2]/10000.0,
+        dfl_comp_params_t p = {msb->fs_hz, v[0]/10000.0, v[1]/10000.0, v[2]/10000.0,
                                v[3]/10000.0, v[4]/10000.0, v[5]/10000.0,
                                (dfl_comp_det_t)v[7], v[6]/10000.0};
-        return dfl_batch_push_comp_stage(batch, DFL_TARGET_MIXER_FPGA_TOP,
+        return dfl_batch_push_comp_stage(batch, msb->target,
                                          stage, chan, &p);
     }
     return DFL_OK;
+}
+
+static dcg_status_t apply_bypass(mixer_surface_bridge_t *msb, uint16_t id,
+                                 uint8_t scope, uint8_t index, uint32_t value)
+{
+    uint8_t stage = scope - 1u;
+    uint8_t kind = id == 0x0205u ? 0u : id == 0x0309u ? 1u : 2u;
+    const uint8_t limits[] = {msb->graph.caps.strip_count, msb->graph.caps.bus_count,
+                              1u, msb->matrices};
+    uint32_t bit, mask;
+    dcg_status_t st;
+    dfl_batch_t batch;
+    if (!msb->mask_features || stage > DFL_STAGE_MATRIX || index < 1u ||
+        index > limits[stage] || value > 1u) return DCG_ERR_ARG;
+    bit = UINT32_C(1) << (index - 1u);
+    mask = (msb->dsp.bypass[stage][kind] & ~bit) | (value ? bit : 0u);
+    dfl_batch_reset(&batch);
+    if (dfl_batch_push_bypass_mask(&batch, (dfl_stage_t)stage, kind, mask) != DFL_OK)
+        return DCG_ERR_ARG;
+    msb->candidate = msb->graph;
+    st = enqueue(msb, &batch, dcg_commit(&msb->candidate));
+    if (st == DCG_OK) {
+        msb->dsp.bypass[stage][kind] = mask;
+        msb->graph.scene_epoch = msb->candidate.scene_epoch;
+    }
+    return st;
 }
 
 static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
@@ -163,7 +233,9 @@ static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
     dfl_batch_t batch;
     dcg_status_t st;
 
-    if (!msb->fs_hz || p[5] || index > 16u ||
+    if (!p[5] && !band && (id == 0x0205u || id == 0x0309u || id == 0x0402u))
+        return apply_bypass(msb, id, scope, index, raw);
+    if (!msb->fs_hz || p[5] || index > DCG_MAX_STRIPS ||
         csm_instance_ok(meta, scope, index, band) != CSM_OK ||
         !((id >= 0x0201u && id <= 0x0204u) || (id >= 0x0301u && id <= 0x0308u)))
         return DCG_ERR_ARG;
@@ -186,9 +258,15 @@ static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
     if (band) next.eq[band - 1u][id - 0x0201u] = value;
     else next.comp[id - 0x0301u] = value;
     dfl_batch_reset(&batch);
-    if (lower_channel(&batch, msb->fs_hz, (dfl_stage_t)(scope - 1u),
+    if (lower_channel(&batch, msb, (dfl_stage_t)(scope - 1u),
                       index - 1u, old, &next) != DFL_OK) return DCG_ERR_ARG;
-    if (!batch.count) return DCG_OK;
+    if (!batch.count) {
+        /* A no-op must not turn a pending or faulted update into an ACK. */
+        if (msb->app->spi.state != MCA_SPI_IDLE || msb->app->spi.dirty_mask ||
+            msb->app->spi.epoch_dirty || msb->app->spi.explicit_commit_pending)
+            return DCG_ERR_BOUNDS;
+        return DCG_OK;
+    }
     msb->candidate = msb->graph;
     st = enqueue(msb, &batch, dcg_commit(&msb->candidate));
     if (st == DCG_OK) {
@@ -198,7 +276,7 @@ static dcg_status_t apply_param(mixer_surface_bridge_t *msb, const uint8_t *p)
     return st;
 }
 
-static dcg_status_t lower_routes(dfl_batch_t *batch, dfl_stage_t stage,
+static dcg_status_t lower_routes(dfl_batch_t *batch, const mixer_surface_bridge_t *msb, dfl_stage_t stage,
                                   unsigned rows, unsigned cols,
                                   const uint32_t old[rows][cols], const uint32_t next[rows][cols])
 {
@@ -207,11 +285,11 @@ static dcg_status_t lower_routes(dfl_batch_t *batch, dfl_stage_t stage,
     for (i = 0; i < rows * cols; ++i) {
         unsigned r = i / cols, c = i % cols;
         if (old[r][c] == next[r][c]) continue;
-        if (dfl_batch_push_route_stage(batch, DFL_TARGET_MIXER_FPGA_TOP, stage,
+        if (dfl_batch_push_route_stage(batch, msb->target, stage,
                 r, c, next[r][c]) != DFL_OK) return DCG_ERR_BOUNDS;
     }
     if (batch->count != start &&
-        dfl_batch_push_route_commit_stage(batch, DFL_TARGET_MIXER_FPGA_TOP, stage)
+        dfl_batch_push_route_commit_stage(batch, msb->target, stage)
             != DFL_OK) return DCG_ERR_BOUNDS;
     return DCG_OK;
 }
@@ -229,7 +307,6 @@ static dcg_status_t console_route(mixer_surface_bridge_t *msb, const uint8_t *p)
         dst >= MSB_MAIN_BASE && dst < MSB_MAIN_BASE + msb->mains) {
         src -= DCG_MAX_STRIPS;
         dst -= MSB_MAIN_BASE;
-        if (src >= 16u) return DCG_ERR_ARG;
         target = &msb->dsp.bus_main[src][dst];
         stage = DFL_STAGE_BUS;
     } else if (src >= MSB_MAIN_BASE && src < MSB_MAIN_BASE + msb->mains &&
@@ -240,9 +317,9 @@ static dcg_status_t console_route(mixer_surface_bridge_t *msb, const uint8_t *p)
         stage = DFL_STAGE_MAIN;
     } else return DCG_ERR_ARG;
     dfl_batch_reset(&batch);
-    if (dfl_batch_push_route_stage(&batch, DFL_TARGET_MIXER_FPGA_TOP,
+    if (dfl_batch_push_route_stage(&batch, msb->target,
             stage, src, dst, gain) != DFL_OK ||
-        dfl_batch_push_route_commit_stage(&batch, DFL_TARGET_MIXER_FPGA_TOP,
+        dfl_batch_push_route_commit_stage(&batch, msb->target,
             stage) != DFL_OK) return DCG_ERR_BOUNDS;
     msb->candidate = msb->graph;
     st = enqueue(msb, &batch, dcg_commit(&msb->candidate));
@@ -262,19 +339,27 @@ static dcg_status_t stage_routes(mixer_surface_bridge_t *msb, const dcg_ctx_t *g
     dcg_status_t st;
     dfl_batch_reset(&batch);
     if (scene && msb->fs_hz) {
-        for (src = 0; src < 16; ++src) {
-            if (lower_channel(&batch, msb->fs_hz, DFL_STAGE_STRIP, src,
+        for (src = 0; src < 4; ++src) {
+            for (dst = 0; dst < 3; ++dst) {
+                uint32_t mask = scene->bypass[src][dst];
+                if (mask != msb->dsp.bypass[src][dst] &&
+                    dfl_batch_push_bypass_mask(&batch, (dfl_stage_t)src, dst, mask) != DFL_OK)
+                    return DCG_ERR_BOUNDS;
+            }
+        }
+        for (src = 0; src < DCG_MAX_STRIPS; ++src) {
+            if (lower_channel(&batch, msb, DFL_STAGE_STRIP, src,
                               &msb->dsp.strip[src], &scene->strip[src]) != DFL_OK ||
-                lower_channel(&batch, msb->fs_hz, DFL_STAGE_BUS, src,
+                lower_channel(&batch, msb, DFL_STAGE_BUS, src,
                               &msb->dsp.bus[src], &scene->bus[src]) != DFL_OK)
                 return DCG_ERR_BOUNDS;
         }
-        if (lower_channel(&batch, msb->fs_hz, DFL_STAGE_MAIN, 0,
+        if (lower_channel(&batch, msb, DFL_STAGE_MAIN, 0,
                           &msb->dsp.main, &scene->main) != DFL_OK) return DCG_ERR_BOUNDS;
     }
-    if (scene && (lower_routes(&batch, DFL_STAGE_BUS, 16, 2, msb->dsp.bus_main,
+    if (scene && (lower_routes(&batch, msb, DFL_STAGE_BUS, DCG_MAX_BUSES, 2, msb->dsp.bus_main,
                                 scene->bus_main) != DCG_OK ||
-                  lower_routes(&batch, DFL_STAGE_MAIN, 2, 8, msb->dsp.main_matrix,
+                  lower_routes(&batch, msb, DFL_STAGE_MAIN, 2, 8, msb->dsp.main_matrix,
                                 scene->main_matrix) != DCG_OK))
         return DCG_ERR_BOUNDS;
     uint8_t route_start = batch.count;
@@ -289,12 +374,8 @@ static dcg_status_t stage_routes(mixer_surface_bridge_t *msb, const dcg_ctx_t *g
                 continue;
             }
             bus = (uint8_t)(dst - DCG_MAX_STRIPS);
-            if (src >= 16u || bus >= 16u) {
-                if (gain != DCG_Q230_MUTE) return DCG_ERR_ARG;
-                continue;
-            }
             if (msb->queued_routes[src][bus] == gain) continue;
-            if (dfl_batch_push_route(&batch, src, bus, gain) != DFL_OK)
+            if (dfl_batch_push_route_stage(&batch, msb->target, DFL_STAGE_STRIP, src, bus, gain) != DFL_OK)
                 return DCG_ERR_BOUNDS;
         }
     }
@@ -303,7 +384,7 @@ static dcg_status_t stage_routes(mixer_surface_bridge_t *msb, const dcg_ctx_t *g
     st = enqueue(msb, &batch, graph->scene_epoch);
     if (st != DCG_OK) return st;
     if (scene) msb->dsp = *scene;
-    for (src = 0; src < 16; ++src)
+    for (src = 0; src < DCG_MAX_STRIPS; ++src)
         memcpy(msb->queued_routes[src], &graph->routes[src][DCG_MAX_STRIPS],
                sizeof(msb->queued_routes[src]));
     return DCG_OK;

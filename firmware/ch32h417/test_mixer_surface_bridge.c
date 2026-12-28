@@ -32,7 +32,9 @@
 
 typedef struct {
     uint32_t now_ms;
-    uint32_t regbank[FPGA_SPI_REG_NUM_REGS];
+    uint32_t regbank[FPGA_SPI_REG_NUM_REGS_64];
+    unsigned wide;
+    unsigned wrong_epoch;
     uint32_t reg_epoch;
     uint32_t spi_commits;
     uint8_t  last_udp[DCG_SURF_MAX_FRAME];
@@ -68,14 +70,20 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
     uint8_t i;
 
 #ifdef SURF_RTL_TRACE
-    if (!(cmd & FPGA_SPI_CMD_READ)) {
+    if (!(cmd & FPGA_SPI_CMD_READ) || (hw->wide && addr != FPGA_SPI_REG_STATUS)) {
+        if (addr == FPGA_SPI_REG_ACTIVE_EPOCH) puts("WAITFRAMES 5");
         for (size_t k = 0; k < len; ++k) printf("%02x", tx[k]);
         putchar('\n');
     }
 #endif
     if ((cmd & FPGA_SPI_CMD_READ) != 0u) {
-        /* Read STATUS or bridge reg: reply 0x00000000 (not busy, no errors) */
+        uint32_t val = 0;
+        if (addr == DFL_SPI_REG_TOP_CAPS) val = 0x04022020u;
+        if (addr == DFL_SPI_REG_TOP_PDC_CAPS) val = 0x01400010u;
+        if (addr == DFL_SPI_REG_DESC_CAPS && hw->wide) val = 0x703u;
+        if (addr == FPGA_SPI_REG_ACTIVE_EPOCH) val = hw->reg_epoch ^ hw->wrong_epoch;
         memset(rx, 0, len);
+        for (i = 0; i < 4; ++i) rx[4+i] = (uint8_t)(val >> (24u - 8u*i));
         rx[len - 1u] = fpga_spi_crc8(&rx[4], blen);
         return 0;
     }
@@ -87,7 +95,7 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
                         ((uint32_t)tx[5] << 8)  | (uint32_t)tx[6];
     } else if (addr == FPGA_SPI_REG_COMMIT) {
         hw->spi_commits++;
-    } else if (addr < FPGA_SPI_REG_NUM_REGS) {
+    } else if (addr < FPGA_SPI_REG_NUM_REGS_64) {
         for (i = 0u; i < nwords; i++) {
             const uint8_t *w = &tx[3u + 4u * i];
             hw->regbank[addr + i] = ((uint32_t)w[0] << 24) | ((uint32_t)w[1] << 16) |
@@ -109,7 +117,7 @@ static void pump_spi(mixer_ctrl_app_t *app, fake_hw_t *hw, int ticks)
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     fake_hw_t hw;
     mixer_ctrl_config_t cfg;
@@ -129,6 +137,42 @@ int main(void)
     tr.udp_send = fake_udp_send;
     tr.now_ms = fake_now_ms;
 
+    if (argc == 2 && strcmp(argv[1], "wide") == 0) {
+        uint32_t pair[2] = {0};
+        cfg.spi_bank_words = FPGA_SPI_REG_NUM_REGS_64;
+        CHECK(mixer_ctrl_init(&app, &cfg, &tr, NULL, NULL) == MCA_OK);
+        CHECK(msb_probe_console(&msb, &app, MSB_DEFAULT_SURF_UDP_PORT, 48000u) == DCG_ERR_ARG);
+        hw.wide = 1;
+        hw.regbank[62] = 0x8000003fu;
+        CHECK(msb_probe_console(&msb, &app, MSB_DEFAULT_SURF_UDP_PORT, 48000u) == DCG_OK);
+        CHECK(msb.desc_base == 7u && msb.graph.caps.strip_count == 32u);
+        CHECK(mixer_ctrl_spi_stage_pair(&app, 0u, pair) == MCA_ERR_BUSY);
+        CHECK(dcg_surf_encode_route(1u, msb.graph.scene_epoch, 31u, DCG_MAX_STRIPS + 17u,
+                                    DCG_Q230_UNITY, frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 16);
+        CHECK(hw.regbank[62] == 0u && hw.spi_commits == 1u);
+        CHECK(hw.regbank[7] == DCG_Q230_UNITY && hw.regbank[8] == 0x8c01e058u);
+        CHECK(app.stat_spi_commits == 1u && app.spi.committed_epoch == 2u);
+        CHECK(dcg_surf_encode_param(2u, msb.graph.scene_epoch, 0x0205u,
+                                    CSM_SCOPE_CHANNEL_STRIP, 32u, 0u, 1,
+                                    frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 16);
+        CHECK(hw.regbank[7] == UINT32_C(0x80000000) && app.spi.committed_epoch == 3u);
+#ifdef SURF_RTL_TRACE
+        puts("ASSERT_WIDE_BYPASS");
+#else
+        hw.wrong_epoch = 1;
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        pump_spi(&app, &hw, 32);
+        CHECK(app.spi.state == MCA_SPI_FAULT && app.spi.committed_epoch == 3u);
+        CHECK(app.stat_spi_commits == 2u);
+#endif
+        return 0;
+    }
     CHECK(mixer_ctrl_init(&app, &cfg, &tr, NULL, NULL) == MCA_OK);
     CHECK(msb_init_console(&msb, &app, &v1, MSB_DEFAULT_SURF_UDP_PORT, 48000u, 2u, 4u) == DCG_OK);
 

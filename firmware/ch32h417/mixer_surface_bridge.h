@@ -34,23 +34,25 @@ extern "C" {
 #define MSB_MAIN_BASE DCG_MAX_NODES
 #define MSB_MATRIX_BASE (MSB_MAIN_BASE + 2u)
 
-/* ECO-006 channel field is four bits. The metadata exposes one main. */
+/* Metadata exposes one main processing instance. */
 typedef struct {
     int32_t eq[5][4]; /* type, frequency, gain, Q */
     int32_t comp[8];  /* 0x0301..0x0308 */
 } msb_channel_t;
 
 typedef struct {
-    msb_channel_t strip[16], bus[16], main;
-    uint32_t bus_main[16][2], main_matrix[2][8];
+    msb_channel_t strip[DCG_MAX_STRIPS], bus[DCG_MAX_BUSES], main;
+    uint32_t bypass[4][3];
+    uint32_t bus_main[DCG_MAX_BUSES][2], main_matrix[2][8];
 } msb_dsp_t;
 
 typedef struct {
     mixer_ctrl_app_t *app;
     dcg_ctx_t         graph;
     dcg_ctx_t         candidate; /* Keep scene validation off the ISR stack. */
-    uint32_t          queued_routes[16][16];
-    uint8_t           mains, matrices;
+    uint32_t          queued_routes[DCG_MAX_STRIPS][DCG_MAX_BUSES];
+    uint8_t           mains, matrices, desc_base, mask_features;
+    dfl_target_t      target;
     uint8_t           previous_pairs;
     uint32_t          fs_hz;
     msb_dsp_t         dsp, scene_dsp[MSB_MAX_SCENES];
@@ -66,6 +68,10 @@ dcg_status_t msb_init(mixer_surface_bridge_t *msb,
                       mixer_ctrl_app_t *app,
                       const dcg_caps_t *caps,
                       uint16_t surf_udp_port);
+
+/* Probe the connected console before accepting control traffic. */
+dcg_status_t msb_probe_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app,
+                               uint16_t port, uint32_t fs_hz);
 
 /* Select console coefficient lowering at initialization, before storing scenes. */
 dcg_status_t msb_init_console(mixer_surface_bridge_t *msb, mixer_ctrl_app_t *app,

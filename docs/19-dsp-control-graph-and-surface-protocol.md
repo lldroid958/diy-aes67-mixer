@@ -165,3 +165,24 @@ oversized images receive BOUNDS with the old epoch. Recall stages only
 changed blocks and gains and issues a single bank commit. Leaf consumption
 occurs at each block's own sample boundary. Reply failure cannot undo an
 accepted transaction. A transport fault needs recovery before further edits.
+
+### Integrated bank ownership
+
+After coordinated reset, set spi_bank_words in the app config for the actual
+bank and call msb_probe_console before receiving SURF traffic. It checks the
+three capability readbacks, including ECO-007, and reserves the SPI bank.
+The legacy slot allocator and raw pair staging then return BUSY. For the
+older eight-channel image use msb_init_console with the matching geometry.
+
+Bypass IDs 0x0205, 0x0309 and 0x0402 use values 0 or 1 and band zero on
+capable images. Scenes store requested masks. The SPI completion event
+requires no busy or pending flag and a matching ACTIVE_EPOCH. This is a
+bank-level acknowledgement. It does not prove leaf acceptance, ramp
+completion or audio output. Receiver transport status and active epoch
+readbacks are retried using the configured SPI fault policy.
+
+Strip delay and insert ping require their own signal paths. The matrix PDC
+block is not a substitute for a strip delay. Unsupported requests NACK.
+Reconfigure only after a coordinated reset. The static context includes
+scene images and tentative state. Check the target linker map and stack
+high-water mark before hardware deployment.

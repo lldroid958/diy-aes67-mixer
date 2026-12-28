@@ -103,22 +103,6 @@ static void emit_write_reg(uint8_t addr, uint32_t val, uint8_t commit) {
     emit_hex(f, n);
 }
 
-static int do_wide(void) {
-    dfl_batch_t b;
-    uint8_t frames[1][FPGA_SPI_MAX_FRAME];
-    size_t lens[1], nf;
-    dfl_batch_reset(&b);
-    if (dfl_batch_push_route_stage(&b, DFL_TARGET_CONSOLE_WIDE, DFL_STAGE_STRIP,
-                                   31, 17, DCG_Q230_UNITY) != DFL_OK ||
-        dfl_batch_push_route_commit_stage(&b, DFL_TARGET_CONSOLE_WIDE,
-                                          DFL_STAGE_STRIP) != DFL_OK ||
-        dfl_batch_to_spi_frames_ex(&b, 7, FPGA_SPI_REG_NUM_REGS_64, 0, 1,
-                                   frames, lens, 1, &nf) != DFL_OK || nf != 1) return 1;
-    emit_hex(frames[0], lens[0]);
-    puts("WAITFRAMES 5");
-    return 0;
-}
-
 static int do_build(void) {
     dfl_batch_t b;
     dfl_insert_cfg_t ic;
@@ -269,7 +253,6 @@ static int do_parse(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc == 2 && strcmp(argv[1], "wide") == 0) return do_wide();
     if (argc == 2 && strcmp(argv[1], "build") == 0) return do_build();
     if (argc == 2 && strcmp(argv[1], "parse") == 0) return do_parse();
     return 2;
@@ -327,7 +310,7 @@ def main() -> int:
 
     wide_vvp = BUILD / "wide_console.vvp"
     wide_tx = BUILD / "wide_tx.hex"
-    wide_tx.write_bytes(subprocess.check_output([str(HARNESS_BIN), "wide"], cwd=ROOT))
+    wide_tx.write_bytes(subprocess.check_output([str(surf), "wide"], cwd=ROOT))
     subprocess.run(["iverilog", "-g2012", "-Ptb_mixer_fpga_top_lower_interop.WIDE=1",
                     "-I", str(RTL_DIR), "-o", str(wide_vvp),
                     *[str(p) for p in rtl_files], str(TB)], check=True, cwd=ROOT)
@@ -336,6 +319,18 @@ def main() -> int:
                           capture_output=True, text=True, cwd=ROOT)
     if wide.returncode or "WIDE_ROUTE_ACTIVE" not in wide.stdout:
         raise RuntimeError(f"Upper crosspoint did not activate: {wide.stdout} {wide.stderr}")
+
+    if "ASSERT_WIDE_BYPASS" not in wide_tx.read_text().splitlines():
+        raise RuntimeError("Missing wide bypass assertion")
+    wide_reply = (BUILD / "wide_rx.hex").read_text(encoding="ascii").splitlines()
+    # The epoch write is also nine bytes. Only decode actual READ replies.
+    requests = [s for s in wide_tx.read_text().splitlines() if not s.startswith(("WAIT", "ASSERT"))]
+    reads = [reply for req, reply in zip(requests, wide_reply, strict=True)
+             if int(req[:2], 16) & 0x80]
+    parsed_wide = subprocess.check_output([str(HARNESS_BIN), "parse"],
+                                          input="\n".join(reads) + "\n", text=True)
+    if parsed_wide.splitlines() != ["RD 04022020", "RD 01400010", "RD 00000703", "RD 00000002", "RD 00000003"]:
+        raise RuntimeError(f"Probe or active epoch mismatch: {parsed_wide}")
 
     rx_text = RXHEX.read_text(encoding="utf-8")
     parsed = subprocess.run(
@@ -358,7 +353,7 @@ def main() -> int:
     # 0: caps
     top_caps = next_rd("TOP_CAPS")
     pdc_caps = next_rd("TOP_PDC_CAPS")
-    assert next_rd("DESC_CAPS") == 0x401
+    assert next_rd("DESC_CAPS") == 0x403
     assert top_caps == 0x04020208, hex(top_caps)
     assert pdc_caps == 0x01400010, hex(pdc_caps)
 

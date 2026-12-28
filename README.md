@@ -19,6 +19,7 @@ The same `1U` hardware serves two complete roles with **zero hardware changes**�
      - **Print / Commit:** Taps strips post-DSP / post-insert into the DAW record feed when engineers want to commit tracking processing to disk.
      - **DAW Control & Recall:** Mirrors cue sends, mutes, record-arm, and punch-in crossfades via **Pro Tools EUCON** (passed through to `mixer-control` so the same physical surface controls both Live FOH and Pro Tools) or an **Ableton Live Python Remote Script**, paired with a unified JUCE companion plugin (`VST3`/`AU` + `AAX`) for track binding and session preset recall.
    - **Shared Studio-to-Stage Rig:** An indie band can dial in preamps, transformer vocal channels, and VST3 guitar/vocal chains during studio tracking and take the exact same `1U` rack and presets straight on tour.
+   - **Dedicated 1U Studio Hub Extension (`GAP-22`):** For Atmos room calibration and reference-grade studio monitoring ([docs/21](docs/21-studio-hub-spq-and-io-upgrades.md)), the same Artix-7 `FGG484`/`FBG484` core extends to a `512×512` 1:N patchbay + `256×16` monitor summing split, BRAM-backed `16 ch × 16 SVF` (`256`-filter) SPQ room EQ + fractional speaker delay, and a 1U studio carrier variant adding `2×` ADAT optical, BNC Word Clock, flagship `ES9038PRO`/`ES9028PRO` DACs, and flagship Ch 1–4 tracking ADCs inside Bank 35's spare I/O budget.
 
 ## Key Hardware & Architecture Features
 - **Artix-7 FPGA DSP & Non-Blocking Crossbar (`ECO-001`):** `XC7A100T-FGG484` (`48 kHz` bring-up / `96 kHz` dimensioning) with non-blocking `tdm_crossbar_router`, `SVF/TPT` 5-band EQ (`Q2.33`), RMS/peak compressor, automatic delay compensation (`PDC` + Insert Ping) with per-bus `pdc_bypass`, and hardware `3`-port Gigabit Ethernet switch (`2×` RGMII PHYs, `ST 2022-7` capable, in-FPGA AES67 RTP `L24`).
@@ -65,3 +66,4 @@ The same `1U` hardware serves two complete roles with **zero hardware changes**�
 - [18 — Verification Toolchain & Workflow](docs/18-verification-toolchain.md)
 - [19 — DSP Control Graph, Scene Format & External Control Surface Protocol](docs/19-dsp-control-graph-and-surface-protocol.md)
 - [20 — DAW & Studio Monitoring Bridge (Pro Tools & Ableton Live)](docs/20-daw-studio-bridge.md)
+- [21 — Studio Hub SPQ Room-Correction DSP & Hardware I/O Upgrades](docs/21-studio-hub-spq-and-io-upgrades.md)

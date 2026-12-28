@@ -445,6 +445,13 @@ module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
         if (dut.spi_strip_delay[11*(CON_NS-1) +: 11] !==
             (line == "ASSERT_DELAY_ON" ? 11'd3 : 11'd0))
           $fatal(1, "chain did not restore or disable strip delay");
+      end else if (line == "ASSERT_STEREO_MAIN") begin
+        if ($signed(dut.u_console.g_main_dsp[0].u_comp.act[0]) !== -524288 ||
+            $signed(dut.u_console.g_main_dsp[1].u_comp.act[0]) !== -524288)
+          $fatal(1, "stereo threshold mismatch at -16 dB Q9.15");
+      end else if (line == "ASSERT_STEREO_THRU") begin
+        if (dut.u_console.bypass_main_comp !== 2'b11)
+          $fatal(1, "partial main bypass");
       end else if (line == "ASSERT_PATCH") begin
         if (dut.active_strip[8*(CON_NS-1) +: 8] !== 41 || dut.active_local[8*(WIDE ? 15 : 0) +: 8] !== 3 ||
             dut.active_aes[8 +: 8] !== 15 || dut.active_pcie[24 +: 8] !== 15 ||

@@ -228,6 +228,21 @@ int main(int argc, char **argv)
             pump_spi(&app, &hw, 16);
             puts(len == 2 ? "ASSERT_DELAY_OFF" : "ASSERT_DELAY_ON");
         }
+        CHECK(dcg_surf_encode_param(15u, msb.graph.scene_epoch, 0x0301u,
+                                    CSM_SCOPE_MAIN, 1u, 0u, -160000,
+                                    frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 24);
+        CHECK(msb.dsp.main.comp[0] == -160000);
+        puts("ASSERT_STEREO_MAIN");
+        CHECK(dcg_surf_encode_param(16u, msb.graph.scene_epoch, 0x0309u,
+                                    CSM_SCOPE_MAIN, 1u, 0u, 1,
+                                    frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 24);
+        puts("ASSERT_STEREO_THRU");
 #endif
         return 0;
     }
@@ -316,6 +331,11 @@ int main(int argc, char **argv)
         CHECK(msb_scene_store(&msb, 1u) == DCG_OK);
         for (unsigned i = 0; i < 14u; i++)
             msb.scenes[1].routes[i / 4u][DCG_MAX_STRIPS + i % 4u] = DCG_Q230_UNITY;
+        CHECK(msb_surf_encode_scene_recall(5u, before, 0u, 1u,
+                                          frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_PROTO);
+        CHECK(msb.graph.scene_epoch == before && app.spi.dirty_mask == 0u);
         CHECK(msb_surf_encode_scene_recall(5u, before, 1u, 0u,
                                           frame, sizeof(frame), &flen) == DCG_OK);
         CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
@@ -357,13 +377,15 @@ int main(int argc, char **argv)
     puts("WAITFRAMES 8");
     puts("ASSERT_SURF_RMS");
 #endif
+    int32_t old_main = msb.dsp.main.comp[0];
     CHECK(dcg_surf_encode_param(10u, msb.graph.scene_epoch, 0x0301u,
                                 CSM_SCOPE_MAIN, 1u, 0u, -160000,
                                 frame, sizeof(frame), &flen) == DCG_OK);
     CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
-    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
-    pump_spi(&app, &hw, 16);
-    CHECK(msb.dsp.main.comp[0] == -160000);
+    /* A stereo edit takes 18 descriptors. The legacy 14-pair bank must
+     * not update only the left channel. The wide trace checks both lanes. */
+    CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_BOUNDS);
+    CHECK(msb.dsp.main.comp[0] == old_main && !app.spi.dirty_mask);
     CHECK(dcg_surf_encode_param(11u, msb.graph.scene_epoch, 0x0301u,
                                 CSM_SCOPE_MATRIX, 1u, 0u, -160000,
                                 frame, sizeof(frame), &flen) == DCG_OK);

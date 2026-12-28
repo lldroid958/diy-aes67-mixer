@@ -179,7 +179,7 @@ static dcg_status_t enqueue(mixer_surface_bridge_t *msb, const dfl_batch_t *batc
     return DCG_OK;
 }
 
-static dfl_status_t lower_channel(dfl_batch_t *batch, const mixer_surface_bridge_t *msb, dfl_stage_t stage,
+static dfl_status_t lower_lane(dfl_batch_t *batch, const mixer_surface_bridge_t *msb, dfl_stage_t stage,
                                   uint8_t chan, const msb_channel_t *old,
                                   const msb_channel_t *next)
 {
@@ -206,6 +206,20 @@ static dfl_status_t lower_channel(dfl_batch_t *batch, const mixer_surface_bridge
     return DFL_OK;
 }
 
+static dfl_status_t lower_channel(dfl_batch_t *batch, const mixer_surface_bridge_t *msb,
+                                  dfl_stage_t stage, uint8_t chan,
+                                  const msb_channel_t *old, const msb_channel_t *next)
+{
+    /* Metadata has one main instance. A stereo main owns both physical lanes.
+     * The caller discards the whole tentative batch on either lane's failure. */
+    if (stage != DFL_STAGE_MAIN) return lower_lane(batch, msb, stage, chan, old, next);
+    for (uint8_t i = 0; i < msb->mains; ++i) {
+        dfl_status_t st = lower_lane(batch, msb, stage, i, old, next);
+        if (st != DFL_OK) return st;
+    }
+    return DFL_OK;
+}
+
 static dcg_status_t apply_bypass(mixer_surface_bridge_t *msb, uint16_t id,
                                  uint8_t scope, uint8_t index, uint32_t value)
 {
@@ -218,7 +232,8 @@ static dcg_status_t apply_bypass(mixer_surface_bridge_t *msb, uint16_t id,
     dfl_batch_t batch;
     if (!(msb->mask_features & 2u) || stage > DFL_STAGE_MATRIX || index < 1u ||
         index > limits[stage] || value > 1u) return DCG_ERR_ARG;
-    bit = UINT32_C(1) << (index - 1u);
+    bit = stage == DFL_STAGE_MAIN ? (UINT32_C(1) << msb->mains) - 1u :
+                                    UINT32_C(1) << (index - 1u);
     mask = (msb->dsp.bypass[stage][kind] & ~bit) | (value ? bit : 0u);
     dfl_batch_reset(&batch);
     if (dfl_batch_push_bypass_mask(&batch, (dfl_stage_t)stage, kind, mask) != DFL_OK)
@@ -600,7 +615,7 @@ dcg_status_t msb_rx_udp(mixer_surface_bridge_t *msb,
                                  reply, sizeof(reply), &reply_len);
     } else if (hdr.msg_type == DCG_SURF_SCENE_RECALL) {
         dcg_status_t rst;
-        if (hdr.payload_len != 4u) {
+        if (hdr.payload_len != 4u || get_be16(payload + 2) != 0u) {
             rst = DCG_ERR_PROTO;
         } else {
             uint16_t slot = get_be16(&data[DCG_SURF_HDR_BYTES]);

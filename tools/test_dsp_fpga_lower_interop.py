@@ -331,7 +331,7 @@ def main() -> int:
                                           input="\n".join(reads) + "\n", text=True)
     wide_words = parsed_wide.splitlines()
     if wide_words[3:4] != ["RD 04040220"] or wide_words[10:] != [
-            f"RD {epoch:08x}" for epoch in range(6, 15)]:
+            f"RD {epoch:08x}" for epoch in range(6, 17)]:
         raise RuntimeError(f"Patch geometry or commit mismatch: {wide_words}")
     wide_words = wide_words[:3] + wide_words[4:10]
     if len(wide_words) != 9 or not wide_words[6].startswith("RD ") or (

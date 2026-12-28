@@ -643,6 +643,65 @@ module mixer_fpga_top #(
   logic [CON_MAX_CH-1:0]  rp_ins_bus_zd_mask;
   wire logic              rp_stall;
 
+  // Bit 8 selects the board map. Replay into a persistent image and publish
+  // it together on the first audio boundary following the last descriptor.
+  logic [6*32*9-1:0] patch_shadow, patch_active;
+  logic patch_pending;
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      patch_shadow <= {192{9'h100}};
+      patch_active <= {192{9'h100}};
+      patch_pending <= 1'b0;
+    end else if (PATCH_ENABLE) begin
+      if (rp_state == RP_RUN) begin
+        if (d_hi[31] && d_hi[7:0] == 8'hff && d_hi[13] && d_hi[16:14] < 6)
+          patch_shadow[9*{d_hi[16:14],d_hi[12:8]} +: 9] <= d_lo[8:0];
+        if (!rp_stall && replay_idx == M3A_DESC_LAST) patch_pending <= 1'b1;
+      end else if (patch_pending && m3a_frame_tick) begin
+        patch_active <= patch_shadow;
+        patch_pending <= 1'b0;
+      end
+    end
+  end
+  wire [CONSOLE_N_STRIPS-1:0] pre_send;
+  for (genvar i=0; i<CONSOLE_N_STRIPS; i++) begin : g_tap
+    assign pre_send[i] = PATCH_ENABLE && !patch_active[9*(160+i)+8] && patch_active[9*(160+i)];
+  end
+  wire [8*CONSOLE_N_STRIPS-1:0] active_strip;
+  for (genvar i=0; i<CONSOLE_N_STRIPS; i++) begin : g_sel_strip
+    if (i < 32) begin
+      wire [8:0] entry = patch_active[9*(0+i) +: 9];
+      assign active_strip[8*i +: 8] = entry[8] ? patch_strip[8*i +: 8] : entry[7:0];
+    end else assign active_strip[8*i +: 8] = patch_strip[8*i +: 8];
+  end
+  wire [8*M3A_NUM_CHANNELS-1:0] active_local;
+  for (genvar i=0; i<M3A_NUM_CHANNELS; i++) begin : g_sel_local
+    if (i < 32) begin
+      wire [8:0] entry = patch_active[9*(32+i) +: 9];
+      assign active_local[8*i +: 8] = entry[8] ? patch_local[8*i +: 8] : entry[7:0];
+    end else assign active_local[8*i +: 8] = patch_local[8*i +: 8];
+  end
+  wire [8*AES67_N_CH-1:0] active_aes;
+  for (genvar i=0; i<AES67_N_CH; i++) begin : g_sel_aes
+    if (i < 32) begin
+      wire [8:0] entry = patch_active[9*(64+i) +: 9];
+      assign active_aes[8*i +: 8] = entry[8] ? patch_aes[8*i +: 8] : entry[7:0];
+    end else assign active_aes[8*i +: 8] = patch_aes[8*i +: 8];
+  end
+  wire [8*PCIE_N_CH-1:0] active_pcie;
+  for (genvar i=0; i<PCIE_N_CH; i++) begin : g_sel_pcie
+    if (i < 32) begin
+      wire [8:0] entry = patch_active[9*(96+i) +: 9];
+      assign active_pcie[8*i +: 8] = entry[8] ? patch_pcie[8*i +: 8] : entry[7:0];
+    end else assign active_pcie[8*i +: 8] = patch_pcie[8*i +: 8];
+  end
+  wire [8*LVDS_N_CH-1:0] active_lvds;
+  for (genvar i=0; i<LVDS_N_CH; i++) begin : g_sel_lvds
+    if (i < 32) begin
+      wire [8:0] entry = patch_active[9*(128+i) +: 9];
+      assign active_lvds[8*i +: 8] = entry[8] ? patch_lvds[8*i +: 8] : entry[7:0];
+    end else assign active_lvds[8*i +: 8] = patch_lvds[8*i +: 8];
+  end
   assign rp_stall = (rp_state == RP_RUN) && d_hi[31] &&
                     (d_hi[5:3] == 3'd7) && (d_hi[2:0] == 3'd0) &&
                     (!ins_cfg_ready[d_hi[25:24]]);
@@ -696,7 +755,7 @@ module mixer_fpga_top #(
                 case (d_hi[7:6])
                   2'd0: spi_eq_mask[d_hi[25:24]] <= d_lo;
                   2'd1: spi_comp_mask[d_hi[25:24]] <= d_lo;
-                  2'd3: if (STRIP_DELAY_ENABLE && d_hi[25:24] == 0 &&
+                  2'd3: if (!d_hi[13] && STRIP_DELAY_ENABLE && d_hi[25:24] == 0 &&
                                int'(d_hi[12:8]) < CONSOLE_N_STRIPS && d_lo <= 1024)
                     spi_strip_delay[11*d_hi[12:8] +: 11] <= d_lo[10:0];
                   2'd2: case (d_hi[25:24])
@@ -1006,10 +1065,10 @@ module mixer_fpga_top #(
       .SEQ_CYCLES_PER_MAC(CONSOLE_SEQ_MAC),
       .RAMP_SAMPLES(M3A_RAMP_SAMPLES),
       .INS_ID_W(INS_ID_W),
-      .STRIP_DELAY_ENABLE(STRIP_DELAY_ENABLE != 0),
+      .SEND_TAP_ENABLE(PATCH_ENABLE != 0), .STRIP_DELAY_ENABLE(STRIP_DELAY_ENABLE != 0),
       .ALLOW_EXT_SELF_ID(INS_ALLOW_EXT_SELF_ID)
   ) u_console (
-      .strip_delay(spi_strip_delay),
+      .pre_send(pre_send), .strip_delay(spi_strip_delay),
       .clk(clk),
       .rst(rst),
       .x_in(con_x_in),
@@ -1205,7 +1264,9 @@ module mixer_fpga_top #(
       spi_ext_rd_data = {8'(CONSOLE_N_MATRIX), 8'(CONSOLE_N_MAIN),
                          8'(CONSOLE_N_BUSES),  8'(CONSOLE_N_STRIPS)};
     end else if (spi_ext_rd_addr == 8'h8E) begin
-      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), STRIP_DELAY_ENABLE ? 8'd7 : 8'd3};
+      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), 4'd0, PATCH_ENABLE != 0, STRIP_DELAY_ENABLE != 0, 2'b11};
+    end else if (spi_ext_rd_addr == 8'h8F && PATCH_ENABLE) begin
+      spi_ext_rd_data = {8'(LVDS_N_CH), 8'(PCIE_N_CH), 8'(AES67_N_CH), 8'(M3A_NUM_CHANNELS)};
     end else if (spi_ext_rd_addr == 8'h87) begin
       spi_ext_rd_data = {8'h01, 8'(M3A_NUM_REGS), 16'(PDC_MAX_DELAY)};
     end else if (spi_ext_rd_addr == 8'h88) begin
@@ -1364,7 +1425,7 @@ module mixer_fpga_top #(
   audio_patch_port #(.N(AES67_N_CH), .SOURCES(M3A_NUM_CHANNELS)) u_patch_aes (
       .clk(clk), .rst(rst), .take(patch_take), .rx_valid(PATCH_ENABLE && aes67_rx_audio_valid),
       .rx_data(aes67_rx_audio_data), .samples(aes_samples), .mix(xf_frame),
-      .select_out(patch_aes), .send(patch_send), .tx_ready(aes_ready),
+      .select_out(active_aes), .send(patch_send), .tx_ready(aes_ready),
       .tx_valid(aes_valid), .tx_data(aes_send),
       .rx_overrun(patch_rx_overrun[0]), .tx_overrun(patch_tx_overrun[0])
   );
@@ -1374,7 +1435,7 @@ module mixer_fpga_top #(
   audio_patch_port #(.N(PCIE_N_CH), .SOURCES(M3A_NUM_CHANNELS)) u_patch_pcie (
       .clk(clk), .rst(rst), .take(patch_take), .rx_valid(PATCH_ENABLE && pcie_y_valid),
       .rx_data(pcie_y_out), .samples(pcie_samples), .mix(xf_frame),
-      .select_out(patch_pcie), .send(patch_send), .tx_ready(pcie_ready),
+      .select_out(active_pcie), .send(patch_send), .tx_ready(pcie_ready),
       .tx_valid(pcie_valid), .tx_data(pcie_send),
       .rx_overrun(patch_rx_overrun[1]), .tx_overrun(patch_tx_overrun[1])
   );
@@ -1384,7 +1445,7 @@ module mixer_fpga_top #(
   audio_patch_port #(.N(LVDS_N_CH), .SOURCES(M3A_NUM_CHANNELS)) u_patch_lvds (
       .clk(clk), .rst(rst), .take(patch_take), .rx_valid(PATCH_ENABLE && lvds_rx_valid),
       .rx_data(lvds_rx_data), .samples(lvds_samples), .mix(xf_frame),
-      .select_out(patch_lvds), .send(patch_send), .tx_ready(lvds_ready),
+      .select_out(active_lvds), .send(patch_send), .tx_ready(lvds_ready),
       .tx_valid(lvds_valid), .tx_data(lvds_send),
       .rx_overrun(patch_rx_overrun[2]), .tx_overrun(patch_tx_overrun[2])
   );
@@ -1398,8 +1459,8 @@ module mixer_fpga_top #(
       selected_valid <= rx_v;
       if (rx_v) begin
         for (int i = 0; i < CONSOLE_N_STRIPS; i++) begin
-          selected_frame[24*i +: 24] <= (patch_strip[8*i +: 8] < PATCH_SOURCES)
-              ? patch_sources[24*patch_strip[8*i +: 8] +: 24] : 24'd0;
+          selected_frame[24*i +: 24] <= (active_strip[8*i +: 8] < PATCH_SOURCES)
+              ? patch_sources[24*active_strip[8*i +: 8] +: 24] : 24'd0;
         end
       end
     end
@@ -1411,7 +1472,7 @@ module mixer_fpga_top #(
   generate
     for (genvar c = 0; c < M3A_NUM_CHANNELS; c = c + 1) begin : g_xfade
       if (PATCH_ENABLE) begin : g_patch_local
-        wire [7:0] sel = patch_local[8*c +: 8];
+        wire [7:0] sel = active_local[8*c +: 8];
         assign xf_bak_frame[c*24 +: 24] = (sel < CONSOLE_N_MATRIX)
             ? pdc_audio_out[sel*24 +: 24] : 24'd0;
       end else if (c < CONSOLE_N_MATRIX) begin : g_bak_map

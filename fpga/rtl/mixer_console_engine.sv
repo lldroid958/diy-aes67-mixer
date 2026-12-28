@@ -73,6 +73,7 @@ module mixer_console_engine #(
     parameter int unsigned RAMP_SAMPLES        = 96,
     parameter int unsigned INS_ID_W            = 8,
     parameter bit          ALLOW_EXT_SELF_ID   = 1'b0,
+    parameter bit SEND_TAP_ENABLE = 1'b0,
     parameter bit STRIP_DELAY_ENABLE = 0,
     // Derived widths (do not override)
     parameter int unsigned MAX_SB  = (N_STRIPS > N_BUSES)  ? N_STRIPS : N_BUSES,
@@ -84,6 +85,7 @@ module mixer_console_engine #(
     input  wire logic                         clk,
     input  wire logic                         rst,
 
+    input wire [N_STRIPS-1:0] pre_send,
     input wire [11*N_STRIPS-1:0] strip_delay,
     // Console input frame stream: N_STRIPS x Q1.23 (strip 0 = LSBs)
     input  wire logic [N_STRIPS*24-1:0]       x_in,
@@ -267,7 +269,14 @@ module mixer_console_engine #(
       s_all_cp_yv = s_all_cp_yv & s_cp_yv[c];
     end
   end
-  assign s_dsp_ready  = s_all_eq_xr;
+  // Keep one pre-DSP copy until its processed frame enters the post
+  // router. A second register follows that router through output stalls.
+  logic pre_busy;
+  logic [N_STRIPS*DW-1:0] pre_data, pre_out;
+  logic [N_STRIPS-1:0] pre_mask, pre_out_mask;
+  wire [N_STRIPS*DW-1:0] send_data;
+  wire post_take = s_post_valid && s_post_ready;
+  assign s_dsp_ready = s_all_eq_xr && (!SEND_TAP_ENABLE || !pre_busy || post_take);
   wire strip_accept;
   wire strip_sat;
   wire logic s_dsp_fire = s_dsp_valid & s_dsp_ready;
@@ -337,6 +346,31 @@ module mixer_console_engine #(
 
   wire logic s_ins_commit = cfg_commit & (cfg_stage == STG_STRIP)
                           & (cfg_block == BLK_INSERT) & (int'(cfg_chan) < N_STRIPS);
+
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      pre_busy <= 0;
+      pre_mask <= '0;
+      pre_out_mask <= '0;
+      pre_data <= '0;
+      pre_out <= '0;
+    end else if (SEND_TAP_ENABLE) begin
+      if (post_take) begin
+        pre_out <= pre_data;
+        pre_out_mask <= pre_mask;
+        pre_busy <= 0;
+      end
+      if (s_dsp_fire) begin
+        pre_busy <= 1;
+        pre_mask <= pre_send;
+        pre_data <= s_dsp_in;
+      end
+    end
+  end
+  for (genvar i=0; i<N_STRIPS; i++) begin : g_send
+    assign send_data[i*DW +: DW] = SEND_TAP_ENABLE && pre_out_mask[i]
+        ? pre_out[i*DW +: DW] : s_out[i*DW +: DW];
+  end
 
   insert_tap_router #(
       .N_CH(N_STRIPS), .DW(DW), .ID_W(INS_ID_W),
@@ -420,7 +454,7 @@ module mixer_console_engine #(
       .SEQ_CYCLES_PER_MAC(SEQ_CYCLES_PER_MAC), .FS_HZ(FS_HZ)
   ) u_xb_strip_to_bus (
       .clk(clk), .rst(rst),
-      .x_in(s_out), .x_valid(s_out_valid), .x_ready(s_out_ready),
+      .x_in(send_data), .x_valid(s_out_valid), .x_ready(s_out_ready),
       .y_out(b_pre_in), .sat_flag(xb_sb_sat), .y_valid(b_pre_valid), .y_ready(b_pre_ready),
       .hard_mute(hard_mute),
       .route_we(xb_sb_we), .route_dst(cfg_chan[BUSW-1:0]),

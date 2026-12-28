@@ -330,12 +330,16 @@ def main() -> int:
     parsed_wide = subprocess.check_output([str(HARNESS_BIN), "parse"],
                                           input="\n".join(reads) + "\n", text=True)
     wide_words = parsed_wide.splitlines()
+    if wide_words[3:4] != ["RD 04040220"] or wide_words[10:] != [
+            f"RD {epoch:08x}" for epoch in range(6, 15)]:
+        raise RuntimeError(f"Patch geometry or commit mismatch: {wide_words}")
+    wide_words = wide_words[:3] + wide_words[4:10]
     if len(wide_words) != 9 or not wide_words[6].startswith("RD ") or (
             int(wide_words[6].split()[1], 16) & 0x0f000200):
         raise RuntimeError(f"Unexpected ping sequence or replay busy: {wide_words}")
     if wide_words[7:] != ["RD 00000000", "RD 00000005"]:
         raise RuntimeError(f"Ping busy/mute flags or epoch mismatch: {wide_words}")
-    if wide_words[:6] != ["RD 04022020", "RD 01400010", "RD 00000707", "RD 00000002", "RD 00000003", "RD 00000004"]:
+    if wide_words[:6] != ["RD 04022020", "RD 01400010", "RD 0000070f", "RD 00000002", "RD 00000003", "RD 00000004"]:
         raise RuntimeError(f"Probe or active epoch mismatch: {parsed_wide}")
 
     rx_text = RXHEX.read_text(encoding="utf-8")

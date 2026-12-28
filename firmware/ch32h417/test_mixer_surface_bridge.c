@@ -80,7 +80,8 @@ static int fake_spi_xfer(void *user, const uint8_t *tx, uint8_t *rx, size_t len)
         uint32_t val = 0;
         if (addr == DFL_SPI_REG_TOP_CAPS) val = 0x04022020u;
         if (addr == DFL_SPI_REG_TOP_PDC_CAPS) val = 0x01400010u;
-        if (addr == DFL_SPI_REG_DESC_CAPS && hw->wide) val = 0x707u;
+        if (addr == DFL_SPI_REG_DESC_CAPS && hw->wide) val = 0x70fu;
+        if (addr == DFL_SPI_REG_PATCH_CAPS) val = 0x04040220u;
         if (addr == FPGA_SPI_REG_ACTIVE_EPOCH) val = hw->reg_epoch ^ hw->wrong_epoch;
         memset(rx, 0, len);
         for (i = 0; i < 4; ++i) rx[4+i] = (uint8_t)(val >> (24u - 8u*i));
@@ -192,6 +193,41 @@ int main(int argc, char **argv)
         CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
         CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_ERR_ARG);
         puts("ASSERT_SURF_PING");
+        CHECK(msb_scene_store(&msb, 0u) == DCG_OK);
+        const uint16_t commands[][4] = {
+            {0x501, CSM_SCOPE_CHANNEL_STRIP, 32, 0x0305}, /* out of range */
+            {0x501, CSM_SCOPE_CHANNEL_STRIP, 32, 0x0304},
+            {0x502, CSM_SCOPE_MATRIX, 4, 16},
+            {0x502, CSM_SCOPE_OUTPUT, 16, 0x0102},
+            {0x502, CSM_SCOPE_OUTPUT, 16, 0x0204},
+            {0x502, CSM_SCOPE_OUTPUT, 16, 0x0304},
+            {0x504, CSM_SCOPE_CHANNEL_STRIP, 32, 0},
+        };
+        for (unsigned i = 0; i < sizeof(commands)/sizeof(commands[0]); ++i) {
+            const uint16_t *c = commands[i];
+            CHECK(dcg_surf_encode_param(5u+i, msb.graph.scene_epoch, c[0], c[1], c[2],
+                                        0u, c[3], frame, sizeof(frame), &flen) == DCG_OK);
+            CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+            CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == (i ? DCG_OK : DCG_ERR_ARG));
+            pump_spi(&app, &hw, 16);
+            CHECK(app.spi.committed_epoch == 5u+i);
+        }
+        puts("ASSERT_PATCH");
+        CHECK(msb_surf_encode_scene_recall(12u, msb.graph.scene_epoch, 0u, 0u,
+                                         frame, sizeof(frame), &flen) == DCG_OK);
+        CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+        CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+        pump_spi(&app, &hw, 16);
+        puts("ASSERT_RELEASE");
+        const dcg_block_t chain[] = {{DCG_BLK_EQ, 0}, {DCG_BLK_COMP, 0}, {DCG_BLK_DELAY, 0}};
+        for (uint8_t len = 2; len <= 3; ++len) {
+            CHECK(dcg_surf_encode_strip_chain(11u+len, msb.graph.scene_epoch, 31u,
+                                             chain, len, frame, sizeof(frame), &flen) == DCG_OK);
+            CHECK(msb_rx_udp(&msb, 1u, MSB_DEFAULT_SURF_UDP_PORT, frame, flen) == DCG_OK);
+            CHECK(hw.last_udp[DCG_SURF_HDR_BYTES + 4u] == DCG_OK);
+            pump_spi(&app, &hw, 16);
+            puts(len == 2 ? "ASSERT_DELAY_OFF" : "ASSERT_DELAY_ON");
+        }
 #endif
         return 0;
     }

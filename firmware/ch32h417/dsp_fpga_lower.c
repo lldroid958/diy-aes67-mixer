@@ -397,6 +397,19 @@ dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
     return DFL_OK;
 }
 
+dfl_status_t dfl_batch_push_patch(dfl_batch_t *batch, uint8_t map, uint8_t slot, uint16_t value)
+{
+    if (!batch) return DFL_ERR_NULL;
+    if (map >= 6u || slot >= 32u || value > 256u ||
+        (map == 5u && value > 1u && value != 256u)) return DFL_ERR_ARG;
+    if (batch->count >= DFL_M3A_MAX_DESC) return DFL_ERR_FULL;
+    batch->desc[batch->count].lo = value;
+    batch->desc[batch->count++].hi = (1u << 31) | ((uint32_t)map << 14) |
+        (1u << 13) | ((uint32_t)slot << 8) | (3u << 6) |
+        (DFL_OP_EXT << 3) | DFL_EXT_BYPASS_MASK;
+    return DFL_OK;
+}
+
 dfl_status_t dfl_batch_push_strip_delay(dfl_batch_t *batch, uint8_t strip, uint16_t delay)
 {
     if (!batch) return DFL_ERR_NULL;

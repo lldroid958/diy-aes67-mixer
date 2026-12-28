@@ -65,11 +65,11 @@ Ableton Live requires no proprietary SDK agreements or PACE signing, making it t
 Pro Tools' native CoreAudio/ASIO engine supports up to `64` I/O channels over `AES67` (virtual soundcard/driver) or `USB`, which covers `16`–`32` tracking channels + cue stems:
 - **EUCON Bridge (Primary — Passed Through to `mixer-control`):**
   - Eliminates HUI's 8-channel banking, 32-track ceiling, and MIDI/SysEx jitter.
-  - Exposes full high-resolution Ethernet access to Pro Tools track names, colors, faders, pans, mutes, solos, **record-arm / input-monitor**, **all aux sends (A–J) with bus names**, plugin parameters, and transport state.
+  - Exposes full high-resolution Ethernet access to Pro Tools track names, colors, **I/O input path assignments** (automatically resolving each track's `src_id` without manual selection in the plugin), faders, pans, mutes, solos, **record-arm / input-monitor**, **all aux sends (A–J) with bus names**, plugin parameters, and transport state.
   - **Dual-Duty Control Surface:** Passing EUCON through to `mixer-control` lets the exact same physical surface act as a native Pro Tools EUCON controller in the studio while simultaneously mirroring Pro Tools aux sends, mutes, and arm/input states into `SURF v1` (`CH32H417`) so the FPGA zero-latency cue mixes stay locked to Pro Tools.
-- **Companion AAX Plugin (JUCE AAX target):**
-  - Binds a Pro Tools track directly to `(src_id, insert_slot, vst3_rack_id)`, stores/recalls the `COM-MTHC6` VST3 rack state (`IBStream` chunk) inside the `.ptx` session file, reads `AAX_ITransport` for tight play/record transitions, and optionally embeds remote VST3 parameter/editor UI ([docs/14 §6.2](14-m4-mac-thunderbolt-pcie-vst3-host.md#62-remote-plugin-ui-strategies)).
-  - *(Note: When using Pro Tools' built-in Low Latency Monitoring mode, Pro Tools bypasses plugins and sends on record-enabled tracks; the bridge must either mute live DAW monitoring via the companion AAX plugin or coordinate with Low Latency Monitoring without losing transport/preset sync.)*
+  - **Pro Tools Built-In Low Latency Monitoring Disabled:** Leave Pro Tools' native Low Latency Monitoring **OFF** so Pro Tools never bypasses inserts or sends on record-armed tracks. Instead, during live input/record punch-in, EUCON (or the companion AAX plugin) mutes the armed track's DAW output to the monitor buses (Pro Tools still records muted tracks cleanly) while the FPGA executes the latency-aligned `2–5 ms` crossfade onto the live hardware input.
+- **Companion AAX Plugin (Thin JUCE AAX target):**
+  - Since EUCON already resolves `src_id` from the track's I/O input assignment, the companion AAX plugin stays minimal: it binds the track to its `COM-MTHC6` VST3 rack (`insert_slot` / `vst3_rack_id`), stores/recalls the VST3 rack state (`IBStream` chunk) inside the `.ptx` session file, reads `AAX_ITransport` for tight play/record transitions, and optionally embeds remote VST3 parameter/editor UI ([docs/14 §6.2](14-m4-mac-thunderbolt-pcie-vst3-host.md#62-remote-plugin-ui-strategies)).
 
 ---
 

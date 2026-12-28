@@ -221,6 +221,27 @@ jobs:
           name: diy-aes67-mixer-spec-pdf
           path: build/diy-aes67-mixer-spec.pdf
 
+  console-interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: pins
+        run: echo "python=$(jq -r .python tools/verification/toolchain.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+      - name: Install pinned Icarus and Python environment
+        run: |
+          python -m venv build/verify-env
+          build/verify-env/bin/python tools/verify_config.py install
+          echo "$PWD/build/cad/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "$PWD/build/verify-env/bin" >> "$GITHUB_PATH"
+      - name: Exercise console transport patch and SPI replay
+        run: |
+          python tools/test_mixer_fpga_top.py
+          python tools/test_dsp_fpga_lower_interop.py
+
   rtl-tier1-run:
     # setup-python publishes CPython 3.12.10 for 24.04, not 26.04.
     runs-on: ubuntu-24.04

@@ -21,21 +21,21 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module tb_mixer_fpga_top_lower_interop;
+module tb_mixer_fpga_top_lower_interop #(parameter integer WIDE = 0);
 
-  localparam int unsigned M3A_NC      = 8;  // 8-ch => M3A_BBR=2, M3A_DESC_BASE=4 (matches dsp_fpga_lower.h)
+  localparam int unsigned M3A_NC      = WIDE ? 32 : 8;  // 8-ch => M3A_BBR=2, M3A_DESC_BASE=4 (matches dsp_fpga_lower.h)
   localparam int unsigned M3A_CPB     = 2;
   localparam int unsigned M3A_RAMP    = 4;
   localparam int unsigned M3A_HB_TO   = 64;
   localparam int unsigned M3A_REGS    = 64;
   localparam int unsigned M3A_EPOCH_W = 16;
 
-  localparam int unsigned CON_NS      = 8;
-  localparam int unsigned CON_NB      = 2;
+  localparam int unsigned CON_NS      = WIDE ? 32 : 8;
+  localparam int unsigned CON_NB      = WIDE ? 32 : 2;
   localparam int unsigned CON_NM      = 2;
   localparam int unsigned CON_NX      = 4;
-  localparam int unsigned CON_CFGW    = 3;
-  localparam int unsigned CON_SRCW    = 3;
+  localparam int unsigned CON_CFGW    = WIDE ? 5 : 3;
+  localparam int unsigned CON_SRCW    = WIDE ? 5 : 3;
   localparam int unsigned INS_ID_W    = 8;
 
   localparam int unsigned PDC_MAX_D   = 16;
@@ -256,6 +256,17 @@ module tb_mixer_fpga_top_lower_interop;
       .lvds_crc_err_cnt(), .lvds_sync_loss_cnt(), .lvds_tx_underrun_cnt(), .lvds_rx_overrun_cnt()
   );
 
+  if (WIDE) begin : g_check_wide
+    initial begin
+      wait (rst == 0);
+      wait (dut.u_console.u_xb_strip_to_bus.g_act[17][31] === 32'h40000000);
+      @(negedge clk);
+      if (dut.u_console.u_xb_strip_to_bus.g_act[1][15] !== 32'd0)
+        $fatal(1, "upper index aliased a lower route");
+      $display("WIDE_ROUTE_ACTIVE");
+    end
+  end
+
   // ---- Monitors for one-shot deduplication & stale replay checks ------------
   logic seen_oneshot = 1'b0;
   logic seen_ins_commit = 1'b0;
@@ -376,6 +387,28 @@ module tb_mixer_fpga_top_lower_interop;
           guard = guard + 1;
         end
         if (guard >= 400) $fatal(1, "FAIL: replay timeout after WAITFRAMES");
+      end else if (line == "ASSERT_SURF_UNITY" || line == "ASSERT_SURF_MUTE") begin
+        // Active target after a frame swap, not the SPI shadow or replay bus.
+        if (dut.u_console.u_xb_strip_to_bus.g_act[1][2] !==
+            ((line == "ASSERT_SURF_UNITY") ? 32'h40000000 : 32'h00000000))
+          $fatal(1, "%s: unexpected active gain %h", line,
+                 dut.u_console.u_xb_strip_to_bus.g_act[1][2]);
+      end else if (line == "ASSERT_SURF_HPF" || line == "ASSERT_SURF_BELL") begin
+        if (dut.u_console.g_strip_dsp[0].u_eq.act_ft[0][0] !==
+            ((line == "ASSERT_SURF_HPF") ? 3'd3 : 3'd0))
+          $fatal(1, "%s: active EQ type mismatch", line);
+      end else if (line == "ASSERT_SURF_RMS") begin
+        if (dut.u_console.g_bus_dsp[0].u_comp.act_det !== 1'b1)
+          $fatal(1, "active bus compressor detector mismatch");
+      end else if (line == "ASSERT_DOWNSTREAM_ON" || line == "ASSERT_DOWNSTREAM_OFF") begin
+        if (dut.u_console.u_xb_bus_to_main.g_act[0][1] !==
+            ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0) ||
+            dut.u_console.u_xb_to_matrix.g_act[2][0] !==
+            ((line == "ASSERT_DOWNSTREAM_ON") ? 32'h40000000 : 32'd0))
+          $fatal(1, "%s: downstream gains mismatch", line);
+      end else if (line == "ASSERT_WIDE_BYPASS") begin
+        if (dut.eff_bypass_strip_eq !== 32'h80000000)
+          $fatal(1, "strip 32 EQ bypass failed");
       end else if (line == "RESET_MON") begin
         seen_oneshot    = 1'b0;
         seen_ins_commit = 1'b0;

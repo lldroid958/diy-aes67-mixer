@@ -596,6 +596,8 @@ module mixer_fpga_top #(
   logic [M3A_IDXPW-1:0] replay_idx;
 
   // Persistent SPI control overrides & one-shot command deduplication (ECO-006)
+  logic [31:0] spi_eq_mask [0:3];
+  logic [31:0] spi_comp_mask [0:3];
   logic [CONSOLE_N_STRIPS-1:0]    spi_bypass_strip_ins;
   logic [CONSOLE_N_BUSES-1:0]     spi_bypass_bus_ins;
   logic [CONSOLE_N_MAIN-1:0]      spi_bypass_main_ins;
@@ -622,7 +624,7 @@ module mixer_fpga_top #(
   logic        rp_cfg_we, rp_cfg_commit, rp_cfg_det;
   logic [1:0]  rp_cfg_stage, rp_cfg_block;
   logic [2:0]  rp_cfg_band, rp_cfg_addr, rp_cfg_ftype;
-  logic [3:0]  rp_chan_raw, rp_src_raw;
+  logic [4:0]  rp_chan_raw, rp_src_raw;
   logic signed [CONSOLE_COEFF_FRAC+1:0] rp_cfg_wdata;
   logic                   rp_ins_en, rp_ins_tap_post, rp_ins_ext_rt;
   logic [INS_ID_W-1:0]    rp_ins_dst_id, rp_ins_src_id;
@@ -637,6 +639,10 @@ module mixer_fpga_top #(
     if (rst) begin
       rp_state             <= RP_IDLE;
       replay_idx           <= {M3A_IDXPW{1'b0}};
+      for (int j = 0; j < 4; j++) begin
+        spi_eq_mask[j] <= 0;
+        spi_comp_mask[j] <= 0;
+      end
       spi_bypass_strip_ins <= {CONSOLE_N_STRIPS{1'b0}};
       spi_bypass_bus_ins   <= {CONSOLE_N_BUSES{1'b0}};
       spi_bypass_main_ins  <= {CONSOLE_N_MAIN{1'b0}};
@@ -673,6 +679,19 @@ module mixer_fpga_top #(
         RP_RUN: begin
           if (d_hi[31] && (d_hi[5:3] == 3'd7)) begin
             case (d_hi[2:0])
+              3'd7: begin // stage bypass masks, advertised by DESC_CAPS[1]
+                case (d_hi[7:6])
+                  2'd0: spi_eq_mask[d_hi[25:24]] <= d_lo;
+                  2'd1: spi_comp_mask[d_hi[25:24]] <= d_lo;
+                  2'd2: case (d_hi[25:24])
+                    2'd0: spi_bypass_strip_ins <= CONSOLE_N_STRIPS'(d_lo);
+                    2'd1: spi_bypass_bus_ins <= CONSOLE_N_BUSES'(d_lo);
+                    2'd2: spi_bypass_main_ins <= CONSOLE_N_MAIN'(d_lo);
+                    2'd3: spi_bypass_mtx_ins <= CONSOLE_N_MATRIX'(d_lo);
+                  endcase
+                  default: ;
+                endcase
+              end
               3'd1: begin // DFL_EXT_INS_BYPASS
                 case (d_hi[25:24])
                   2'd0: for (int k = 0; k < CONSOLE_N_STRIPS; k = k + 1)
@@ -751,8 +770,8 @@ module mixer_fpga_top #(
     rp_cfg_addr        = 3'd0;
     rp_cfg_ftype       = 3'd0;
     rp_cfg_det         = 1'b0;
-    rp_chan_raw        = 4'd0;
-    rp_src_raw         = 4'd0;
+    rp_chan_raw        = 5'd0;
+    rp_src_raw         = 5'd0;
     rp_cfg_wdata       = {(CONSOLE_COEFF_FRAC+2){1'b0}};
     rp_ins_en          = 1'b0;
     rp_ins_tap_post    = 1'b0;
@@ -764,9 +783,10 @@ module mixer_fpga_top #(
       d_lo = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx))*32 +: 32];
       d_hi = active_regs[(M3A_DESC_BASE + 2*int'(replay_idx) + 1)*32 +: 32];
       if (d_hi[31]) begin
-        rp_chan_raw  = d_hi[9:6];
+        // EXT uses these bits for one-shot sequence numbers.
+        rp_chan_raw  = {(d_hi[5:3] != 3'd7) && d_hi[26], d_hi[9:6]};
         rp_cfg_band  = d_hi[12:10];
-        rp_src_raw   = d_hi[16:13];
+        rp_src_raw   = {(d_hi[5:3] == 3'd3) && d_hi[27], d_hi[16:13]};
         rp_cfg_addr  = d_hi[19:17];
         rp_cfg_ftype = d_hi[22:20];
         rp_cfg_det   = d_hi[23];
@@ -814,6 +834,13 @@ module mixer_fpga_top #(
           end
           default: ;
         endcase
+        // Reject non-representable addresses before slicing to the physical
+        // port widths. The console validates non-power-of-two lane counts.
+        if ((int'(rp_chan_raw) >= (1 << CON_CFGW)) ||
+            (int'(rp_src_raw) >= (1 << CON_SRCW) && d_hi[5:3] == 3'd3)) begin
+          rp_cfg_we = 1'b0;
+          rp_cfg_commit = 1'b0;
+        end
       end
     end
   end
@@ -822,14 +849,14 @@ module mixer_fpga_top #(
   wire logic [CON_SRCW-1:0] rp_cfg_src;
   generate
     for (genvar i = 0; i < CON_CFGW; i = i + 1) begin : g_rp_chan
-      if (i < 4) begin : g_lo
+      if (i < 5) begin : g_lo
         assign rp_cfg_chan[i] = rp_chan_raw[i];
       end else begin : g_hi
         assign rp_cfg_chan[i] = 1'b0;
       end
     end
     for (genvar i = 0; i < CON_SRCW; i = i + 1) begin : g_rp_src
-      if (i < 4) begin : g_lo
+      if (i < 5) begin : g_lo
         assign rp_cfg_src[i] = rp_src_raw[i];
       end else begin : g_hi
         assign rp_cfg_src[i] = 1'b0;
@@ -930,11 +957,11 @@ module mixer_fpga_top #(
       end
 
       if ((c < M3A_NUM_CHANNELS) && (c < 8)) begin : g_byp_map
-        assign eff_bypass_strip_eq[c]   = bypass_strip_eq[c]   | live_ctrl[8 + c];
-        assign eff_bypass_strip_comp[c] = bypass_strip_comp[c] | live_ctrl[16 + c];
+        assign eff_bypass_strip_eq[c]   = spi_eq_mask[0][c] | bypass_strip_eq[c]   | live_ctrl[8 + c];
+        assign eff_bypass_strip_comp[c] = spi_comp_mask[0][c] | bypass_strip_comp[c] | live_ctrl[16 + c];
       end else begin : g_byp_ext
-        assign eff_bypass_strip_eq[c]   = bypass_strip_eq[c];
-        assign eff_bypass_strip_comp[c] = bypass_strip_comp[c];
+        assign eff_bypass_strip_eq[c]   = spi_eq_mask[0][c] | bypass_strip_eq[c];
+        assign eff_bypass_strip_comp[c] = spi_comp_mask[0][c] | bypass_strip_comp[c];
       end
 
       if (c < M3A_NUM_CHANNELS) begin : g_band_map
@@ -996,13 +1023,13 @@ module mixer_fpga_top #(
       .bypass_strip_band(eff_bypass_strip_band),
       .bypass_strip_comp(eff_bypass_strip_comp),
       .bypass_strip_ins(eff_bypass_strip_ins),
-      .bypass_bus_eq(bypass_bus_eq),
+      .bypass_bus_eq(bypass_bus_eq | CONSOLE_N_BUSES'(spi_eq_mask[1])),
       .bypass_bus_band(bypass_bus_band),
-      .bypass_bus_comp(bypass_bus_comp),
+      .bypass_bus_comp(bypass_bus_comp | CONSOLE_N_BUSES'(spi_comp_mask[1])),
       .bypass_bus_ins(eff_bypass_bus_ins),
-      .bypass_main_eq(bypass_main_eq),
+      .bypass_main_eq(bypass_main_eq | CONSOLE_N_MAIN'(spi_eq_mask[2])),
       .bypass_main_band(bypass_main_band),
-      .bypass_main_comp(bypass_main_comp),
+      .bypass_main_comp(bypass_main_comp | CONSOLE_N_MAIN'(spi_comp_mask[2])),
       .bypass_main_ins(eff_bypass_main_ins),
       .bypass_mtx_ins(eff_bypass_mtx_ins),
       .hard_mute(hard_mute),
@@ -1158,6 +1185,8 @@ module mixer_fpga_top #(
     if (spi_ext_rd_addr == 8'h86) begin
       spi_ext_rd_data = {8'(CONSOLE_N_MATRIX), 8'(CONSOLE_N_MAIN),
                          8'(CONSOLE_N_BUSES),  8'(CONSOLE_N_STRIPS)};
+    end else if (spi_ext_rd_addr == 8'h8E) begin
+      spi_ext_rd_data = {16'd0, 8'(M3A_DESC_BASE), 8'd3};
     end else if (spi_ext_rd_addr == 8'h87) begin
       spi_ext_rd_data = {8'h01, 8'(M3A_NUM_REGS), 16'(PDC_MAX_DELAY)};
     end else if (spi_ext_rd_addr == 8'h88) begin

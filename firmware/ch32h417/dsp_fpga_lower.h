@@ -45,6 +45,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 /* ECO-006 RO SPI2 telemetry register map (bridge space 0x86..0xFF)    */
 /* ------------------------------------------------------------------ */
+#define DFL_SPI_REG_DESC_CAPS 0x8Eu /* [15:8] descriptor base, [0] five-bit indices */
 #define DFL_SPI_REG_TOP_CAPS        0x86u
 #define DFL_SPI_REG_TOP_PDC_CAPS    0x87u
 #define DFL_SPI_REG_INS_STATUS      0x88u
@@ -75,7 +76,9 @@ typedef enum {
 /* Lowering target (m3a_system_top ignores d_hi[25:24] -> requires STRIP) */
 typedef enum {
     DFL_TARGET_M3A_SYSTEM_TOP = 0u,
-    DFL_TARGET_MIXER_FPGA_TOP = 1u
+    DFL_TARGET_MIXER_FPGA_TOP = 1u,
+    /* Only after confirming DFL_SPI_REG_DESC_CAPS bit 0 on this device. */
+    DFL_TARGET_CONSOLE_WIDE = 2u
 } dfl_target_t;
 
 /* Descriptor opcodes (d_hi[5:3]) */
@@ -98,6 +101,7 @@ typedef enum {
     DFL_EXT_PDC_GLOBAL      = 3u,
     DFL_EXT_PDC_CHAN        = 4u,
     DFL_EXT_PDC_PING_THRESH = 5u,
+    DFL_EXT_BYPASS_MASK     = 7u,
     DFL_EXT_PDC_PING_CMD    = 6u   /* one-shot, cmd_seq in d_hi[29:26] */
 } dfl_ext_subop_t;
 
@@ -317,6 +321,8 @@ dfl_status_t dfl_batch_push_route_commit(dfl_batch_t *batch);
 dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint8_t chan,
                                           const dfl_insert_cfg_t *cfg);
+dfl_status_t dfl_batch_push_bypass_mask(dfl_batch_t *batch, dfl_stage_t stage,
+                                        uint8_t kind, uint32_t mask);
 dfl_status_t dfl_batch_push_insert_bypass(dfl_batch_t *batch, dfl_stage_t stage,
                                           uint16_t bypass_mask);
 dfl_status_t dfl_batch_push_insert_fault_clear(dfl_batch_t *batch,

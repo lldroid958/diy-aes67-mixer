@@ -112,6 +112,7 @@ static int do_build(void) {
     /* 0: read TOP_CAPS (0x86), TOP_PDC_CAPS (0x87) */
     emit_read(DFL_SPI_REG_TOP_CAPS);
     emit_read(DFL_SPI_REG_TOP_PDC_CAPS);
+    emit_read(DFL_SPI_REG_DESC_CAPS);
 
     /* 1: Batch A (5 desc): multi-stage routes + valid Strip0 Pre-DSP & Bus1 Post-DSP inserts */
     dfl_batch_reset(&b);
@@ -275,7 +276,22 @@ def main() -> int:
     )
 
     tx_text = subprocess.run([str(HARNESS_BIN), "build"], capture_output=True, text=True, check=True, cwd=ROOT).stdout
-    TXHEX.write_text(tx_text, encoding="utf-8", newline="\n")
+    # Replay the firmware's actual MOSI writes. STATUS reads are stubbed
+    # clean by the host fixture. The RTL bench waits for bridge readiness.
+    surf = BUILD / f"surf_trace{EXE}"
+    sources = ("fpga_ctrl_spi", "ctrl_surface_map", "stack_dfac", "ctrl_dfac_bridge",
+               "aes67_sdp_sap", "mixer_ctrl_app", "dsp_ctrl_graph", "dsp_fpga_lower",
+               "mixer_surface_bridge", "test_mixer_surface_bridge")
+    subprocess.run(GCC + ["-DSURF_RTL_TRACE", *[str(FW / f"{name}.c") for name in sources],
+                          "-o", str(surf), "-lm"], check=True, cwd=ROOT)
+    trace = subprocess.check_output([str(surf)], text=True, cwd=ROOT)
+    if trace.count("ASSERT_SURF_UNITY") != 2 or trace.count("ASSERT_SURF_MUTE") != 3:
+        raise RuntimeError("Incomplete SURF route trace")
+    for marker in ("ASSERT_SURF_HPF", "ASSERT_SURF_BELL", "ASSERT_SURF_RMS",
+                   "ASSERT_DOWNSTREAM_ON", "ASSERT_DOWNSTREAM_OFF"):
+        if trace.splitlines().count(marker) != 1:
+            raise RuntimeError(f"Missing or duplicated control check: {marker}")
+    TXHEX.write_text(trace + tx_text, encoding="utf-8", newline="\n")
 
     rtl_files = [RTL_DIR / f for f in compute_rtl_closure("mixer_fpga_top")]
     subprocess.run(
@@ -292,6 +308,30 @@ def main() -> int:
         print(sim.stderr, file=sys.stderr)
         return 1
 
+    wide_vvp = BUILD / "wide_console.vvp"
+    wide_tx = BUILD / "wide_tx.hex"
+    wide_tx.write_bytes(subprocess.check_output([str(surf), "wide"], cwd=ROOT))
+    subprocess.run(["iverilog", "-g2012", "-Ptb_mixer_fpga_top_lower_interop.WIDE=1",
+                    "-I", str(RTL_DIR), "-o", str(wide_vvp),
+                    *[str(p) for p in rtl_files], str(TB)], check=True, cwd=ROOT)
+    wide = subprocess.run(["vvp", str(wide_vvp), f"+TXHEX={wide_tx}",
+                           f"+RXHEX={BUILD / 'wide_rx.hex'}"],
+                          capture_output=True, text=True, cwd=ROOT)
+    if wide.returncode or "WIDE_ROUTE_ACTIVE" not in wide.stdout:
+        raise RuntimeError(f"Upper crosspoint did not activate: {wide.stdout} {wide.stderr}")
+
+    if "ASSERT_WIDE_BYPASS" not in wide_tx.read_text().splitlines():
+        raise RuntimeError("Missing wide bypass assertion")
+    wide_reply = (BUILD / "wide_rx.hex").read_text(encoding="ascii").splitlines()
+    # The epoch write is also nine bytes. Only decode actual READ replies.
+    requests = [s for s in wide_tx.read_text().splitlines() if not s.startswith(("WAIT", "ASSERT"))]
+    reads = [reply for req, reply in zip(requests, wide_reply, strict=True)
+             if int(req[:2], 16) & 0x80]
+    parsed_wide = subprocess.check_output([str(HARNESS_BIN), "parse"],
+                                          input="\n".join(reads) + "\n", text=True)
+    if parsed_wide.splitlines() != ["RD 04022020", "RD 01400010", "RD 00000703", "RD 00000002", "RD 00000003"]:
+        raise RuntimeError(f"Probe or active epoch mismatch: {parsed_wide}")
+
     rx_text = RXHEX.read_text(encoding="utf-8")
     parsed = subprocess.run(
         [str(HARNESS_BIN), "parse"], input=rx_text, capture_output=True, text=True, check=True, cwd=ROOT
@@ -301,8 +341,8 @@ def main() -> int:
     errs = [ln for ln in parsed if ln.startswith("ERR ")]
     assert not errs, f"SPI read CRC/proto errors: {errs}"
 
-    # Expected 27 readback words in exact emit_read() order
-    assert len(rds) == 27, f"Expected 27 readbacks, got {len(rds)}: {[hex(x) for x in rds]}"
+    # Expected 28 readback words in exact emit_read() order
+    assert len(rds) == 28, f"Expected 28 readbacks, got {len(rds)}: {[hex(x) for x in rds]}"
     idx = 0
     def next_rd(label: str) -> int:
         nonlocal idx
@@ -313,6 +353,7 @@ def main() -> int:
     # 0: caps
     top_caps = next_rd("TOP_CAPS")
     pdc_caps = next_rd("TOP_PDC_CAPS")
+    assert next_rd("DESC_CAPS") == 0x403
     assert top_caps == 0x04020208, hex(top_caps)
     assert pdc_caps == 0x01400010, hex(pdc_caps)
 

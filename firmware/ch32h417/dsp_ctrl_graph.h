@@ -212,6 +212,9 @@ dcg_status_t dcg_surf_encode_strip_chain(uint32_t seq, uint16_t epoch,
                                          const dcg_block_t *chain, uint8_t chain_len,
                                          uint8_t *out, size_t out_cap, size_t *out_len);
 
+dcg_status_t dcg_surf_encode_param(uint32_t seq, uint16_t epoch, uint16_t id,
+                                   uint8_t scope, uint8_t index, uint8_t band,
+                                   int32_t value, uint8_t *out, size_t cap, size_t *len);
 dcg_status_t dcg_surf_encode_route(uint32_t seq, uint16_t epoch,
                                    uint8_t src_node, uint8_t dst_node,
                                    uint32_t gain_q230,

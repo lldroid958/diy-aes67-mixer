@@ -165,6 +165,8 @@ static dfl_desc_t make_desc_stage(dfl_stage_t stage, dfl_opcode_t op,
     uint64_t u = (uint64_t)wdata;
     d.lo = (uint32_t)(u & 0xFFFFFFFFULL);
     d.hi = (1u << 31) |
+           (((uint32_t)(src & 0x10u)) << 23) |
+           (((uint32_t)(chan & 0x10u)) << 22) |
            (((uint32_t)(stage & 0x3u)) << 24) |
            (((uint32_t)(det & 0x1u)) << 23) |
            (((uint32_t)(ftype & 0x7u)) << 20) |
@@ -188,7 +190,7 @@ static dfl_status_t check_stage_target(dfl_target_t target, dfl_stage_t stage)
         }
         return DFL_OK;
     }
-    if (target == DFL_TARGET_MIXER_FPGA_TOP) {
+    if (target == DFL_TARGET_MIXER_FPGA_TOP || target == DFL_TARGET_CONSOLE_WIDE) {
         return DFL_OK;
     }
     return DFL_ERR_ARG;
@@ -234,7 +236,7 @@ dfl_status_t dfl_batch_push_eq_band_stage(dfl_batch_t *batch, dfl_target_t targe
     if (st != DFL_OK) {
         return st;
     }
-    if (chan >= 16u || band >= 5u) {
+    if (chan >= (target == DFL_TARGET_CONSOLE_WIDE ? 32u : 16u) || band >= 5u) {
         return DFL_ERR_ARG;
     }
     if ((uint8_t)(batch->count + 9u) > DFL_M3A_MAX_DESC) {
@@ -270,7 +272,7 @@ dfl_status_t dfl_batch_push_comp_stage(dfl_batch_t *batch, dfl_target_t target,
     if (st != DFL_OK) {
         return st;
     }
-    if (chan >= 16u) {
+    if (chan >= (target == DFL_TARGET_CONSOLE_WIDE ? 32u : 16u)) {
         return DFL_ERR_ARG;
     }
     if ((uint8_t)(batch->count + 9u) > DFL_M3A_MAX_DESC) {
@@ -303,7 +305,8 @@ dfl_status_t dfl_batch_push_route_stage(dfl_batch_t *batch, dfl_target_t target,
     if (st != DFL_OK) {
         return st;
     }
-    if (src >= 16u || dst >= 16u || gain_q230 > DCG_Q230_MAX) {
+    unsigned limit = target == DFL_TARGET_CONSOLE_WIDE ? 32u : 16u;
+    if (src >= limit || dst >= limit || gain_q230 > DCG_Q230_MAX) {
         return DFL_ERR_ARG;
     }
     if ((uint8_t)(batch->count + 1u) > DFL_M3A_MAX_DESC) {
@@ -391,6 +394,19 @@ dfl_status_t dfl_batch_push_insert_commit(dfl_batch_t *batch, dfl_stage_t stage,
            (((uint32_t)DFL_OP_EXT & 0x7u) << 3) |
            ((uint32_t)DFL_EXT_INS_COMMIT & 0x7u);
     batch->desc[batch->count++] = d;
+    return DFL_OK;
+}
+
+dfl_status_t dfl_batch_push_bypass_mask(dfl_batch_t *batch, dfl_stage_t stage,
+                                        uint8_t kind, uint32_t mask)
+{
+    if (!batch) return DFL_ERR_NULL;
+    if ((unsigned)stage > DFL_STAGE_MATRIX || kind > 2u ||
+        (stage == DFL_STAGE_MATRIX && kind != 2u)) return DFL_ERR_ARG;
+    if (batch->count >= DFL_M3A_MAX_DESC) return DFL_ERR_FULL;
+    batch->desc[batch->count].lo = mask;
+    batch->desc[batch->count++].hi = (1u << 31) | ((uint32_t)stage << 24) |
+        ((uint32_t)kind << 6) | (DFL_OP_EXT << 3) | DFL_EXT_BYPASS_MASK;
     return DFL_OK;
 }
 

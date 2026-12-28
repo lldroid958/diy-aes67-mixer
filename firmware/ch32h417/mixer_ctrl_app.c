@@ -145,6 +145,7 @@ void mixer_ctrl_config_default(mixer_ctrl_config_t *cfg, uint8_t unit_id)
     cfg->boot_id = 1u;
     cfg->local_channel_count = MCA_LOCAL_CH_COUNT;
     cfg->dfac_hb_interval_ms = MCA_DEFAULT_HB_INTERVAL_MS;
+    cfg->spi_bank_words = FPGA_SPI_REG_NUM_REGS;
     cfg->spi_coalesce_ms = 0u;
     cfg->spi_max_retries = MCA_DEFAULT_SPI_MAX_RETRIES;
     cfg->sap_timeout_ms = AES67_DIR_DEFAULT_TIMEOUT_MS;
@@ -176,6 +177,10 @@ mca_status_t mixer_ctrl_init(mixer_ctrl_app_t *app,
     }
     if (eff.unit_id >= DFAC_MAX_UNITS || eff.remote_unit_id >= DFAC_MAX_UNITS ||
         eff.remote_unit_id == eff.unit_id) {
+        return MCA_ERR_ARG;
+    }
+    if (eff.spi_bank_words != FPGA_SPI_REG_NUM_REGS &&
+        eff.spi_bank_words != FPGA_SPI_REG_NUM_REGS_64) {
         return MCA_ERR_ARG;
     }
     if (eff.local_channel_count > MCA_LOCAL_CH_COUNT) {
@@ -223,7 +228,7 @@ mca_status_t mixer_ctrl_init(mixer_ctrl_app_t *app,
 static void spi_mark_reg_dirty(mixer_ctrl_app_t *app, uint8_t reg, uint32_t val,
                                uint32_t now_ms)
 {
-    uint32_t bit = 1u << reg;
+    uint64_t bit = UINT64_C(1) << reg;
     if ((app->spi.dirty_mask & bit) != 0u) {
         app->stat_spi_coalesced_writes++;
     }
@@ -246,8 +251,9 @@ mca_status_t mixer_ctrl_spi_stage_pair(mixer_ctrl_app_t *app, uint8_t even_addr,
     if (app == NULL || words == NULL) {
         return MCA_ERR_NULL;
     }
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     if ((even_addr & 1u) != 0u ||
-        (unsigned)even_addr + CSM_DESC_WORDS > FPGA_SPI_REG_NUM_REGS) {
+        (unsigned)even_addr + CSM_DESC_WORDS > app->cfg.spi_bank_words) {
         return MCA_ERR_ARG;
     }
     now_ms = read_now_ms(app);
@@ -268,6 +274,7 @@ static mca_status_t spi_stage_param_words(mixer_ctrl_app_t *app,
     int lru_clean_slot = -1;
     uint16_t best_lru = 0xFFFFu;
 
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     for (slot = 0u; slot < MCA_SPI_SLOTS; slot++) {
         uint8_t addr = (uint8_t)(slot * CSM_DESC_WORDS);
         uint32_t pair_bits = 3u << addr;
@@ -305,6 +312,7 @@ mca_status_t mixer_ctrl_spi_set_epoch(mixer_ctrl_app_t *app, uint16_t epoch)
         return MCA_ERR_NULL;
     }
     now_ms = read_now_ms(app);
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
     app->spi.pending_epoch = epoch;
     app->spi.epoch_dirty = 1u;
     if (app->spi.coalesce_armed == 0u) {
@@ -322,11 +330,36 @@ mca_status_t mixer_ctrl_spi_request_commit(mixer_ctrl_app_t *app)
         return MCA_ERR_NULL;
     }
     now_ms = read_now_ms(app);
+    if (app->spi.console_owned) return MCA_ERR_BUSY;
+    app->spi.commit_gen++;
     app->spi.explicit_commit_pending = 1u;
     if (app->spi.coalesce_armed == 0u) {
         app->spi.coalesce_armed = 1u;
         app->spi.last_dirty_ms = now_ms;
     }
+    return MCA_OK;
+}
+
+mca_status_t mixer_ctrl_spi_console_image(mixer_ctrl_app_t *app, uint8_t base,
+                                           const uint32_t *words, uint8_t count,
+                                           uint16_t epoch)
+{
+    uint32_t now;
+    uint8_t i;
+    if (!app || !words) return MCA_ERR_NULL;
+    if (!app->spi.console_owned || (count & 1u) ||
+        (unsigned)base + count > app->cfg.spi_bank_words) return MCA_ERR_ARG;
+    if (app->spi.state != MCA_SPI_IDLE || app->spi.dirty_mask ||
+        app->spi.epoch_dirty || app->spi.explicit_commit_pending) return MCA_ERR_BUSY;
+    now = read_now_ms(app);
+    for (i = 0; i < count; ++i)
+        spi_mark_reg_dirty(app, base + i, words[i], now);
+    app->spi.pending_epoch = epoch;
+    app->spi.epoch_dirty = 1u;
+    app->spi.commit_gen++;
+    app->spi.explicit_commit_pending = 1u;
+    app->spi.coalesce_armed = 1u;
+    app->spi.last_dirty_ms = now;
     return MCA_OK;
 }
 
@@ -410,8 +443,10 @@ static void spi_send_next_write(mixer_ctrl_app_t *app)
     size_t frame_len = 0u;
     fpga_spi_status_t st;
 
+    app->spi.inflight_commit_gen = app->spi.commit_gen;
     if (app->spi.epoch_dirty != 0u) {
-        st = csm_build_epoch_set(app->spi.pending_epoch, frame, sizeof(frame),
+        app->spi.inflight_epoch = app->spi.pending_epoch;
+        st = csm_build_epoch_set(app->spi.inflight_epoch, frame, sizeof(frame),
                                  &frame_len) == CSM_OK
                  ? FPGA_SPI_OK
                  : FPGA_SPI_ERR_ARG;
@@ -431,26 +466,27 @@ static void spi_send_next_write(mixer_ctrl_app_t *app)
     if (app->spi.dirty_mask != 0u) {
         uint8_t start = 0u;
         uint8_t nwords = 0u;
-        uint32_t run_mask = 0u;
+        uint64_t run_mask = 0u;
         uint32_t words[FPGA_SPI_MAX_WORDS];
         uint8_t commit;
 
-        while (start < FPGA_SPI_REG_NUM_REGS &&
+        while (start < app->cfg.spi_bank_words &&
                ((app->spi.dirty_mask >> start) & 1u) == 0u) {
             start++;
         }
-        while ((unsigned)start + (unsigned)nwords < FPGA_SPI_REG_NUM_REGS &&
+        while ((unsigned)start + (unsigned)nwords < app->cfg.spi_bank_words &&
                nwords < FPGA_SPI_MAX_WORDS &&
                ((app->spi.dirty_mask >> (start + nwords)) & 1u) != 0u) {
             uint8_t reg = (uint8_t)(start + nwords);
             words[nwords] = app->spi.shadow[reg];
             app->spi.inflight_gen[reg] = app->spi.shadow_gen[reg];
-            run_mask |= (1u << reg);
+            run_mask |= (UINT64_C(1) << reg);
             nwords++;
         }
         commit = ((app->spi.dirty_mask & ~run_mask) == 0u) ? 1u : 0u;
 
-        st = fpga_spi_build_write(start, words, nwords, commit, frame,
+        st = fpga_spi_build_write_ex(start, words, nwords, commit,
+                                   app->cfg.spi_bank_words, frame,
                                   sizeof(frame), &frame_len);
         if (st != FPGA_SPI_OK ||
             app->transport.spi_xfer(app->transport.user, frame, NULL,
@@ -513,7 +549,7 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
             spi_handle_retry_or_fault(app, st, 0);
             return;
         }
-        if ((status & FPGA_SPI_ST_BUSY) != 0u) {
+        if ((status & (FPGA_SPI_ST_BUSY | FPGA_SPI_ST_COMMIT_PENDING)) != 0u) {
             app->stat_spi_busy_waits++;
             return;
         }
@@ -559,7 +595,7 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
             spi_handle_retry_or_fault(app, st, 0);
             return;
         }
-        if ((status & FPGA_SPI_ST_BUSY) != 0u) {
+        if ((status & (FPGA_SPI_ST_BUSY | FPGA_SPI_ST_COMMIT_PENDING)) != 0u) {
             app->stat_spi_busy_waits++;
             return;
         }
@@ -582,27 +618,37 @@ static void spi_step(mixer_ctrl_app_t *app, uint32_t now_ms)
             return;
         }
 
+        if (app->spi.console_owned && app->spi.inflight_commit) {
+            uint8_t tx[9] = {0}, rx[9] = {0};
+            uint32_t active;
+            if (fpga_spi_build_read(FPGA_SPI_REG_ACTIVE_EPOCH, 1u, 0u, tx) != FPGA_SPI_OK ||
+                app->transport.spi_xfer(app->transport.user, tx, rx, sizeof(tx)) != 0 ||
+                fpga_spi_parse_read(rx, sizeof(rx), &active, 1u) != FPGA_SPI_OK ||
+                active != app->spi.staged_epoch) {
+                spi_handle_retry_or_fault(app, FPGA_SPI_ERR_PROTO, 0);
+                return;
+            }
+        }
+
         /* Confirmed clean completion: retire only unmodified generations. */
         if (app->spi.inflight_op == MCA_SPI_OP_EPOCH) {
-            app->spi.epoch_dirty = 0u;
-            app->spi.committed_epoch = app->spi.pending_epoch;
+            app->spi.staged_epoch = app->spi.inflight_epoch;
+            app->spi.epoch_dirty = app->spi.pending_epoch != app->spi.staged_epoch;
         } else if (app->spi.inflight_op == MCA_SPI_OP_SHADOW) {
             uint8_t reg;
-            for (reg = 0u; reg < FPGA_SPI_REG_NUM_REGS; reg++) {
-                uint32_t bit = 1u << reg;
+            for (reg = 0u; reg < app->cfg.spi_bank_words; reg++) {
+                uint64_t bit = UINT64_C(1) << reg;
                 if ((app->spi.inflight_mask & bit) != 0u &&
                     app->spi.shadow_gen[reg] == app->spi.inflight_gen[reg]) {
                     app->spi.dirty_mask &= ~bit;
                 }
             }
-            if (app->spi.inflight_commit != 0u) {
+        }
+        if (app->spi.inflight_commit != 0u) {
+            if (app->spi.commit_gen == app->spi.inflight_commit_gen) {
                 app->spi.explicit_commit_pending = 0u;
-                app->stat_spi_commits++;
-                emit_app(app, MCA_EVT_SPI_COMMIT, 0u, (uint8_t)MCA_OK,
-                         app->spi.committed_epoch, -1, status);
             }
-        } else if (app->spi.inflight_op == MCA_SPI_OP_COMMIT) {
-            app->spi.explicit_commit_pending = 0u;
+            app->spi.committed_epoch = app->spi.staged_epoch;
             app->stat_spi_commits++;
             emit_app(app, MCA_EVT_SPI_COMMIT, 0u, (uint8_t)MCA_OK,
                      app->spi.committed_epoch, -1, status);
